@@ -44,9 +44,19 @@ APP_DIR = Path(__file__).resolve().parent
 # Same default as news_fetch.py; it is also put in the environment so the
 # fetcher this server starts always writes to the same place.
 def default_news_dir(home):
-    """~/.daily-marrow, or ~/.hermes/news where an older install already keeps its data."""
+    """~/.daily-marrow, or ~/.hermes/news where an older install keeps its data.
+
+    A folder counts only when it holds settings.json or edition.json, so an
+    empty ~/.daily-marrow (made by hand, or by a stray run) does not hide the
+    settings and admin password an older install keeps in ~/.hermes/news.
+    Keep in step with news_fetch.default_news_dir.
+    """
     new, old = home / ".daily-marrow", home / ".hermes" / "news"
-    return old if old.is_dir() and not new.exists() else new
+
+    def has_data(d):
+        return (d / "settings.json").is_file() or (d / "edition.json").is_file()
+
+    return old if has_data(old) and not has_data(new) else new
 
 
 NEWS_DIR = Path(os.environ.get("NEWS_DIR") or default_news_dir(HOME)).resolve()
@@ -1931,6 +1941,7 @@ def main():
         sys.stderr.write("cannot bind %s:%d: %s\n" % (HOST, PORT, exc))
         return 1
     print("Daily Marrow listening on http://%s:%d/" % (HOST, PORT), flush=True)
+    print("Data folder: %s" % NEWS_DIR, flush=True)
     _ensure_setup_code()
     # Auto-fetch on startup if edition is missing or stale, then keep checking
     _auto_fetch_if_stale()

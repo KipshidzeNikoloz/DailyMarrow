@@ -313,12 +313,33 @@ class DefaultNewsDir(unittest.TestCase):
         self.assertEqual(nf.default_news_dir(self.home), self.home / ".daily-marrow")
         self.assertEqual(T.server.default_news_dir(self.home), self.home / ".daily-marrow")
 
-    def test_older_hermes_folder_is_kept(self):
-        (self.home / ".hermes" / "news").mkdir(parents=True)
-        self.assertEqual(nf.default_news_dir(self.home), self.home / ".hermes" / "news")
-        self.assertEqual(T.server.default_news_dir(self.home), self.home / ".hermes" / "news")
+    def _both(self):
+        a, b = nf.default_news_dir(self.home), T.server.default_news_dir(self.home)
+        self.assertEqual(a, b)
+        return a
 
-    def test_new_folder_wins_once_it_exists(self):
-        (self.home / ".hermes" / "news").mkdir(parents=True)
+    def _put(self, folder, name="settings.json"):
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_text("{}", encoding="utf-8")
+
+    def test_older_hermes_folder_is_kept(self):
+        self._put(self.home / ".hermes" / "news")
+        self.assertEqual(self._both(), self.home / ".hermes" / "news")
+
+    def test_older_folder_with_only_an_edition_is_kept(self):
+        self._put(self.home / ".hermes" / "news", "edition.json")
+        self.assertEqual(self._both(), self.home / ".hermes" / "news")
+
+    def test_empty_new_folder_does_not_hide_older_data(self):
+        self._put(self.home / ".hermes" / "news")
         (self.home / ".daily-marrow").mkdir()
-        self.assertEqual(nf.default_news_dir(self.home), self.home / ".daily-marrow")
+        self.assertEqual(self._both(), self.home / ".hermes" / "news")
+
+    def test_empty_older_folder_is_ignored(self):
+        (self.home / ".hermes" / "news").mkdir(parents=True)
+        self.assertEqual(self._both(), self.home / ".daily-marrow")
+
+    def test_new_folder_wins_once_it_holds_data(self):
+        self._put(self.home / ".hermes" / "news")
+        self._put(self.home / ".daily-marrow")
+        self.assertEqual(self._both(), self.home / ".daily-marrow")
