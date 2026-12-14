@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
-<title>Settings · Daily Marrow</title>
+<title>Settings · DailyMarrow+</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="alternate icon" href="/favicon.ico" sizes="any">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -310,7 +310,7 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     <div class="lede">
       <span class="eyebrow">Settings</span>
       <h1>How the edition is made</h1>
-      <p class="note">Changes are saved to <span class="mono">settings.json</span> next to the edition and take effect straight away, with no restart or rebuild.</p>
+      <p class="note">Changes are saved on the server and take effect straight away, with no restart or rebuild.</p>
     </div>
 
     <div class="tabs" role="tablist" aria-label="Settings">
@@ -415,13 +415,13 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
       <div class="row2">
         <div>
           <h3 class="sub-h">Back up</h3>
-          <p class="note">Downloads your saved settings as one XML (OPML) file: categories, feeds, what is switched on, the order, timings and weather. The admin password is never in it, and feed readers can import the same file.</p>
+          <p class="note">Downloads your saved settings as one XML (OPML) file: categories, feeds, what is switched on, the order, timings and weather. Passwords are never included, and feed readers can import the same file.</p>
           <p class="msg" id="backupDirty" hidden>You have unsaved changes. Save first to include them.</p>
           <p><a class="button ghost small" id="backupBtn" href="/api/settings/export" download>Download backup</a></p>
         </div>
         <div>
           <h3 class="sub-h">Import</h3>
-          <p class="note">Load a Daily Marrow backup, or an OPML file from another feed reader. Nothing is saved until you press Save, so you can look it over first.</p>
+          <p class="note">Load a DailyMarrow+ backup, or an OPML file from another feed reader. Nothing is saved until you press Save, so you can look it over first.</p>
           <label class="f"><span>File</span><input type="file" id="importFile" accept=".xml,.opml,application/xml,text/xml,text/x-opml"></label>
           <fieldset class="import-mode"><legend>What to do with it</legend>
             <div class="chips">
@@ -433,12 +433,6 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
           <div class="msg" id="importMsg" role="status"></div>
         </div>
       </div>
-    </section>
-
-    <section class="block" aria-labelledby="hServer">
-      <div class="sec-head"><h2 id="hServer">Server</h2></div>
-      <p class="note" style="margin-bottom:12px">These are read when the server starts, so they stay as environment variables (see <span class="mono">docker-compose.yml</span>). Change them there and restart.</p>
-      <table class="server"><tbody id="serverRows"></tbody></table>
     </section>
 
     </div>
@@ -458,26 +452,26 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
         <div class="sec-head"><h2 id="hAbs">Audiobookshelf &amp; podcasts</h2></div>
         <p class="note">Connect your Audiobookshelf server to discover recent podcast episodes. The API URL can be an internal address; the Public URL is used for links back to Audiobookshelf.</p>
         <div class="abs-grid" style="margin-top:16px">
-          <label class="f"><span>ABS API URL</span>
+          <label class="f"><span>Audiobookshelf API URL</span>
             <input type="url" id="absUrl" placeholder="http://audiobookshelf:80" spellcheck="false" autocomplete="off"></label>
-          <label class="f"><span>ABS Public URL</span>
+          <label class="f"><span>Audiobookshelf public URL</span>
             <input type="url" id="absPublicUrl" placeholder="https://abs.example.com" spellcheck="false" autocomplete="off"></label>
-          <label class="f"><span>Library IDs (comma-separated)</span>
+          <label class="f"><span>Library IDs (optional, comma-separated)</span>
             <input type="text" id="absLibIds" placeholder="lib_podcast1, lib_podcast2" spellcheck="false" autocomplete="off"></label>
-          <label class="f"><span>ABS Token Env Var Name</span>
+          <label class="f"><span>Token variable name (optional)</span>
             <input type="text" id="absTokenEnv" placeholder="ABS_TOKEN_USERNAME" spellcheck="false" autocomplete="off"></label>
-          <label class="f wide"><span>ABS API Token (write-only)</span>
+          <label class="f wide"><span>Audiobookshelf API token</span>
             <input type="password" id="absToken" placeholder="Paste a token to save or replace it" autocomplete="new-password" spellcheck="false"></label>
           <p class="note wide" id="absVaultNote"></p>
           <p class="abs-token-state wide" id="absTokenState"></p>
         </div>
         <div class="abs-actions">
-          <button class="button ghost small" type="button" id="absTestBtn">Test ABS Connection</button>
+          <button class="button ghost small" type="button" id="absTestBtn">Test connection</button>
           <span class="msg" id="absMsg" role="status"></span>
         </div>
         <p class="note" style="margin-top:8px">Test uses the currently saved settings and token, so save your changes before testing.</p>
         <p class="msg" id="absTestResult" role="status"></p>
-        <p class="note" style="margin-top:12px">Stored tokens are never shown or returned by the server. Leave the token field blank to keep an existing token.</p>
+        <p class="note" style="margin-top:12px">Leave the token field blank to keep the saved token.</p>
       </section>
     </div>
 
@@ -507,7 +501,7 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     <div class="errors" id="errors" role="alert" hidden></div>
   </main>
 
-  <footer>Daily Marrow &middot; settings are saved on the server, not in this browser.</footer>
+  <footer>DailyMarrow+ &middot; settings are saved on the server, not in this browser.</footer>
 </div>
 
 <script>
@@ -656,10 +650,6 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     $('ttl').value = state.ttl;
     $('cooldown').value = state.cooldown;
     $('lastEdition').textContent = d.edition_generated ? 'Last printed ' + printedAt(d) : 'No edition yet';
-    var rows = $('serverRows'); rows.innerHTML = '';
-    Object.keys(d.server || {}).forEach(function(k){
-      rows.appendChild(el('tr', {}, [el('th', {text:k}), el('td', {text:String(d.server[k])})]));
-    });
     renderDesks();
     renderWeather();
     renderDiversions();
@@ -676,8 +666,8 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     tok.value = '';
     tok.disabled = !state.vaultEnabled;
     $('absVaultNote').textContent = state.vaultEnabled
-      ? 'Encrypted token storage is enabled on this server. Enter a new token to save or replace the stored one; it is write-only and will never be displayed again.'
-      : 'Encrypted token storage is disabled because the server has no secret key configured. Set an environment variable such as ABS_TOKEN_<USERNAME> and enter its name above, or ask the administrator to configure MARROW_SECRET_KEY.';
+      ? 'Enter a new token to save or replace the stored one. It will not be shown again.'
+      : 'Saving a token here is not available on this server. Use a preconfigured token name above, or ask your administrator to enable it.';
     var st = $('absTokenState');
     st.textContent = state.absTokenConfigured
       ? 'A token is configured for this account. It is never displayed; enter a new token to replace it.'
@@ -1447,7 +1437,7 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
   $('absTestBtn').addEventListener('click', function(){
     var result = $('absTestResult'), msg = $('absMsg'), btn = $('absTestBtn');
     msg.className = 'msg'; msg.textContent = '';
-    result.className = 'msg'; result.textContent = 'Testing ABS connection…';
+    result.className = 'msg'; result.textContent = 'Testing Audiobookshelf connection…';
     btn.disabled = true;
     var body = {
       abs_url: $('absUrl').value.trim(),
