@@ -11,12 +11,12 @@ import html.parser
 import http.client
 import ipaddress
 import os
+import re
 import socket
 import ssl
 import threading
 import time
 import urllib.parse
-import urllib.robotparser
 import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -312,6 +312,76 @@ def safe_fetch_url(
 # --------------------------------------------------------------------------
 
 
+def _robots_pattern_regex(pattern: str) -> re.Pattern[str]:
+    anchored_end = pattern.endswith("$")
+    body = pattern[:-1] if anchored_end else pattern
+    parts = [re.escape(part) for part in body.split("*")]
+    regex = "^" + ".*".join(parts) + ("$" if anchored_end else "")
+    return re.compile(regex)
+
+
+class _RobotsPolicy:
+    """Small RFC 9309 style robots.txt matcher (longest match wins)."""
+
+    def __init__(self, groups: list[tuple[list[str], list[tuple[str, bool, re.Pattern[str]]]]]):
+        self.groups = groups
+
+    @classmethod
+    def parse(cls, text: str) -> _RobotsPolicy:
+        groups: list[tuple[list[str], list[tuple[str, bool, re.Pattern[str]]]]] = []
+        agents: list[str] = []
+        rules: list[tuple[str, bool, re.Pattern[str]]] = []
+
+        def flush() -> None:
+            nonlocal agents, rules
+            if agents:
+                groups.append((agents, rules))
+            agents, rules = [], []
+
+        for raw_line in text.splitlines():
+            line = raw_line.split("#", 1)[0].strip()
+            if not line or ":" not in line:
+                continue
+            key, _, value = line.partition(":")
+            key = key.strip().lower()
+            value = value.strip()
+            if key == "user-agent":
+                if rules:
+                    flush()
+                if value:
+                    agents.append(value.lower())
+            elif key in ("allow", "disallow"):
+                if not agents:
+                    continue
+                if not value:
+                    # Empty Disallow means allow-all; empty Allow has no effect.
+                    continue
+                rules.append((value, key == "allow", _robots_pattern_regex(value)))
+        flush()
+        return cls(groups)
+
+    def can_fetch(self, user_agent: str, path: str) -> bool:
+        ua = (user_agent or "").lower()
+        product = ua.split("/", 1)[0]
+        specific_rules: list[tuple[str, bool, re.Pattern[str]]] = []
+        wildcard_rules: list[tuple[str, bool, re.Pattern[str]]] = []
+        for agents, rules in self.groups:
+            if any(agent != "*" and (agent in ua or agent == product) for agent in agents):
+                specific_rules.extend(rules)
+            if "*" in agents:
+                wildcard_rules.extend(rules)
+        rules = specific_rules if specific_rules else wildcard_rules
+        best_len = -1
+        best_allow = True
+        for pattern, allow, regex in rules:
+            if regex.match(path):
+                length = len(pattern)
+                if length > best_len or (length == best_len and allow):
+                    best_len = length
+                    best_allow = allow
+        return best_allow
+
+
 class RobotsCache:
     """TTL-cached robots.txt checker using safe_fetch_url for retrieval."""
 
@@ -329,9 +399,9 @@ class RobotsCache:
         self.allow_loopback = allow_loopback
         self.user_agent = user_agent
         self._lock = threading.Lock()
-        self._cache: dict[str, tuple[float, urllib.robotparser.RobotFileParser]] = {}
+        self._cache: dict[str, tuple[float, _RobotsPolicy]] = {}
 
-    def _load(self, origin: str) -> urllib.robotparser.RobotFileParser | None:
+    def _load(self, origin: str) -> _RobotsPolicy | None:
         robots_url = origin.rstrip("/") + "/robots.txt"
         try:
             if self.fetcher is not None:
@@ -355,15 +425,11 @@ class RobotsCache:
                 status, text = result.status, result.text()
         except Exception:
             return None
-        if status == 404 or status == 410:
-            rp = urllib.robotparser.RobotFileParser()
-            rp.parse([])
-            return rp
+        if status in (404, 410):
+            return _RobotsPolicy([])
         if status >= 400:
             return None
-        rp = urllib.robotparser.RobotFileParser()
-        rp.parse(text.splitlines())
-        return rp
+        return _RobotsPolicy.parse(text)
 
     def can_fetch(self, url: str) -> bool:
         if not self.respect:
@@ -376,18 +442,21 @@ class RobotsCache:
         with self._lock:
             entry = self._cache.get(origin)
             if entry and entry[0] > now:
-                rp = entry[1]
+                policy = entry[1]
             else:
-                rp = None
-        if rp is None:
-            rp = self._load(origin)
-            if rp is None:
+                policy = None
+        if policy is None:
+            policy = self._load(origin)
+            if policy is None:
                 # Unreachable robots.txt: do not block on a network blip.
                 return True
             with self._lock:
-                self._cache[origin] = (now + self.ttl, rp)
+                self._cache[origin] = (now + self.ttl, policy)
         try:
-            return rp.can_fetch(self.user_agent, url)
+            path = parts.path or "/"
+            if parts.query:
+                path += "?" + parts.query
+            return policy.can_fetch(self.user_agent, path)
         except Exception:
             return True
 
