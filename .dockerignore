@@ -1,0 +1,14 @@
+.git
+.github
+.gitignore
+.dockerignore
+.env
+.env.*
+*.md
+docs/
+tests/
+test-docker.sh
+empty_podcasts/
+__pycache__/
+*.pyc
+*.pyo

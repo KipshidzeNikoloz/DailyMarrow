@@ -157,6 +157,34 @@ All JSON writes use temp file + `fsync` + `os.replace`; queue/user mutations use
 | `POST /api/refresh` | session + CSRF | Trigger background refresh for current user. |
 | `GET/POST/DELETE /api/admin/users...` | admin + CSRF on mutations | Account management. |
 
+## CI/CD & published images
+
+`.github/workflows/docker-build.yml` runs on every pull request and push:
+
+1. **Unit/server tests** on Python 3.11 (`python -m unittest discover -s tests -v`).
+2. **Docker smoke test** — builds the image and runs `./test-docker.sh` against a live
+   container (login, CSRF, settings, security headers, non-root, health, clean shutdown).
+3. **Automatic publication to GitHub Container Registry** on pushes to `main`,
+   version tags `v*`, and manual `workflow_dispatch`:
+   - `main` → `ghcr.io/kipshidzenikoloz/dailymarrow:latest` and `:sha-<short>`
+   - `v1.2.3` → `:1.2.3`, `:1.2`, and `:latest`
+   - multi-architecture `linux/amd64` + `linux/arm64`
+   - Uses the built-in `GITHUB_TOKEN`; no repository secrets are required.
+4. **Optional Docker Hub mirror** (`docker.io/<username>/daily-marrow`) runs only when
+   `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` repository secrets are configured.
+
+Optional Docker build arguments can be set as repository variables
+`INSTALL_TRAFILATURA=1` / `INSTALL_FFMPEG=1`.
+
+GitOps-style deploy/update:
+
+```bash
+docker compose pull && docker compose up -d
+```
+
+`docker-compose.yml` defaults to the published GHCR image via `MARROW_IMAGE` and still
+supports local `docker compose up --build`.
+
 ## Testing
 
 All tests are offline and pure `unittest`:

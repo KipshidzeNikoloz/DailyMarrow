@@ -1,5 +1,6 @@
 services:
   dailymarrow:
+    image: ${MARROW_IMAGE:-ghcr.io/kipshidzenikoloz/dailymarrow:latest}
     build:
       context: .
       args:
