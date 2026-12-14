@@ -1,0 +1,569 @@
+#!/usr/bin/env python3
+"""Atomic JSON persistence, sidecar storage, and the persistent backlog queue.
+
+All writes go through a sibling temp file + ``fsync`` + ``os.replace`` so a
+crash can never expose a half-written JSON document.  Cross-process mutations
+are serialised with :class:`FileLock` (``fcntl.flock``).
+"""
+
+from __future__ import annotations
+
+import contextlib
+import copy
+import fcntl
+import hashlib
+import json
+import os
+import re
+import time
+import urllib.parse
+import uuid
+from collections.abc import Callable, Iterator
+from pathlib import Path
+
+import config
+
+# --------------------------------------------------------------------------
+# Low-level helpers
+# --------------------------------------------------------------------------
+
+
+def news_dir() -> Path:
+    return Path(config.NEWS_DIR)
+
+
+def now_iso() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def _ensure_parent(path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+
+def atomic_write_bytes(path: Path | str, data: bytes) -> None:
+    path = Path(path)
+    _ensure_parent(path)
+    tmp = path.with_name(f"{path.name}.tmp.{os.getpid()}.{uuid.uuid4().hex[:8]}")
+    try:
+        with open(tmp, "wb") as fh:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+        try:
+            dir_fd = os.open(str(path.parent), os.O_DIRECTORY)
+            try:
+                os.fsync(dir_fd)
+            finally:
+                os.close(dir_fd)
+        except OSError:
+            pass
+    finally:
+        with contextlib.suppress(OSError):
+            if tmp.exists():
+                tmp.unlink()
+
+
+def atomic_write_text(path: Path | str, text: str, encoding: str = "utf-8") -> None:
+    atomic_write_bytes(path, text.encode(encoding))
+
+
+def atomic_write_json(path: Path | str, data) -> None:
+    # compact enough, but stable and human-inspectable
+    atomic_write_text(path, json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+
+
+def read_json(path: Path | str, default=None):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return json.load(fh)
+    except (FileNotFoundError, NotADirectoryError):
+        return default
+    except (ValueError, OSError):
+        return default
+
+
+class FileLock:
+    """Exclusive advisory lock using ``fcntl.flock``.
+
+    The lock file itself is never removed (removing it races with waiters);
+    it is tiny and lives next to the protected file.
+    """
+
+    def __init__(self, path: Path | str, timeout: float = 30.0, poll: float = 0.05):
+        self.path = Path(path)
+        self.timeout = timeout
+        self.poll = poll
+        self._fd: int | None = None
+
+    def acquire(self) -> None:
+        _ensure_parent(self.path)
+        fd = os.open(str(self.path), os.O_CREAT | os.O_RDWR, 0o600)
+        deadline = time.monotonic() + self.timeout
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                self._fd = fd
+                return
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    os.close(fd)
+                    raise TimeoutError(f"timed out waiting for lock {self.path}") from None
+                time.sleep(self.poll)
+
+    def release(self) -> None:
+        if self._fd is not None:
+            try:
+                fcntl.flock(self._fd, fcntl.LOCK_UN)
+            finally:
+                os.close(self._fd)
+                self._fd = None
+
+    def __enter__(self):
+        self.acquire()
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self.release()
+        return False
+
+
+@contextlib.contextmanager
+def locked_json(
+    path: Path | str, default=None, timeout: float = 30.0
+) -> Iterator[tuple[dict, Callable[[], None]]]:
+    """Yield (current_data, save_function) protected by an exclusive lock.
+
+    Example::
+
+        with locked_json(path, {"items": []}) as (data, save):
+            data["items"].append(x)
+            save()
+    """
+    path = Path(path)
+    lock_path = path.with_name(path.name + ".lock")
+    with FileLock(lock_path, timeout=timeout):
+        loaded = read_json(path, default)
+        if not isinstance(loaded, dict):
+            loaded = dict(default) if isinstance(default, dict) else {}
+        data: dict = loaded
+
+        def save():
+            atomic_write_json(path, data)
+
+        yield data, save
+
+
+# --------------------------------------------------------------------------
+# Paths
+# --------------------------------------------------------------------------
+
+_USER_ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,128}$")
+
+
+def valid_user_id(user_id: str) -> bool:
+    return bool(_USER_ID_RE.fullmatch(user_id or "")) and user_id not in (".", "..")
+
+
+def _uid(user_id: str) -> str:
+    if not valid_user_id(user_id):
+        raise ValueError(f"invalid user id: {user_id!r}")
+    return user_id
+
+
+def users_db_path() -> Path:
+    return news_dir() / "users.json"
+
+
+def users_root() -> Path:
+    return news_dir() / "users"
+
+
+def user_dir(user_id: str) -> Path:
+    return users_root() / _uid(user_id)
+
+
+def user_settings_path(user_id: str) -> Path:
+    return user_dir(user_id) / "settings.json"
+
+
+def user_edition_path(user_id: str) -> Path:
+    return user_dir(user_id) / "edition.json"
+
+
+def user_state_path(user_id: str) -> Path:
+    return user_dir(user_id) / "state.json"
+
+
+def user_secrets_path(user_id: str) -> Path:
+    return user_dir(user_id) / "secrets.enc"
+
+
+def article_store_dir() -> Path:
+    return news_dir() / "store" / "articles"
+
+
+def podcast_store_dir() -> Path:
+    return news_dir() / "store" / "podcasts"
+
+
+def queue_dir() -> Path:
+    return news_dir() / "queue"
+
+
+def backlog_path() -> Path:
+    return queue_dir() / "backlog.json"
+
+
+def _sidecar_dir(kind: str) -> Path:
+    if kind in ("article", "articles"):
+        return article_store_dir()
+    if kind in ("podcast", "podcasts"):
+        return podcast_store_dir()
+    raise ValueError(f"unknown sidecar kind: {kind}")
+
+
+def _safe_sid(sidecar_id: str) -> str:
+    if not re.fullmatch(r"[A-Fa-f0-9]{8,128}", sidecar_id or ""):
+        raise ValueError(f"invalid sidecar id: {sidecar_id!r}")
+    return sidecar_id.lower()
+
+
+# --------------------------------------------------------------------------
+# IDs and URL canonicalisation
+# --------------------------------------------------------------------------
+
+
+def canonicalize_url(url: str) -> str:
+    """Canonical form used for sidecar keys and dedupe.
+
+    Lower-cases scheme/host, drops the fragment and ``utm_*`` parameters, sorts
+    remaining query parameters, and strips a trailing slash from the path.
+    """
+    url = (url or "").strip()
+    parts = urllib.parse.urlsplit(url)
+    query = [
+        (k, v)
+        for k, v in urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+        if not k.lower().startswith("utm_")
+    ]
+    query.sort()
+    path = parts.path.rstrip("/") or "/"
+    return urllib.parse.urlunsplit(
+        (parts.scheme.lower(), parts.netloc.lower(), path, urllib.parse.urlencode(query), "")
+    )
+
+
+def article_sidecar_id(url: str) -> str:
+    return hashlib.sha256(canonicalize_url(url).encode("utf-8")).hexdigest()
+
+
+def podcast_sidecar_id(audio_sha256: str, user_id: str | None = None, shared: bool | None = None) -> str:
+    if shared is None:
+        shared = bool(config.SHARED_TRANSCRIPT_CACHE)
+    key = audio_sha256 or ""
+    if user_id and not shared:
+        key = f"{user_id}:{key}"
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()
+
+
+# --------------------------------------------------------------------------
+# Sidecars
+# --------------------------------------------------------------------------
+
+
+def article_sidecar_path(sidecar_id: str) -> Path:
+    return article_store_dir() / (_safe_sid(sidecar_id) + ".json")
+
+
+def podcast_sidecar_path(sidecar_id: str) -> Path:
+    return podcast_store_dir() / (_safe_sid(sidecar_id) + ".json")
+
+
+def read_sidecar(kind: str, sidecar_id: str, default=None):
+    return read_json(_sidecar_dir(kind) / (_safe_sid(sidecar_id) + ".json"), default)
+
+
+def write_sidecar(kind: str, sidecar_id: str, data: dict) -> None:
+    path = _sidecar_dir(kind) / (_safe_sid(sidecar_id) + ".json")
+    lock = path.with_name(path.name + ".lock")
+    with FileLock(lock):
+        atomic_write_json(path, data)
+
+
+def read_article_sidecar(sidecar_id: str, default=None):
+    return read_sidecar("article", sidecar_id, default)
+
+
+def write_article_sidecar(sidecar_id: str, data: dict) -> None:
+    write_sidecar("article", sidecar_id, data)
+
+
+def read_podcast_sidecar(sidecar_id: str, default=None):
+    return read_sidecar("podcast", sidecar_id, default)
+
+
+def write_podcast_sidecar(sidecar_id: str, data: dict) -> None:
+    write_sidecar("podcast", sidecar_id, data)
+
+
+def prune_old_sidecars(retention_days: float | None = None, keep_ids: set[str] | None = None) -> int:
+    """Remove sidecars last modified more than ``retention_days`` ago.
+
+    ``keep_ids`` (if given) is a collection of sidecar ids to preserve no
+    matter the age.  Returns the number of files removed.
+    """
+    if retention_days is None:
+        retention_days = float(config.SIDECAR_RETENTION_DAYS)
+    if retention_days <= 0:
+        return 0
+    cutoff = time.time() - retention_days * 86400
+    keep = {str(x).lower() for x in (keep_ids or set())}
+    removed = 0
+    for directory in (article_store_dir(), podcast_store_dir()):
+        try:
+            entries = list(directory.iterdir())
+        except OSError:
+            continue
+        for entry in entries:
+            if not entry.name.endswith(".json"):
+                continue
+            sid = entry.name[:-5].lower()
+            if sid in keep:
+                continue
+            try:
+                if entry.stat().st_mtime < cutoff:
+                    entry.unlink()
+                    removed += 1
+            except OSError:
+                pass
+    return removed
+
+
+# --------------------------------------------------------------------------
+# Per-user JSON documents
+# --------------------------------------------------------------------------
+
+
+def load_user_settings(user_id: str) -> dict:
+    data = read_json(user_settings_path(user_id), {})
+    return data if isinstance(data, dict) else {}
+
+
+def save_user_settings(user_id: str, data: dict) -> None:
+    path = user_settings_path(user_id)
+    with FileLock(path.with_name(path.name + ".lock")):
+        atomic_write_json(path, data)
+
+
+def load_user_state(user_id: str) -> dict:
+    data = read_json(user_state_path(user_id), {})
+    return data if isinstance(data, dict) else {}
+
+
+def save_user_state(user_id: str, data: dict) -> None:
+    path = user_state_path(user_id)
+    with FileLock(path.with_name(path.name + ".lock")):
+        atomic_write_json(path, data)
+
+
+def load_user_edition(user_id: str) -> dict | None:
+    data = read_json(user_edition_path(user_id))
+    return data if isinstance(data, dict) else None
+
+
+def save_user_edition(user_id: str, data: dict) -> None:
+    path = user_edition_path(user_id)
+    with FileLock(path.with_name(path.name + ".lock")):
+        atomic_write_json(path, data)
+
+
+# --------------------------------------------------------------------------
+# Backlog queue
+# --------------------------------------------------------------------------
+
+_BACKOFF_SCHEDULE = (300, 1800, 7200)
+
+
+def _empty_queue() -> dict:
+    return {"schema_version": 1, "tasks": []}
+
+
+def _load_queue() -> dict:
+    data = read_json(backlog_path(), None)
+    if not isinstance(data, dict) or not isinstance(data.get("tasks"), list):
+        data = _empty_queue()
+    data.setdefault("schema_version", 1)
+    return data
+
+
+def _new_task_id() -> str:
+    return "task_" + uuid.uuid4().hex[:16]
+
+
+def _task_dedupe_key(task: dict) -> str:
+    if task.get("dedupe_key"):
+        return str(task["dedupe_key"])
+    payload = task.get("payload") or {}
+    for key in ("sidecar_id", "url", "episode_key", "audio_path"):
+        if payload.get(key):
+            return f"{task.get('type')}:{payload[key]}"
+    return ""
+
+
+def enqueue_task(task: dict) -> str:
+    """Add a task to the persistent queue and return its id.
+
+    Pending/running tasks with the same dedupe key are reused rather than
+    duplicated.  Terminal (done/failed) tasks do not block a new enqueue.
+    """
+    now = time.time()
+    entry = {
+        "id": task.get("id") or _new_task_id(),
+        "type": task.get("type", "article_extract"),
+        "payload": dict(task.get("payload") or {}),
+        "status": "pending",
+        "attempts": int(task.get("attempts", 0) or 0),
+        "max_attempts": int(task.get("max_attempts", config.EXTRACT_MAX_RETRIES) or 0),
+        "created_at": task.get("created_at") or now_iso(),
+        "updated_at": now_iso(),
+        "next_attempt_at": task.get("next_attempt_at") if task.get("next_attempt_at") is not None else now,
+        "last_error": task.get("last_error"),
+    }
+    if task.get("user_ids"):
+        entry["user_ids"] = list(task["user_ids"])
+    if task.get("dedupe_key"):
+        entry["dedupe_key"] = str(task["dedupe_key"])
+    key = _task_dedupe_key(entry)
+    with locked_json(backlog_path(), _empty_queue()) as (data, save):
+        if key:
+            for existing in data["tasks"]:
+                if (
+                    existing.get("status") in ("pending", "running")
+                    and _task_dedupe_key(existing) == key
+                ):
+                    # make sure newer references are not lost
+                    if entry.get("user_ids"):
+                        users = set(existing.get("user_ids") or []) | set(entry["user_ids"])
+                        existing["user_ids"] = sorted(users)
+                    save()
+                    return existing["id"]
+        data["tasks"].append(entry)
+        save()
+    return entry["id"]
+
+
+def _task_due(task: dict, now: float) -> bool:
+    if task.get("status") != "pending":
+        return False
+    nxt = task.get("next_attempt_at")
+    if isinstance(nxt, str):
+        # accept ISO strings as a convenience
+        try:
+            import datetime
+
+            nxt = datetime.datetime.fromisoformat(nxt.replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            nxt = 0
+    if nxt is None:
+        return True
+    try:
+        return float(nxt) <= now
+    except (TypeError, ValueError):
+        return True
+
+
+def claim_due_tasks(limit: int = 10, now: float | None = None, types=None) -> list[dict]:
+    """Mark up to ``limit`` due pending tasks as running and return copies."""
+    now = time.time() if now is None else float(now)
+    claimed: list[dict] = []
+    with locked_json(backlog_path(), _empty_queue()) as (data, save):
+        for task in data["tasks"]:
+            if len(claimed) >= limit:
+                break
+            if types is not None and task.get("type") not in types:
+                continue
+            if not _task_due(task, now):
+                continue
+            task["status"] = "running"
+            task["attempts"] = int(task.get("attempts", 0) or 0) + 1
+            task["updated_at"] = now_iso()
+            task["claimed_at"] = now
+            task["next_attempt_at"] = None
+            claimed.append(copy.deepcopy(task))
+        if claimed:
+            save()
+    return claimed
+
+
+def complete_task(task_id: str) -> dict | None:
+    with locked_json(backlog_path(), _empty_queue()) as (data, save):
+        for task in data["tasks"]:
+            if task.get("id") == task_id:
+                task["status"] = "done"
+                task["updated_at"] = now_iso()
+                task["next_attempt_at"] = None
+                task["last_error"] = None
+                save()
+                return copy.deepcopy(task)
+    return None
+
+
+def fail_task(
+    task_id: str,
+    backoff_sec: float | None = None,
+    permanent: bool = False,
+    error: str | None = None,
+) -> dict | None:
+    """Record a failed attempt, scheduling a retry unless terminal."""
+    now = time.time()
+    with locked_json(backlog_path(), _empty_queue()) as (data, save):
+        for task in data["tasks"]:
+            if task.get("id") != task_id:
+                continue
+            attempts = int(task.get("attempts", 0) or 0)
+            max_attempts = int(task.get("max_attempts", config.EXTRACT_MAX_RETRIES) or 0)
+            task["updated_at"] = now_iso()
+            if error is not None:
+                task["last_error"] = error
+            if permanent or attempts >= max_attempts:
+                task["status"] = "failed"
+                task["next_attempt_at"] = None
+            else:
+                if backoff_sec is None:
+                    idx = max(0, min(attempts - 1, len(_BACKOFF_SCHEDULE) - 1))
+                    backoff_sec = _BACKOFF_SCHEDULE[idx]
+                task["status"] = "pending"
+                task["next_attempt_at"] = now + float(backoff_sec)
+            save()
+            return copy.deepcopy(task)
+    return None
+
+
+def update_task(task_id: str, **fields) -> dict | None:
+    with locked_json(backlog_path(), _empty_queue()) as (data, save):
+        for task in data["tasks"]:
+            if task.get("id") == task_id:
+                task.update(fields)
+                task["updated_at"] = now_iso()
+                save()
+                return copy.deepcopy(task)
+    return None
+
+
+def get_task(task_id: str) -> dict | None:
+    for task in _load_queue()["tasks"]:
+        if task.get("id") == task_id:
+            return copy.deepcopy(task)
+    return None
+
+
+def list_tasks(status: str | None = None) -> list[dict]:
+    tasks = _load_queue()["tasks"]
+    if status is not None:
+        tasks = [t for t in tasks if t.get("status") == status]
+    return [copy.deepcopy(t) for t in tasks]
+
+
+def queue_size() -> int:
+    return len(_load_queue()["tasks"])

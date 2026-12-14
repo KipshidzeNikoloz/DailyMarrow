@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta property="og:title" content="JSON-LD Headline &amp; Signal">
+  <meta name="author" content="J. Structured">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "NewsArticle",
+    "headline": "JSON-LD Headline & Signal",
+    "author": {"@type": "Person", "name": "J. Structured"},
+    "datePublished": "2026-12-14T06:00:00Z",
+    "isAccessibleForFree": true,
+    "articleBody": "The first JSON-LD body paragraph explains the structured data payload in clear language, with enough detail for a reader to understand why embedded article metadata can survive a noisy page layout and still produce a clean reading view.\n\nA second JSON-LD body paragraph adds more context about the extraction path. It mentions engineers, editors, and readers who rely on predictable article bodies, and it confirms that paragraphs remain separated by blank lines in the output while scripts and navigation are kept out.\n\nA third JSON-LD body paragraph rounds out the fixture with additional sentences. The text is deliberately long enough to pass the default minimum word threshold comfortably, so the extractor should accept this tier as a full article rather than degrading to the RSS summary."
+  }
+  </script>
+</head>
+<body>
+  <header><nav><a href="/">Home</a> <a href="/news">News</a></nav></header>
+  <main>
+    <article>
+      <h1>JSON-LD Headline &amp; Signal</h1>
+      <p>The visible page repeats the first JSON-LD paragraph in a normal paragraph.</p>
+      <p>A second visible paragraph repeats more of the story for human readers.</p>
+      <script>window.evil = "jsonld-script-should-be-dropped";</script>
+    </article>
+  </main>
+  <footer>Copyright fixture</footer>
+</body>
+</html>

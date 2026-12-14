@@ -1,3 +1,4 @@
+# pyright: reportOptionalSubscript=false, reportOptionalMemberAccess=false, reportArgumentType=false, reportOptionalCall=false, reportAttributeAccessIssue=false
 """The HTTP server end to end: static files, headers, the reader endpoint,
 refresh, admin sign-in and settings, and connection handling. Runs a real
 server on a random local port; nothing leaves the machine."""

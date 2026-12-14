@@ -1,3 +1,4 @@
+# pyright: reportOptionalSubscript=false, reportOptionalMemberAccess=false, reportArgumentType=false, reportOptionalCall=false, reportAttributeAccessIssue=false
 """Settings backup and import (OPML with Daily Marrow extras), the on/off
 switches for categories and feeds, and large feed lists."""
 

@@ -1,0 +1,587 @@
+"""Offline tests for the multi-user news fetcher."""
+
+import contextlib
+import hashlib
+import html
+import io
+import json
+import sys
+import tempfile
+import types
+import unittest
+from datetime import UTC, datetime, timedelta
+from email.utils import format_datetime
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import auth  # noqa: E402
+import config  # noqa: E402
+import news_fetch as nf  # noqa: E402
+import storage  # noqa: E402
+
+
+def rss_xml(items, title="Feed"):
+    parts = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        f"<rss version=\"2.0\"><channel><title>{html.escape(title)}</title>",
+    ]
+    for title_text, link, when, desc in items:
+        date = format_datetime(when) if when is not None else ""
+        desc_html = html.escape(desc)
+        parts.append(
+            "<item>"
+            f"<title>{html.escape(title_text)}</title>"
+            f"<link>{html.escape(link)}</link>"
+            "<description><![CDATA[%s]]></description>"
+            "%s"
+            "</item>" % (desc_html, f"<pubDate>{date}</pubDate>" if date else "")
+        )
+    parts.append("</channel></rss>")
+    return "".join(parts).encode("utf-8")
+
+
+def recent(hours=1.0):
+    return datetime.now(UTC) - timedelta(hours=hours)
+
+
+def article_result(url, feed_summary="", status="ok", extractor="fake", fetched_at=None, words=130):
+    body = f"Full text for {url}. " + ("word " * words)
+    sid = storage.article_sidecar_id(url)
+    return {
+        "schema_version": 1,
+        "id": sid,
+        "canonical_url": storage.canonicalize_url(url),
+        "final_url": url,
+        "title": "Extracted title",
+        "byline": "Reporter",
+        "feed_summary": feed_summary,
+        "body_text": body,
+        "body_html": f"<p>{html.escape(body)}</p>",
+        "provenance": {
+            "status": status,
+            "extractor": extractor,
+            "fallback_chain_tried": ["fake"],
+            "http_status": 200,
+            "content_type": "text/html",
+            "fetched_at": fetched_at or storage.now_iso(),
+            "word_count": len(body.split()),
+            "char_count": len(body),
+            "paywall_detected": status == "paywalled",
+            "robots_allowed": status != "blocked",
+            "attempts": 1,
+            "next_retry_at": None,
+            "last_error": None,
+        },
+    }
+
+
+class FakeFeedFetcher:
+    def __init__(self, mapping):
+        self.mapping = mapping
+        self.calls = []
+
+    def __call__(self, url, timeout=25):
+        self.calls.append(url)
+        value = self.mapping.get(url)
+        if value is None:
+            raise ValueError("HTTP Error 404: Not Found")
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+
+class NewsFetchCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.old_news_dir = config.NEWS_DIR
+        config.NEWS_DIR = Path(self.tmp.name).resolve()
+
+    def tearDown(self):
+        config.NEWS_DIR = self.old_news_dir
+        self.tmp.cleanup()
+
+    def write_users(self, *uids):
+        data = {
+            "schema_version": 1,
+            "users": {
+                uid: {"username": uid, "role": "user", "created_at": storage.now_iso()}
+                for uid in uids
+            },
+        }
+        storage.users_db_path().parent.mkdir(parents=True, exist_ok=True)
+        storage.atomic_write_json(storage.users_db_path(), data)
+
+    def config_patch(self, **kwargs):
+        defaults = {
+            "FETCH_EXTRACT_BUDGET_ITEMS": 20,
+            "FETCH_EXTRACT_BUDGET_SECONDS": 5.0,
+            "EXTRACT_WORKERS": 2,
+            "ARTICLE_CACHE_TTL_HOURS": 168,
+            "FETCH_ASR_BUDGET_EPISODES": 0,
+            "EXTRACT_MAX_RETRIES": 3,
+        }
+        defaults.update(kwargs)
+        stack = contextlib.ExitStack()
+        for name, value in defaults.items():
+            stack.enter_context(mock.patch.object(config, name, value))
+        return stack
+
+    def fake_extractor(self, fn):
+        module = types.SimpleNamespace(extract_article=fn)
+        return mock.patch.dict(sys.modules, {"extractor": module})
+
+
+class DefaultTemplateTest(NewsFetchCase):
+    def test_default_feeds_json_matches_builtin_sections(self):
+        template_path = ROOT / "default_feeds.json"
+        self.assertTrue(template_path.is_file())
+        data = json.loads(template_path.read_text("utf-8"))
+        self.assertEqual(data["sections"], nf.sections_to_json(nf.DEFAULT_SECTIONS))
+        self.assertEqual(nf.default_sections_template(), nf.sections_to_json(nf.DEFAULT_SECTIONS))
+
+    def test_new_user_without_settings_uses_template(self):
+        sections = nf.load_user_sections("brand_new_user")
+        expected = nf.sections_from_json(nf.sections_to_json(nf.DEFAULT_SECTIONS))
+        self.assertEqual([s[0] for s in sections], [s[0] for s in expected])
+        self.assertEqual(sections[0][3][0][1], expected[0][3][0][1])
+
+
+class MultiUserTest(NewsFetchCase):
+    def test_cross_user_feed_fetch_dedup_isolation_and_max_age(self):
+        self.write_users("alice", "bob")
+        shared_url = "https://shared.example/rss"
+        alice_url = "https://alice.example/rss"
+        bob_url = "https://bob.example/rss"
+        shared = rss_xml([
+            ("Shared recent", "https://news.example/shared-recent", recent(1), "shared recent summary long enough for the test"),
+            ("Shared old", "https://news.example/shared-old", recent(10), "shared old summary long enough for the test"),
+        ])
+        alice_feed = rss_xml([
+            ("Alice only", "https://news.example/alice-only", recent(2), "alice only summary long enough for the test"),
+        ])
+        bob_feed = rss_xml([
+            ("Bob only", "https://news.example/bob-only", recent(2), "bob only summary long enough for the test"),
+        ])
+        storage.save_user_settings("alice", {"sections": [
+            {"id": "world", "title": "World", "kind": "news", "cap": 5, "feeds": [
+                {"name": "Shared", "url": shared_url, "max_age_hours": 48},
+                {"name": "Alice Feed", "url": alice_url, "max_age_hours": 48},
+            ]},
+        ]})
+        storage.save_user_settings("bob", {"sections": [
+            {"id": "world", "title": "World", "kind": "news", "cap": 5, "feeds": [
+                {"name": "Shared", "url": shared_url, "max_age_hours": 2},
+                {"name": "Bob Feed", "url": bob_url, "max_age_hours": 48},
+            ]},
+        ]})
+        fetcher = FakeFeedFetcher({shared_url: shared, alice_url: alice_feed, bob_url: bob_feed})
+
+        def fake_extract(url, feed_summary=""):
+            return article_result(url, feed_summary)
+
+        with self.config_patch(), \
+                mock.patch.object(nf, "fetch", side_effect=fetcher), \
+                self.fake_extractor(fake_extract):
+            result = nf.refresh_all_users()
+
+        self.assertFalse(result["legacy"])
+        self.assertEqual(set(result["editions"]), {"alice", "bob"})
+        # Every unique URL was fetched exactly once across both accounts.
+        self.assertEqual(fetcher.calls.count(shared_url), 1)
+        self.assertEqual(fetcher.calls.count(alice_url), 1)
+        self.assertEqual(fetcher.calls.count(bob_url), 1)
+
+        alice_ed = json.loads(storage.user_edition_path("alice").read_text("utf-8"))
+        bob_ed = json.loads(storage.user_edition_path("bob").read_text("utf-8"))
+        alice_links = [it["canonical_url"] for it in alice_ed["sections"][0]["items"]]
+        bob_links = [it["canonical_url"] for it in bob_ed["sections"][0]["items"]]
+        self.assertIn("https://news.example/shared-old", alice_links)
+        self.assertIn("https://news.example/shared-recent", alice_links)
+        self.assertIn("https://news.example/alice-only", alice_links)
+        self.assertNotIn("https://news.example/bob-only", alice_links)
+        self.assertIn("https://news.example/shared-recent", bob_links)
+        self.assertIn("https://news.example/bob-only", bob_links)
+        self.assertNotIn("https://news.example/shared-old", bob_links)
+        self.assertNotIn("https://news.example/alice-only", bob_links)
+
+        for uid, ed in (("alice", alice_ed), ("bob", bob_ed)):
+            self.assertEqual(ed["schema_version"], 2)
+            self.assertEqual(ed["user_id"], uid)
+            self.assertTrue(ed["edition_id"])
+            self.assertTrue(ed["generated_at"].endswith("Z"))
+            self.assertTrue(ed["generated"])
+            self.assertTrue(ed["generated_human"])
+            self.assertTrue(ed["masthead_date"])
+            self.assertIn("feed_errors", ed)
+            self.assertIn("stats", ed)
+            self.assertTrue(ed["lead_story"]["$ref"].startswith("#/sections/"))
+            for item in ed["sections"][0]["items"]:
+                self.assertEqual(item["kind"], "article")
+                self.assertIn("link", item)
+                self.assertIn("published", item)
+                self.assertIn("published_at", item)
+                self.assertIn("source_feed_url", item)
+                self.assertIn("read_time_minutes", item)
+                self.assertIn("excerpt", item)
+                self.assertEqual(item["sidecar"]["type"], "article")
+                self.assertEqual(item["sidecar"]["status"], "ok")
+                self.assertTrue(item["canonical_url"].startswith("https://"))
+        self.assertEqual(alice_ed["stats"]["articles_total"], 3)
+        self.assertEqual(alice_ed["stats"]["articles_fulltext_ok"], 3)
+        self.assertEqual(alice_ed["stats"]["articles_full_text_ok"], 3)
+        self.assertEqual(bob_ed["stats"]["articles_total"], 2)
+
+        alice_state = storage.load_user_state("alice")
+        self.assertTrue(alice_state["last_fetch"])
+        self.assertTrue(alice_state["feed_health"][shared_url]["ok"])
+        bob_state = storage.load_user_state("bob")
+        self.assertIn(shared_url, bob_state["feed_health"])
+
+
+class DedupeInterleaveFailureTest(NewsFetchCase):
+    def test_dedupe_fair_interleave_and_feed_failure_isolation(self):
+        feed_a = "https://a.example/rss"
+        feed_b = "https://b.example/rss"
+        broken = "https://broken.example/rss"
+        a_xml = rss_xml([
+            ("A1", "https://news.example/a1", recent(1), "a1 summary long enough for the test to keep"),
+            ("A2", "https://news.example/a2", recent(2), "a2 summary long enough for the test to keep"),
+            ("A3", "https://news.example/a3", recent(3), "a3 summary long enough for the test to keep"),
+        ])
+        b_xml = rss_xml([
+            ("B1", "https://news.example/b1", recent(1.5), "b1 summary long enough for the test to keep"),
+            ("B2", "https://news.example/b2", recent(3.5), "b2 summary long enough for the test to keep"),
+            ("Duplicate", "https://news.example/a1?utm_source=mirror", recent(2.5), "dup summary long enough for the test"),
+        ])
+        storage.save_user_settings("carol", {"sections": [
+            {"id": "world", "title": "World", "kind": "news", "cap": 4, "feeds": [
+                {"name": "Source A", "url": feed_a, "max_age_hours": 48},
+                {"name": "Source B", "url": feed_b, "max_age_hours": 48},
+                {"name": "Broken", "url": broken, "max_age_hours": 48},
+            ]},
+        ]})
+        fetcher = FakeFeedFetcher({
+            feed_a: a_xml,
+            feed_b: b_xml,
+            broken: ValueError("HTTP Error 404: Not Found"),
+        })
+
+        with self.config_patch(), \
+                mock.patch.object(nf, "fetch", side_effect=fetcher), \
+                self.fake_extractor(lambda url, s="": article_result(url, s)):
+            edition = nf.refresh_user("carol")
+
+        items = edition["sections"][0]["items"]
+        self.assertEqual([it["title"] for it in items], ["A1", "B1", "A2", "B2"])
+        self.assertEqual([it["source"] for it in items], ["Source A", "Source B", "Source A", "Source B"])
+        self.assertEqual(len(edition["feed_errors"]), 1)
+        err = edition["feed_errors"][0]
+        self.assertEqual(err["feed_url"], broken)
+        self.assertIn("404", err["error"])
+        self.assertTrue(err["at"])
+        self.assertEqual(edition["stats"]["feeds_failed"], 1)
+        self.assertEqual(edition["stats"]["articles_total"], 4)
+        state = storage.load_user_state("carol")
+        self.assertFalse(state["feed_health"][broken]["ok"])
+        self.assertTrue(state["feed_health"][feed_a]["ok"])
+
+
+class ExtractionBudgetTest(NewsFetchCase):
+    def test_hybrid_budget_prioritizes_lead_and_top_per_section(self):
+        world_url = "https://world.example/rss"
+        tech_url = "https://tech.example/rss"
+        world_xml = rss_xml([
+            ("W1", "https://news.example/w1", recent(1), "world one summary long enough for the test"),
+            ("W2", "https://news.example/w2", recent(2), "world two summary long enough for the test"),
+        ])
+        tech_xml = rss_xml([
+            ("T1", "https://news.example/t1", recent(1.5), "tech one summary long enough for the test"),
+            ("T2", "https://news.example/t3", recent(3), "tech two summary long enough for the test"),
+        ])
+        storage.save_user_settings("dave", {"sections": [
+            {"id": "world", "title": "World", "kind": "news", "cap": 5, "feeds": [
+                {"name": "W", "url": world_url, "max_age_hours": 48}]},
+            {"id": "tech", "title": "Tech", "kind": "news", "cap": 5, "feeds": [
+                {"name": "T", "url": tech_url, "max_age_hours": 48}]},
+        ]})
+        calls = []
+
+        def fake_extract(url, feed_summary=""):
+            calls.append(url)
+            return article_result(url, feed_summary)
+
+        with self.config_patch(FETCH_EXTRACT_BUDGET_ITEMS=2, FETCH_EXTRACT_BUDGET_SECONDS=5), \
+                mock.patch.object(nf, "fetch", side_effect=FakeFeedFetcher({world_url: world_xml, tech_url: tech_xml})), \
+                self.fake_extractor(fake_extract):
+            edition = nf.refresh_user("dave")
+
+        self.assertEqual(set(calls), {"https://news.example/w1", "https://news.example/t1"})
+        self.assertEqual(len(calls), 2)
+        by_title = {}
+        for sec in edition["sections"]:
+            for item in sec["items"]:
+                by_title[item["title"]] = item
+        self.assertEqual(by_title["W1"]["sidecar"]["status"], "ok")
+        self.assertEqual(by_title["T1"]["sidecar"]["status"], "ok")
+        self.assertEqual(by_title["W2"]["sidecar"]["status"], "pending")
+        self.assertEqual(by_title["T2"]["sidecar"]["status"], "pending")
+        self.assertEqual(by_title["W2"]["excerpt"], by_title["W2"]["summary"])
+        self.assertEqual(edition["stats"]["articles_total"], 4)
+        self.assertEqual(edition["stats"]["articles_fulltext_ok"], 2)
+        self.assertEqual(edition["stats"]["articles_pending"], 2)
+
+        tasks = storage.list_tasks("pending")
+        self.assertEqual(len(tasks), 2)
+        payloads = {t["payload"]["url"]: t for t in tasks}
+        self.assertEqual(set(payloads), {"https://news.example/w2", "https://news.example/t3"})
+        for url, task in payloads.items():
+            self.assertEqual(task["type"], "article_extract")
+            payload = task["payload"]
+            self.assertEqual(payload["sidecar_id"], storage.article_sidecar_id(url))
+            self.assertEqual(payload["title"], "W2" if "w2" in url else "T2")
+            self.assertTrue(payload["feed_summary"])
+            self.assertEqual(payload["user_ids"], ["dave"])
+            self.assertEqual(task["user_ids"], ["dave"])
+            sidecar = storage.read_article_sidecar(payload["sidecar_id"]) or {}
+            self.assertEqual(sidecar["provenance"]["status"], "pending")
+
+    def test_transient_extraction_error_becomes_pending_and_enqueued(self):
+        feed_url = "https://err.example/rss"
+        xml = rss_xml([
+            ("E1", "https://news.example/e1", recent(1), "error summary long enough for the test"),
+            ("E2", "https://news.example/e2", recent(2), "ok summary long enough for the test"),
+        ])
+        storage.save_user_settings("erin", {"sections": [
+            {"id": "world", "title": "World", "kind": "news", "cap": 5, "feeds": [
+                {"name": "E", "url": feed_url, "max_age_hours": 48}]},
+        ]})
+
+        def fake_extract(url, feed_summary=""):
+            if "e1" in url:
+                raise RuntimeError("upstream timeout")
+            return article_result(url, feed_summary)
+
+        with self.config_patch(), \
+                mock.patch.object(nf, "fetch", side_effect=FakeFeedFetcher({feed_url: xml})), \
+                self.fake_extractor(fake_extract):
+            edition = nf.refresh_user("erin")
+
+        items = {it["title"]: it for it in edition["sections"][0]["items"]}
+        self.assertEqual(items["E1"]["sidecar"]["status"], "pending")
+        self.assertEqual(items["E2"]["sidecar"]["status"], "ok")
+        self.assertEqual(edition["stats"]["articles_pending"], 1)
+        self.assertEqual(edition["stats"]["articles_fulltext_ok"], 1)
+        tasks = storage.list_tasks("pending")
+        self.assertEqual(len(tasks), 1)
+        self.assertEqual(tasks[0]["payload"]["url"], "https://news.example/e1")
+
+    def test_cache_hit_reuses_fresh_ok_sidecar_without_extracting(self):
+        feed_url = "https://cache.example/rss"
+        url = "https://news.example/cached"
+        xml = rss_xml([("Cached", url, recent(1), "cached summary long enough for the test")])
+        storage.save_user_settings("frank", {"sections": [
+            {"id": "world", "title": "World", "kind": "news", "cap": 5, "feeds": [
+                {"name": "C", "url": feed_url, "max_age_hours": 48}]},
+        ]})
+        sid = storage.article_sidecar_id(url)
+        storage.write_article_sidecar(sid, article_result(url, "original summary", extractor="cached"))
+        called = []
+
+        def fake_extract(url, feed_summary=""):
+            called.append(url)
+            raise AssertionError("cache hit should not extract")
+
+        with self.config_patch(), \
+                mock.patch.object(nf, "fetch", side_effect=FakeFeedFetcher({feed_url: xml})), \
+                self.fake_extractor(fake_extract):
+            edition = nf.refresh_user("frank")
+
+        self.assertEqual(called, [])
+        item = edition["sections"][0]["items"][0]
+        self.assertEqual(item["sidecar"]["status"], "ok")
+        self.assertEqual(item["sidecar"]["extractor"], "cached")
+        self.assertEqual(edition["stats"]["articles_fulltext_ok"], 1)
+
+
+class PodcastTest(NewsFetchCase):
+    def test_podcast_section_dedupe_interleave_and_stats(self):
+        feed_url = "https://news.example/rss"
+        xml = rss_xml([("Story", "https://news.example/story", recent(1), "story summary long enough for the test")])
+        storage.save_user_settings("grace", {
+            "abs_url": "http://abs.local",
+            "sections": [{"id": "world", "title": "World", "kind": "news", "cap": 5, "feeds": [
+                {"name": "Wire", "url": feed_url, "max_age_hours": 48}]}],
+        })
+        sid1 = hashlib.sha256(b"show-a-ep1").hexdigest()
+        sid2 = hashlib.sha256(b"show-a-ep2").hexdigest()
+        sid3 = hashlib.sha256(b"show-b-ep1").hexdigest()
+        cards = [
+            {"id": "pod_a1", "kind": "podcast", "source": "Show A", "title": "A1",
+             "canonical_url": "https://abs.example/item/x?episode=a1",
+             "abs": {"episode_id": "a1"},
+             "sidecar": {"type": "podcast", "id": sid1, "status": "ok"}},
+            {"id": "pod_a2", "kind": "podcast", "source": "Show A", "title": "A2",
+             "canonical_url": "https://abs.example/item/x?episode=a2",
+             "abs": {"episode_id": "a2"},
+             "sidecar": {"type": "podcast", "id": sid2, "status": "pending"}},
+            {"id": "pod_b1", "kind": "podcast", "source": "Show B", "title": "B1",
+             "canonical_url": "https://abs.example/item/x?episode=b1",
+             "abs": {"episode_id": "b1"},
+             "sidecar": {"type": "podcast", "id": sid3, "status": "ok"}},
+            {"id": "pod_b1", "kind": "podcast", "source": "Show B", "title": "B1 dup",
+             "canonical_url": "https://abs.example/item/x?episode=b1",
+             "abs": {"episode_id": "b1"},
+             "sidecar": {"type": "podcast", "id": sid3, "status": "ok"}},
+        ]
+        calls = {}
+
+        def discover(user_id, settings, token, budget=None):
+            calls["args"] = (user_id, settings, token, budget)
+            return cards
+
+        fake_podcast = types.SimpleNamespace(discover_user_podcasts=discover)
+        with self.config_patch(FETCH_ASR_BUDGET_EPISODES=2), \
+                mock.patch.object(nf, "fetch", side_effect=FakeFeedFetcher({feed_url: xml})), \
+                self.fake_extractor(lambda url, s="": article_result(url, s)), \
+                mock.patch.object(auth, "resolve_user_abs_token", return_value="abs-token"), \
+                mock.patch.dict(sys.modules, {"podcast_ingest": fake_podcast}), \
+                contextlib.redirect_stdout(io.StringIO()):
+            edition = nf.refresh_user("grace")
+
+        self.assertEqual(calls["args"][0], "grace")
+        self.assertEqual(calls["args"][2], "abs-token")
+        self.assertEqual(calls["args"][3], 2)
+        self.assertEqual(edition["sections"][-1]["id"], "podcasts")
+        podcast_sec = edition["sections"][-1]
+        self.assertEqual(podcast_sec["kind"], "podcasts")
+        self.assertEqual([it["id"] for it in podcast_sec["items"]], ["pod_a1", "pod_b1", "pod_a2"])
+        self.assertEqual(edition["stats"]["podcasts_total"], 3)
+        self.assertEqual(edition["stats"]["podcasts_transcribed"], 2)
+        self.assertEqual(edition["stats"]["podcasts_pending"], 1)
+        self.assertEqual(edition["stats"]["articles_total"], 1)
+        state = storage.load_user_state("grace")
+        self.assertIn("pod_a1", state["seen_podcast_ids"])
+        self.assertIn(sid3, state["seen_podcast_ids"])
+
+    def test_podcast_failure_isolation_and_missing_module(self):
+        feed_url = "https://news.example/rss"
+        xml = rss_xml([("Story", "https://news.example/story", recent(1), "story summary long enough for the test")])
+        storage.save_user_settings("heidi", {
+            "abs_url": "http://abs.local",
+            "sections": [{"id": "world", "title": "World", "kind": "news", "cap": 5, "feeds": [
+                {"name": "Wire", "url": feed_url, "max_age_hours": 48}]}],
+        })
+        fake_podcast = types.SimpleNamespace(
+            discover_user_podcasts=lambda *a, **k: (_ for _ in ()).throw(ConnectionError("ABS down"))
+        )
+        with self.config_patch(), \
+                mock.patch.object(nf, "fetch", side_effect=FakeFeedFetcher({feed_url: xml})), \
+                self.fake_extractor(lambda url, s="": article_result(url, s)), \
+                mock.patch.object(auth, "resolve_user_abs_token", return_value="tok"), \
+                mock.patch.dict(sys.modules, {"podcast_ingest": fake_podcast}):
+            edition = nf.refresh_user("heidi")
+        self.assertEqual([s["id"] for s in edition["sections"]], ["world"])
+        self.assertEqual(len(edition["feed_errors"]), 1)
+        self.assertEqual(edition["feed_errors"][0]["feed_url"], "http://abs.local")
+        self.assertIn("ABS down", edition["feed_errors"][0]["error"])
+        self.assertEqual(edition["stats"]["articles_fulltext_ok"], 1)
+
+        storage.save_user_settings("ivan", {
+            "abs_url": "http://abs.local",
+            "sections": [{"id": "world", "title": "World", "kind": "news", "cap": 5, "feeds": [
+                {"name": "Wire", "url": feed_url, "max_age_hours": 48}]}],
+        })
+        with self.config_patch(), \
+                mock.patch.object(nf, "fetch", side_effect=FakeFeedFetcher({feed_url: xml})), \
+                self.fake_extractor(lambda url, s="": article_result(url, s)), \
+                mock.patch.object(auth, "resolve_user_abs_token", return_value="tok"), \
+                mock.patch.dict(sys.modules, {"podcast_ingest": None}):
+            edition2 = nf.refresh_user("ivan")
+        self.assertEqual(edition2["schema_version"], 2)
+        self.assertTrue(edition2["feed_errors"])
+        self.assertIn("podcast_ingest", edition2["feed_errors"][0]["error"])
+
+    def test_no_token_skips_podcast_discovery(self):
+        feed_url = "https://news.example/rss"
+        xml = rss_xml([("Story", "https://news.example/story", recent(1), "story summary long enough for the test")])
+        storage.save_user_settings("judy", {
+            "abs_url": "http://abs.local",
+            "sections": [{"id": "world", "title": "World", "kind": "news", "cap": 5, "feeds": [
+                {"name": "Wire", "url": feed_url, "max_age_hours": 48}]}],
+        })
+        called = []
+        fake_podcast = types.SimpleNamespace(
+            discover_user_podcasts=lambda *a, **k: called.append(True) or []
+        )
+        with self.config_patch(), \
+                mock.patch.object(nf, "fetch", side_effect=FakeFeedFetcher({feed_url: xml})), \
+                self.fake_extractor(lambda url, s="": article_result(url, s)), \
+                mock.patch.object(auth, "resolve_user_abs_token", return_value=None), \
+                mock.patch.dict(sys.modules, {"podcast_ingest": fake_podcast}):
+            edition = nf.refresh_user("judy")
+        self.assertEqual(called, [])
+        self.assertEqual(edition["feed_errors"], [])
+
+
+class ResilienceTest(NewsFetchCase):
+    def test_malformed_settings_fall_back_to_default_template(self):
+        user_dir = storage.user_dir("mallory")
+        user_dir.mkdir(parents=True, exist_ok=True)
+        storage.user_settings_path("mallory").write_text('{"sections": [{"nope": 1}]}', "utf-8")
+        empty_feed = b"<rss><channel></channel></rss>"
+        calls = []
+
+        def fake_fetch(url, timeout=25):
+            calls.append(url)
+            return empty_feed
+
+        with self.config_patch(FETCH_EXTRACT_BUDGET_ITEMS=0), \
+                mock.patch.object(nf, "fetch", side_effect=fake_fetch):
+            edition = nf.refresh_user("mallory")
+
+        self.assertEqual(edition["schema_version"], 2)
+        self.assertEqual(edition["user_id"], "mallory")
+        self.assertEqual(edition["sections"], [])
+        self.assertEqual(edition["stats"]["articles_total"], 0)
+        self.assertTrue(calls)
+        self.assertGreaterEqual(len(calls), 5)
+
+    def test_cli_main_legacy_fallback_without_users(self):
+        settings_path = config.NEWS_DIR / "settings.json"
+        settings_path.write_text(json.dumps({"sections": [
+            {"id": "world", "title": "World", "kind": "news", "cap": 5, "feeds": [
+                {"name": "Wire", "url": "https://ok.example/rss", "max_age_hours": 48}]},
+        ]}), "utf-8")
+        xml = rss_xml([("Legacy", "https://news.example/legacy", recent(1), "legacy summary long enough for the test")])
+        with mock.patch.object(nf, "fetch", side_effect=FakeFeedFetcher({"https://ok.example/rss": xml})), \
+                contextlib.redirect_stdout(io.StringIO()):
+            rc = nf.main([])
+        self.assertEqual(rc, 0)
+        ed = json.loads((config.NEWS_DIR / "edition.json").read_text("utf-8"))
+        self.assertEqual(ed["sections"][0]["items"][0]["title"], "Legacy")
+        self.assertNotIn("schema_version", ed)
+
+    def test_cli_main_user_flag_writes_user_edition(self):
+        feed_url = "https://ok.example/rss"
+        xml = rss_xml([("User story", "https://news.example/u", recent(1), "user summary long enough for the test")])
+        storage.save_user_settings("nina", {"sections": [
+            {"id": "world", "title": "World", "kind": "news", "cap": 5, "feeds": [
+                {"name": "Wire", "url": feed_url, "max_age_hours": 48}]},
+        ]})
+        with self.config_patch(), \
+                mock.patch.object(nf, "fetch", side_effect=FakeFeedFetcher({feed_url: xml})), \
+                self.fake_extractor(lambda url, s="": article_result(url, s)), \
+                contextlib.redirect_stdout(io.StringIO()):
+            rc = nf.main(["--user", "nina"])
+        self.assertEqual(rc, 0)
+        ed = storage.load_user_edition("nina") or {}
+        self.assertEqual(ed["schema_version"], 2)
+        self.assertEqual(ed["sections"][0]["items"][0]["title"], "User story")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,3 +1,4 @@
+# pyright: reportOptionalSubscript=false, reportOptionalMemberAccess=false, reportArgumentType=false, reportOptionalCall=false, reportAttributeAccessIssue=false
 """Diversions: the daily sudoku and word game, sky tonight, the comic and
 Wikipedia pieces (network mocked), the endpoints, settings and backup."""
 

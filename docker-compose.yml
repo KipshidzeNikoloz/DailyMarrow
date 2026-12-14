@@ -1,25 +1,46 @@
 services:
-  daily-marrow:
-    # Published to Docker Hub from main (amd64 and arm64). `docker compose pull`
-    # then `docker compose up -d` updates it. To run your own changes instead,
-    # replace this line with `build: .` and use `docker compose up -d --build`.
-    image: doctorniz/daily-marrow:latest
+  dailymarrow:
+    build:
+      context: .
+      args:
+        INSTALL_TRAFILATURA: ${INSTALL_TRAFILATURA:-0}
+        INSTALL_FFMPEG: ${INSTALL_FFMPEG:-0}
     ports:
-      - "5551:5551"
+      - "${PORT:-8080}:8080"
     volumes:
-      - news-data:/app/news
+      - ${NEWS_HOST_DIR:-./data}:/data
+      - ${ABS_HOST_PODCAST_DIR:-./empty_podcasts}:/media/podcasts:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
-      - NEWS_PORT=5551
-      - NEWS_HOST=0.0.0.0
-      # Starting values only: once saved on the /settings page, the saved values win.
-      - FETCH_TTL_SECONDS=3600
-      # Optional fixed admin password for /settings. Without it, the server
-      # prints a one-time setup code to its log on first run.
-      # - NEWS_ADMIN_PASSWORD=change-me
-      # Behind nginx on the Docker host, trust the bridge network so rate
-      # limits see each visitor's IP (from X-Forwarded-For) instead of one IP.
-      # - NEWS_TRUSTED_PROXIES=127.0.0.1,::1,172.16.0.0/12
+      NEWS_DIR: /data
+      PORT: 8080
+      NEWS_HOST: 0.0.0.0
+      MARROW_SECRET_KEY: ${MARROW_SECRET_KEY:?set MARROW_SECRET_KEY in .env}
+      BOOTSTRAP_ADMIN_USER: ${BOOTSTRAP_ADMIN_USER:-admin}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      ABS_LOCAL_MEDIA_DIR: /media/podcasts
+      ABS_REMOTE_MEDIA_PREFIX: ${ABS_REMOTE_MEDIA_PREFIX:-/podcasts}
+      ABS_TOKEN_ADMIN: ${ABS_TOKEN_ADMIN:-}
+      ABS_RECENT_LIMIT: ${ABS_RECENT_LIMIT:-25}
+      # Override to change the canonical ABS episode link template.
+      ABS_EPISODE_URL_TEMPLATE: ${ABS_EPISODE_URL_TEMPLATE:-}
+      PODCAST_LOOKBACK_HOURS: ${PODCAST_LOOKBACK_HOURS:-72}
+      SHARED_TRANSCRIPT_CACHE: ${SHARED_TRANSCRIPT_CACHE:-true}
+      ASR_BASE_URL: ${ASR_BASE_URL:-}
+      ASR_API_MODE: ${ASR_API_MODE:-openai}
+      ASR_MODEL: ${ASR_MODEL:-}
+      ASR_API_KEY: ${ASR_API_KEY:-}
+      ASR_TIMEOUT_SECONDS: ${ASR_TIMEOUT_SECONDS:-600}
+      ASR_MAX_FILE_MB: ${ASR_MAX_FILE_MB:-200}
+      ASR_CHUNK_SECONDS: ${ASR_CHUNK_SECONDS:-0}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      FETCH_EXTRACT_BUDGET_ITEMS: ${FETCH_EXTRACT_BUDGET_ITEMS:-30}
+      FETCH_EXTRACT_BUDGET_SECONDS: ${FETCH_EXTRACT_BUDGET_SECONDS:-45}
+      FETCH_ASR_BUDGET_EPISODES: ${FETCH_ASR_BUDGET_EPISODES:-0}
+      REFRESH_INTERVAL_MINUTES: ${REFRESH_INTERVAL_MINUTES:-360}
+      SIDECAR_RETENTION_DAYS: ${SIDECAR_RETENTION_DAYS:-14}
     restart: unless-stopped
-
-volumes:
-  news-data:

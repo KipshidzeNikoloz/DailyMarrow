@@ -29,6 +29,8 @@ def _load(name, filename):
     if name in sys.modules:
         return sys.modules[name]
     spec = importlib.util.spec_from_file_location(name, REPO / filename)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load {filename}")
     mod = importlib.util.module_from_spec(spec)
     sys.modules[name] = mod
     spec.loader.exec_module(mod)
@@ -50,12 +52,18 @@ def clear_news_dir():
 
 
 def reset_server_state():
-    """Forget sessions, rate limits, caches and the setup code."""
+    """Forget sessions, rate limits, caches and transient server state."""
     s = server
-    s._sessions.clear()
-    s._buckets.clear()
-    s._login_buckets.clear()
-    s._read_cache.clear()
-    s._setup_code["code"] = ""
-    s._edition_state.update(mtime=0.0, links=set(), hosts=set(), generated="")
-    s._refresh_state.update(running=False, last_rc=None, last_started=0.0)
+    if hasattr(s, "reset_runtime_state"):
+        s.reset_runtime_state()
+    for attr in ("_sessions", "_buckets", "_login_buckets", "_read_cache"):
+        obj = getattr(s, attr, None)
+        clear = getattr(obj, "clear", None)
+        if callable(clear):
+            clear()
+    if isinstance(getattr(s, "_setup_code", None), dict):
+        s._setup_code["code"] = ""
+    if isinstance(getattr(s, "_edition_state", None), dict):
+        s._edition_state.update(mtime=0.0, links=set(), hosts=set(), generated="")
+    if isinstance(getattr(s, "_refresh_state", None), dict):
+        s._refresh_state.update(running=False, last_rc=None, last_started=0.0)

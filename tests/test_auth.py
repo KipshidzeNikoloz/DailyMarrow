@@ -1,0 +1,487 @@
+"""Offline unit tests for multi-user auth, sessions, CSRF, and secret vault."""
+
+from __future__ import annotations
+
+import base64
+import contextlib
+import copy
+import io
+import json
+import os
+import stat
+import tempfile
+import unittest
+from pathlib import Path
+
+import auth
+import config
+import storage
+
+_AUTH_ENV_KEYS = (
+    "NEWS_DIR",
+    "MARROW_SECRET_KEY",
+    "BOOTSTRAP_ADMIN_USER",
+    "BOOTSTRAP_ADMIN_PASSWORD",
+    "ABS_ALLOW_SHARED_DEFAULT_TOKEN",
+    "ABS_TOKEN",
+)
+
+
+class _AuthTestCase(unittest.TestCase):
+    def setUp(self):
+        self._saved_env = dict(os.environ)
+        self._tmp = tempfile.TemporaryDirectory(prefix="dailymarrow-auth-test-")
+        self.news_dir = Path(self._tmp.name)
+
+        # Remove auth/ABS-related variables so the host environment cannot leak
+        # into tests, then point config at a fresh throwaway NEWS_DIR.
+        for key in list(os.environ):
+            if key in _AUTH_ENV_KEYS or key.startswith("ABS_TOKEN_"):
+                os.environ.pop(key, None)
+        os.environ["NEWS_DIR"] = str(self.news_dir)
+        config.reload()
+
+    def tearDown(self):
+        os.environ.clear()
+        os.environ.update(self._saved_env)
+        config.reload()
+        self._tmp.cleanup()
+
+    def enable_vault(self, key: str = "unit-test-vault-key") -> None:
+        os.environ["MARROW_SECRET_KEY"] = key
+        config.reload()
+
+    def set_env(self, name: str, value: str) -> None:
+        os.environ[name] = value
+
+    def _users_file_text(self) -> str:
+        return storage.users_db_path().read_text(encoding="utf-8")
+
+    def _raw_users(self) -> dict:
+        data = storage.read_json(storage.users_db_path(), {"users": {}})
+        assert isinstance(data, dict)
+        return data
+
+
+class UsersTest(_AuthTestCase):
+    def test_create_user_creates_salted_pbkdf2_hash(self):
+        uid = auth.create_user("alice", "correct horse battery staple")
+        self.assertEqual(uid, "alice")
+        self.assertTrue(storage.user_dir("alice").is_dir())
+
+        raw = self._raw_users()
+        record = raw["users"]["alice"]
+        self.assertEqual(record["username"], "alice")
+        self.assertEqual(record["role"], "user")
+        self.assertIn("created_at", record)
+
+        encoded = record["password_hash"]
+        algo, iterations, salt_b64, hash_b64 = encoded.split("$")
+        self.assertEqual(algo, "pbkdf2_sha256")
+        self.assertEqual(iterations, str(auth.PBKDF2_ITERATIONS))
+        self.assertEqual(len(base64.b64decode(salt_b64)), 16)
+        self.assertEqual(len(base64.b64decode(hash_b64)), 32)
+        self.assertNotIn("correct horse battery staple", self._users_file_text())
+
+        # Same password for another account must use a distinct random salt.
+        auth.create_user("bob", "correct horse battery staple")
+        raw2 = self._raw_users()
+        alice_hash = raw2["users"]["alice"]["password_hash"]
+        bob_hash = raw2["users"]["bob"]["password_hash"]
+        self.assertNotEqual(alice_hash, bob_hash)
+        self.assertNotEqual(alice_hash.split("$")[2], bob_hash.split("$")[2])
+
+    def test_verify_user_accepts_correct_and_rejects_wrong(self):
+        auth.create_user("alice", "s3cret-pass", role="admin")
+
+        verified = auth.verify_user("alice", "s3cret-pass")
+        self.assertIsNotNone(verified)
+        assert verified is not None
+        self.assertEqual(verified["user_id"], "alice")
+        self.assertEqual(verified["username"], "alice")
+        self.assertEqual(verified["role"], "admin")
+        self.assertNotIn("password_hash", verified)
+
+        # Username lookup is case-insensitive.
+        verified_upper = auth.verify_user("ALICE", "s3cret-pass")
+        self.assertIsNotNone(verified_upper)
+        assert verified_upper is not None
+        self.assertEqual(verified_upper["user_id"], "alice")
+        self.assertIsNone(auth.verify_user("alice", "wrong"))
+        self.assertIsNone(auth.verify_user("nobody", "s3cret-pass"))
+        self.assertIsNone(auth.verify_user("alice", ""))
+
+    def test_create_user_rejects_duplicates_and_invalid_input(self):
+        auth.create_user("alice", "password1")
+        for duplicate in ("alice", "ALICE", " alice "):
+            with self.assertRaises(ValueError):
+                auth.create_user(duplicate, "password2")
+
+        for username in ("", "bad name", "a" * 65, "../escape"):
+            with self.assertRaises(ValueError, msg=username):
+                auth.create_user(username, "password1")
+
+        with self.assertRaises(ValueError):
+            auth.create_user("bob", "")
+        with self.assertRaises(ValueError):
+            auth.create_user("bob", "password", role="root")
+
+    def test_roles_list_users_and_no_password_hash_leakage(self):
+        auth.create_user("admin1", "admin-password", role="admin")
+        auth.create_user("reader", "reader-password", role="user")
+
+        users = auth.list_users()
+        self.assertEqual([u["username"] for u in users], ["admin1", "reader"])
+        roles = {u["username"]: u["role"] for u in users}
+        self.assertEqual(roles, {"admin1": "admin", "reader": "user"})
+        for user in users:
+            self.assertEqual(
+                set(user),
+                {"user_id", "username", "role", "created_at"},
+            )
+            self.assertNotIn("password_hash", user)
+            self.assertNotIn("password", user)
+        self.assertNotIn("pbkdf2_sha256", json.dumps(users))
+        admin1 = auth.get_user("admin1")
+        self.assertIsNotNone(admin1)
+        assert admin1 is not None
+        self.assertEqual(admin1["role"], "admin")
+        self.assertNotIn("password_hash", admin1)
+        self.assertIsNone(auth.get_user("missing"))
+
+        self.assertTrue(auth.set_role("reader", "admin"))
+        promoted = auth.get_user("reader")
+        self.assertIsNotNone(promoted)
+        assert promoted is not None
+        self.assertEqual(promoted["role"], "admin")
+        self.assertFalse(auth.set_role("missing", "admin"))
+        with self.assertRaises(ValueError):
+            auth.set_role("reader", "superuser")
+
+    def test_set_password_changes_credentials(self):
+        auth.create_user("alice", "old-password")
+        old_hash = self._raw_users()["users"]["alice"]["password_hash"]
+
+        self.assertTrue(auth.set_password("alice", "new-password"))
+        new_hash = self._raw_users()["users"]["alice"]["password_hash"]
+        self.assertNotEqual(old_hash, new_hash)
+        self.assertIsNone(auth.verify_user("alice", "old-password"))
+        self.assertIsNotNone(auth.verify_user("alice", "new-password"))
+        self.assertFalse(auth.set_password("missing", "new-password"))
+        with self.assertRaises(ValueError):
+            auth.set_password("alice", "")
+
+    def test_delete_user_and_last_admin_protection(self):
+        auth.create_user("admin1", "admin-pass", role="admin")
+        with self.assertRaises(ValueError):
+            auth.delete_user("admin1")
+        self.assertIsNotNone(auth.get_user("admin1"))
+
+        auth.create_user("reader", "reader-pass", role="user")
+        self.assertTrue(storage.user_dir("reader").is_dir())
+        self.assertTrue(auth.delete_user("reader"))
+        self.assertIsNone(auth.get_user("reader"))
+        self.assertFalse(storage.user_dir("reader").exists())
+        self.assertIsNone(auth.verify_user("reader", "reader-pass"))
+        self.assertFalse(auth.delete_user("reader"))
+
+        # With a second admin present the first admin can be deleted, but the
+        # remaining admin is still protected.
+        auth.create_user("admin2", "admin-pass", role="admin")
+        self.assertTrue(auth.delete_user("admin1"))
+        self.assertIsNone(auth.get_user("admin1"))
+        with self.assertRaises(ValueError):
+            auth.delete_user("admin2")
+        self.assertIsNotNone(auth.get_user("admin2"))
+
+
+class SessionCsrfTest(_AuthTestCase):
+    def test_session_roundtrip_and_csrf(self):
+        auth.create_user("alice", "alice-password", role="admin")
+        token = auth.create_session("alice", "admin", ttl=3600)
+        self.assertIn(".", token)
+
+        session = auth.verify_session(token)
+        self.assertIsNotNone(session)
+        assert session is not None
+        expected_keys = {"uid", "user_id", "role", "iat", "exp", "csrf"}
+        self.assertTrue(expected_keys.issubset(session))
+        self.assertEqual(session["uid"], "alice")
+        self.assertEqual(session["user_id"], "alice")
+        self.assertEqual(session["role"], "admin")
+        self.assertIsInstance(session["iat"], int)
+        self.assertIsInstance(session["exp"], int)
+        self.assertEqual(session["exp"] - session["iat"], 3600)
+        self.assertTrue(session["csrf"])
+
+        self.assertTrue(auth.verify_csrf(session, session["csrf"]))
+        self.assertFalse(auth.verify_csrf(session, "wrong-token"))
+        self.assertFalse(auth.verify_csrf(session, ""))
+        self.assertFalse(auth.verify_csrf(None, session["csrf"]))
+        self.assertFalse(auth.verify_csrf({}, session["csrf"]))
+        self.assertFalse(auth.verify_csrf({"csrf": ""}, ""))
+
+    def test_session_tampering_is_rejected(self):
+        auth.create_user("alice", "alice-password")
+        token = auth.create_session("alice", "user", ttl=3600)
+        body, sig = token.split(".", 1)
+
+        # Payload tamper without touching the signature.
+        replacement = "A" if body[-1] != "A" else "B"
+        tampered_body = body[:-1] + replacement
+        self.assertIsNone(auth.verify_session(f"{tampered_body}.{sig}"))
+
+        # Signature tamper (change a middle character so unused base64 padding
+        # bits at the end cannot hide the mutation).
+        idx = len(sig) // 2
+        replacement_sig = "A" if sig[idx] != "A" else "B"
+        tampered_sig = sig[:idx] + replacement_sig + sig[idx + 1:]
+        self.assertIsNone(auth.verify_session(f"{body}.{tampered_sig}"))
+
+        # Forged payload with a different role/admin claim and original sig.
+        payload = json.loads(auth._b64d(body).decode("utf-8"))
+        payload["role"] = "admin"
+        payload["uid"] = "alice"
+        forged_body = auth._b64e(
+            json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+        )
+        self.assertIsNone(auth.verify_session(f"{forged_body}.{sig}"))
+
+        for bad in ("", "no-dot", ".", "abc.", ".abc", "a.b.c", "!!!.???"):
+            self.assertIsNone(auth.verify_session(bad), bad)
+
+    def test_expired_and_deleted_user_sessions_rejected(self):
+        auth.create_user("alice", "alice-password")
+        expired = auth.create_session("alice", "user", ttl=-10)
+        self.assertIsNone(auth.verify_session(expired))
+        zero_ttl = auth.create_session("alice", "user", ttl=0)
+        self.assertIsNone(auth.verify_session(zero_ttl))
+
+        auth.create_user("bob", "bob-password")
+        bob_token = auth.create_session("bob", "user", ttl=3600)
+        self.assertIsNotNone(auth.verify_session(bob_token))
+        auth.delete_user("bob")
+        self.assertIsNone(auth.verify_session(bob_token))
+
+    def test_session_secret_rotation_invalidates_old_cookie(self):
+        auth.create_user("alice", "alice-password")
+        old_token = auth.create_session("alice", "user", ttl=3600)
+        self.assertIsNotNone(auth.verify_session(old_token))
+        self.enable_vault("rotated-secret-key")
+        self.assertIsNone(auth.verify_session(old_token))
+
+
+class SecretVaultTest(_AuthTestCase):
+    def test_vault_disabled_without_secret_key(self):
+        auth.create_user("alice", "alice-password")
+        self.assertFalse(auth.secrets_vault_enabled())
+        with self.assertRaises(RuntimeError):
+            auth.save_user_secret("alice", "abs-token")
+        with self.assertRaises(RuntimeError):
+            auth.save_user_secrets("alice", {"abs_token": "abs-token"})
+        self.assertIsNone(auth.load_user_secret("alice"))
+        self.assertFalse(auth.has_user_secret("alice"))
+        self.assertFalse(auth.delete_user_secret("alice"))
+
+    def test_vault_roundtrip_delete_and_file_permissions(self):
+        auth.create_user("alice", "alice-password")
+        self.enable_vault("vault-test-key")
+        self.assertTrue(auth.secrets_vault_enabled())
+
+        vault_value = "abs-secret-value-XYZ123"
+        auth.save_user_secret("alice", vault_value)
+        self.assertEqual(auth.load_user_secret("alice"), vault_value)
+        self.assertTrue(auth.has_user_secret("alice"))
+
+        path = storage.user_secrets_path("alice")
+        self.assertTrue(path.is_file())
+        raw = path.read_text(encoding="utf-8")
+        self.assertNotIn(vault_value, raw)
+        self.assertNotIn("abs_secret_value", raw)
+        blob = json.loads(raw)
+        self.assertEqual(blob["v"], 1)
+        for field in ("salt", "nonce", "ciphertext", "tag"):
+            self.assertIn(field, blob)
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+
+        auth.save_user_secret("alice", "replacement-token")
+        self.assertEqual(auth.load_user_secret("alice"), "replacement-token")
+        self.assertNotIn("replacement-token", path.read_text(encoding="utf-8"))
+
+        self.assertTrue(auth.delete_user_secret("alice"))
+        self.assertIsNone(auth.load_user_secret("alice"))
+        self.assertFalse(auth.has_user_secret("alice"))
+        self.assertFalse(path.exists())
+        self.assertFalse(auth.delete_user_secret("alice"))
+
+    def test_vault_tampering_fails_gracefully(self):
+        auth.create_user("alice", "alice-password")
+        self.enable_vault("vault-test-key")
+        auth.save_user_secret("alice", "abs-token-to-protect")
+        path = storage.user_secrets_path("alice")
+        original = json.loads(path.read_text(encoding="utf-8"))
+
+        def mutate_b64(value: str) -> str:
+            raw = bytearray(base64.b64decode(value))
+            raw[0] ^= 0x01
+            return base64.b64encode(bytes(raw)).decode("ascii")
+
+        for field in ("ciphertext", "tag", "salt", "nonce"):
+            with self.subTest(field=field):
+                tampered = copy.deepcopy(original)
+                tampered[field] = mutate_b64(tampered[field])
+                storage.atomic_write_json(path, tampered)
+                self.assertIsNone(auth.load_user_secret("alice"))
+                self.assertFalse(auth.has_user_secret("alice"))
+
+        # Wrong key must also fail authentication instead of returning garbage.
+        storage.atomic_write_json(path, original)
+        self.enable_vault("different-vault-key")
+        self.assertIsNone(auth.load_user_secret("alice"))
+
+        # Malformed / incomplete blobs degrade to no secret.
+        for bad_blob in ({"v": 1}, [], {"v": 2, "salt": "x"}, "not-a-dict"):
+            with self.subTest(blob=bad_blob):
+                storage.atomic_write_json(path, bad_blob)
+                self.assertIsNone(auth.load_user_secret("alice"))
+
+
+class AbsTokenResolutionTest(_AuthTestCase):
+    def test_resolve_precedence_and_settings_never_contain_secret(self):
+        self.enable_vault("vault-key")
+        uid = auth.create_user("alice", "alice-password")
+        settings = {
+            "abs_url": "http://abs.local:80",
+            "abs_token_env": "ABS_TOKEN_CUSTOM",
+            "feeds": ["https://example.com/feed.xml"],
+        }
+        storage.save_user_settings(uid, settings)
+        auth.save_user_secret(uid, "vault-token")
+
+        # No env vars: vault is used.
+        self.assertEqual(auth.resolve_user_abs_token(uid), "vault-token")
+
+        # ABS_TOKEN_<USERNAME> beats the vault.
+        self.set_env("ABS_TOKEN_ALICE", "user-env-token")
+        self.assertEqual(auth.resolve_user_abs_token(uid), "user-env-token")
+
+        # Valid settings.abs_token_env beats ABS_TOKEN_<USERNAME>.
+        self.set_env("ABS_TOKEN_CUSTOM", "custom-env-token")
+        self.assertEqual(auth.resolve_user_abs_token(uid), "custom-env-token")
+
+        # Invalid env var names in settings are ignored (and still fall back).
+        os.environ.pop("ABS_TOKEN_CUSTOM", None)
+        for invalid_name in (
+            "ABS_TOKEN_BAD-DASH",
+            "MY_TOKEN",
+            "PATH",
+            "ABS_TOKEN_lower",
+        ):
+            with self.subTest(invalid_env_name=invalid_name):
+                bad_settings = dict(settings, abs_token_env=invalid_name)
+                storage.save_user_settings(uid, bad_settings)
+                if invalid_name not in ("PATH", "MY_TOKEN"):
+                    os.environ[invalid_name] = "should-be-ignored"
+                try:
+                    self.assertEqual(auth.resolve_user_abs_token(uid), "user-env-token")
+                finally:
+                    os.environ.pop(invalid_name, None)
+
+        # Valid env name whose environment variable is unset falls through.
+        storage.save_user_settings(uid, settings)
+        self.assertEqual(auth.resolve_user_abs_token(uid), "user-env-token")
+
+        # Removing the username env var falls back to the encrypted vault.
+        os.environ.pop("ABS_TOKEN_ALICE", None)
+        self.assertEqual(auth.resolve_user_abs_token(uid), "vault-token")
+
+        # Global ABS_TOKEN is ignored unless the shared-default flag is true,
+        # and even then the vault still has higher precedence.
+        self.set_env("ABS_TOKEN", "global-token")
+        config.reload()
+        self.assertEqual(auth.resolve_user_abs_token(uid), "vault-token")
+        self.set_env("ABS_ALLOW_SHARED_DEFAULT_TOKEN", "true")
+        config.reload()
+        self.assertEqual(auth.resolve_user_abs_token(uid), "vault-token")
+
+        auth.delete_user_secret(uid)
+        self.assertEqual(auth.resolve_user_abs_token(uid), "global-token")
+        self.set_env("ABS_ALLOW_SHARED_DEFAULT_TOKEN", "false")
+        config.reload()
+        self.assertIsNone(auth.resolve_user_abs_token(uid))
+
+        # Settings file and explicit settings dict never contain or gain tokens.
+        stored = storage.load_user_settings(uid)
+        raw = storage.user_settings_path(uid).read_text(encoding="utf-8")
+        self.assertEqual(stored, settings)
+        self.assertNotIn("abs_token", stored)
+        for secret_value in (
+            "vault-token",
+            "user-env-token",
+            "custom-env-token",
+            "global-token",
+        ):
+            self.assertNotIn(secret_value, raw)
+        self.assertEqual(auth.resolve_user_abs_token(uid, dict(settings)), None)
+        self.assertEqual(stored, settings)
+
+    def test_username_env_var_normalization(self):
+        uid = auth.create_user("alice.smith-1", "alice-password")
+        self.set_env("ABS_TOKEN_ALICE_SMITH_1", "punctuated-user-token")
+        self.assertEqual(auth.resolve_user_abs_token(uid), "punctuated-user-token")
+
+
+class BootstrapTest(_AuthTestCase):
+    def test_bootstrap_creates_admin_only_once(self):
+        self.set_env("BOOTSTRAP_ADMIN_USER", "boss")
+        self.set_env("BOOTSTRAP_ADMIN_PASSWORD", "bootstrap-password")
+        config.reload()
+
+        created = auth.ensure_bootstrap_admin()
+        self.assertEqual(created, "boss")
+        user = auth.get_user("boss")
+        self.assertIsNotNone(user)
+        assert user is not None
+        self.assertEqual(user["role"], "admin")
+        self.assertIsNotNone(auth.verify_user("boss", "bootstrap-password"))
+        first_hash = self._raw_users()["users"]["boss"]["password_hash"]
+
+        # A second call must not create, reset, or duplicate anything.
+        self.assertIsNone(auth.ensure_bootstrap_admin())
+        self.assertEqual(len(auth.list_users()), 1)
+        self.assertEqual(
+            self._raw_users()["users"]["boss"]["password_hash"], first_hash
+        )
+
+    def test_bootstrap_without_password_logs_and_returns_none(self):
+        self.set_env("BOOTSTRAP_ADMIN_USER", "boss")
+        os.environ.pop("BOOTSTRAP_ADMIN_PASSWORD", None)
+        config.reload()
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            created = auth.ensure_bootstrap_admin()
+        self.assertIsNone(created)
+        self.assertIn("BOOTSTRAP_ADMIN_PASSWORD", stderr.getvalue())
+        self.assertEqual(auth.list_users(), [])
+        self.assertFalse(storage.users_db_path().exists())
+
+    def test_bootstrap_short_password_and_existing_users(self):
+        self.set_env("BOOTSTRAP_ADMIN_USER", "boss")
+        self.set_env("BOOTSTRAP_ADMIN_PASSWORD", "short")
+        config.reload()
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            self.assertIsNone(auth.ensure_bootstrap_admin())
+        self.assertIn("at least 8", stderr.getvalue())
+        self.assertEqual(auth.list_users(), [])
+
+        # Existing accounts (even non-admin) prevent bootstrap creation.
+        auth.create_user("alice", "alice-password", role="user")
+        self.set_env("BOOTSTRAP_ADMIN_PASSWORD", "bootstrap-password")
+        config.reload()
+        self.assertIsNone(auth.ensure_bootstrap_admin())
+        self.assertEqual([u["username"] for u in auth.list_users()], ["alice"])
+
+
+if __name__ == "__main__":
+    unittest.main()

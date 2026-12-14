@@ -1,0 +1,440 @@
+{
+  "sections": [
+    {
+      "id": "world",
+      "title": "World",
+      "kind": "news",
+      "cap": 11,
+      "feeds": [
+        {
+          "name": "BBC World",
+          "url": "https://feeds.bbci.co.uk/news/world/rss.xml",
+          "max_age_hours": 36
+        },
+        {
+          "name": "Guardian World",
+          "url": "https://www.theguardian.com/world/rss",
+          "max_age_hours": 36
+        },
+        {
+          "name": "NYT World",
+          "url": "https://rss.nytimes.com/services/xml/rss/nyt/World.xml",
+          "max_age_hours": 36
+        }
+      ]
+    },
+    {
+      "id": "australia",
+      "title": "Australia",
+      "kind": "news",
+      "cap": 11,
+      "feeds": [
+        {
+          "name": "ABC News",
+          "url": "https://www.abc.net.au/news/feed/51120/rss.xml",
+          "max_age_hours": 36
+        },
+        {
+          "name": "Guardian AU",
+          "url": "https://www.theguardian.com/australia-news/rss",
+          "max_age_hours": 36
+        },
+        {
+          "name": "Sydney Morning Herald",
+          "url": "https://www.smh.com.au/rss/feed.xml",
+          "max_age_hours": 36
+        },
+        {
+          "name": "SBS News",
+          "url": "https://www.sbs.com.au/news/topic/australia/feed",
+          "max_age_hours": 36
+        },
+        {
+          "name": "Brisbane Times",
+          "url": "https://www.brisbanetimes.com.au/rss/feed.xml",
+          "max_age_hours": 48
+        }
+      ]
+    },
+    {
+      "id": "uk",
+      "title": "United Kingdom",
+      "kind": "news",
+      "cap": 11,
+      "feeds": [
+        {
+          "name": "BBC UK",
+          "url": "https://feeds.bbci.co.uk/news/uk/rss.xml",
+          "max_age_hours": 36
+        },
+        {
+          "name": "Guardian UK",
+          "url": "https://www.theguardian.com/uk-news/rss",
+          "max_age_hours": 36
+        },
+        {
+          "name": "Sky News",
+          "url": "https://feeds.skynews.com/feeds/rss/uk.xml",
+          "max_age_hours": 36
+        },
+        {
+          "name": "BBC Politics",
+          "url": "https://feeds.bbci.co.uk/news/politics/rss.xml",
+          "max_age_hours": 48
+        },
+        {
+          "name": "Guardian UK Pol",
+          "url": "https://www.theguardian.com/politics/rss",
+          "max_age_hours": 48
+        }
+      ]
+    },
+    {
+      "id": "us",
+      "title": "United States",
+      "kind": "news",
+      "cap": 11,
+      "feeds": [
+        {
+          "name": "NYT US",
+          "url": "https://rss.nytimes.com/services/xml/rss/nyt/US.xml",
+          "max_age_hours": 36
+        },
+        {
+          "name": "NPR",
+          "url": "https://feeds.npr.org/1001/rss.xml",
+          "max_age_hours": 36
+        },
+        {
+          "name": "Guardian US",
+          "url": "https://www.theguardian.com/us-news/rss",
+          "max_age_hours": 36
+        },
+        {
+          "name": "Politico",
+          "url": "https://rss.politico.com/politics-news.xml",
+          "max_age_hours": 36
+        }
+      ]
+    },
+    {
+      "id": "europe",
+      "title": "Europe",
+      "kind": "news",
+      "cap": 10,
+      "feeds": [
+        {
+          "name": "Guardian Europe",
+          "url": "https://www.theguardian.com/world/europe-news/rss",
+          "max_age_hours": 48
+        },
+        {
+          "name": "Politico EU",
+          "url": "https://www.politico.eu/feed/",
+          "max_age_hours": 48
+        },
+        {
+          "name": "DW Europe",
+          "url": "https://rss.dw.com/rdf/rss-en-eu",
+          "max_age_hours": 48
+        },
+        {
+          "name": "Euronews",
+          "url": "https://www.euronews.com/rss?level=theme&name=news",
+          "max_age_hours": 48
+        }
+      ]
+    },
+    {
+      "id": "mideast",
+      "title": "Middle East",
+      "kind": "news",
+      "cap": 10,
+      "feeds": [
+        {
+          "name": "Guardian ME",
+          "url": "https://www.theguardian.com/world/middleeast/rss",
+          "max_age_hours": 48
+        },
+        {
+          "name": "Al Jazeera",
+          "url": "https://www.aljazeera.com/xml/rss/all.xml",
+          "max_age_hours": 36
+        },
+        {
+          "name": "Middle East Eye",
+          "url": "https://www.middleeasteye.net/rss",
+          "max_age_hours": 48
+        }
+      ]
+    },
+    {
+      "id": "asia",
+      "title": "Asia",
+      "kind": "news",
+      "cap": 10,
+      "feeds": [
+        {
+          "name": "CNA",
+          "url": "https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml",
+          "max_age_hours": 48
+        },
+        {
+          "name": "Straits Times",
+          "url": "https://www.straitstimes.com/news/singapore/rss.xml",
+          "max_age_hours": 48
+        },
+        {
+          "name": "SCMP",
+          "url": "https://www.scmp.com/rss/2/feed",
+          "max_age_hours": 48
+        },
+        {
+          "name": "Japan Times",
+          "url": "https://www.japantimes.co.jp/feed/",
+          "max_age_hours": 48
+        }
+      ]
+    },
+    {
+      "id": "tech",
+      "title": "Tech",
+      "kind": "news",
+      "cap": 12,
+      "feeds": [
+        {
+          "name": "The Verge",
+          "url": "https://www.theverge.com/rss/index.xml",
+          "max_age_hours": 48
+        },
+        {
+          "name": "Ars Technica",
+          "url": "https://feeds.arstechnica.com/arstechnica/index",
+          "max_age_hours": 48
+        },
+        {
+          "name": "Wired",
+          "url": "https://www.wired.com/feed/rss",
+          "max_age_hours": 48
+        },
+        {
+          "name": "TechCrunch",
+          "url": "https://techcrunch.com/feed/",
+          "max_age_hours": 48
+        },
+        {
+          "name": "Engadget",
+          "url": "https://www.engadget.com/rss.xml",
+          "max_age_hours": 48
+        },
+        {
+          "name": "BBC Technology",
+          "url": "https://feeds.bbci.co.uk/news/technology/rss.xml",
+          "max_age_hours": 48
+        },
+        {
+          "name": "Guardian Tech",
+          "url": "https://www.theguardian.com/uk/technology/rss",
+          "max_age_hours": 48
+        },
+        {
+          "name": "MIT Tech Review",
+          "url": "https://www.technologyreview.com/feed/",
+          "max_age_hours": 96
+        },
+        {
+          "name": "Hacker News",
+          "url": "https://hnrss.org/frontpage",
+          "max_age_hours": 24
+        },
+        {
+          "name": "Self-Hosted",
+          "url": "https://selfh.st/rss/",
+          "max_age_hours": 720
+        }
+      ]
+    },
+    {
+      "id": "entertainment",
+      "title": "Entertainment",
+      "kind": "news",
+      "cap": 11,
+      "feeds": [
+        {
+          "name": "BBC Arts",
+          "url": "https://feeds.bbci.co.uk/news/entertainment_and_arts/rss.xml",
+          "max_age_hours": 48
+        },
+        {
+          "name": "Guardian Culture",
+          "url": "https://www.theguardian.com/culture/rss",
+          "max_age_hours": 48
+        },
+        {
+          "name": "Variety",
+          "url": "https://variety.com/feed/",
+          "max_age_hours": 48
+        },
+        {
+          "name": "Hollywood Reporter",
+          "url": "https://www.hollywoodreporter.com/feed/",
+          "max_age_hours": 48
+        },
+        {
+          "name": "Deadline",
+          "url": "https://deadline.com/feed/",
+          "max_age_hours": 48
+        },
+        {
+          "name": "Rolling Stone",
+          "url": "https://www.rollingstone.com/feed/",
+          "max_age_hours": 48
+        },
+        {
+          "name": "Pitchfork",
+          "url": "https://pitchfork.com/feed/feed-news/rss",
+          "max_age_hours": 72
+        }
+      ]
+    },
+    {
+      "id": "health",
+      "title": "Health",
+      "kind": "news",
+      "cap": 10,
+      "feeds": [
+        {
+          "name": "STAT News",
+          "url": "https://www.statnews.com/feed/",
+          "max_age_hours": 96
+        },
+        {
+          "name": "BBC Health",
+          "url": "https://feeds.bbci.co.uk/news/health/rss.xml",
+          "max_age_hours": 72
+        },
+        {
+          "name": "Guardian Health",
+          "url": "https://www.theguardian.com/society/health/rss",
+          "max_age_hours": 72
+        },
+        {
+          "name": "NYT Health",
+          "url": "https://rss.nytimes.com/services/xml/rss/nyt/Health.xml",
+          "max_age_hours": 96
+        },
+        {
+          "name": "Medical Xpress",
+          "url": "https://medicalxpress.com/rss-feed/",
+          "max_age_hours": 48
+        }
+      ]
+    },
+    {
+      "id": "sport",
+      "title": "Sport",
+      "kind": "news",
+      "cap": 14,
+      "feeds": [
+        {
+          "name": "BBC Football",
+          "url": "https://feeds.bbci.co.uk/sport/football/rss.xml",
+          "max_age_hours": 36
+        },
+        {
+          "name": "Guardian Football",
+          "url": "https://www.theguardian.com/football/rss",
+          "max_age_hours": 36
+        },
+        {
+          "name": "BBC Cricket",
+          "url": "https://feeds.bbci.co.uk/sport/cricket/rss.xml",
+          "max_age_hours": 48
+        },
+        {
+          "name": "Guardian Cricket",
+          "url": "https://www.theguardian.com/sport/cricket/rss",
+          "max_age_hours": 48
+        },
+        {
+          "name": "ESPNcricinfo",
+          "url": "https://www.espncricinfo.com/rss/content/story/feeds/0.xml",
+          "max_age_hours": 36
+        },
+        {
+          "name": "BBC Rugby Union",
+          "url": "https://feeds.bbci.co.uk/sport/rugby-union/rss.xml",
+          "max_age_hours": 48
+        },
+        {
+          "name": "Guardian Rugby Union",
+          "url": "https://www.theguardian.com/sport/rugby-union/rss",
+          "max_age_hours": 48
+        },
+        {
+          "name": "BBC Tennis",
+          "url": "https://feeds.bbci.co.uk/sport/tennis/rss.xml",
+          "max_age_hours": 48
+        },
+        {
+          "name": "Guardian Tennis",
+          "url": "https://www.theguardian.com/sport/tennis/rss",
+          "max_age_hours": 48
+        },
+        {
+          "name": "BBC F1",
+          "url": "https://feeds.bbci.co.uk/sport/formula1/rss.xml",
+          "max_age_hours": 48
+        },
+        {
+          "name": "Guardian F1",
+          "url": "https://www.theguardian.com/sport/formulaone/rss",
+          "max_age_hours": 48
+        },
+        {
+          "name": "Autosport F1",
+          "url": "https://www.autosport.com/rss/f1/news/",
+          "max_age_hours": 48
+        }
+      ]
+    },
+    {
+      "id": "watch",
+      "title": "Watch & Listen",
+      "kind": "curated",
+      "cap": 18,
+      "feeds": [
+        {
+          "name": "Predictive History",
+          "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UC11aHtNnc5bEPLI4jf6mnYg",
+          "max_age_hours": 504
+        },
+        {
+          "name": "Piers Morgan Uncensored",
+          "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCEa6nGrgN__bRRlQCHLx6dw",
+          "max_age_hours": 72
+        },
+        {
+          "name": "The Rest Is Politics",
+          "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCg3hvCXDzFq6ZwSNcmZ62YA",
+          "max_age_hours": 96
+        },
+        {
+          "name": "Diary of a CEO",
+          "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCmsFvSE5HvooT18Tv1iLV2Q",
+          "max_age_hours": 240
+        },
+        {
+          "name": "Mearsheimer: Offensive Realism",
+          "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCEaoODAZJF5w20lzcX1v03w",
+          "max_age_hours": 504
+        },
+        {
+          "name": "Predictive History Substack",
+          "url": "https://predictivehistory.substack.com/feed",
+          "max_age_hours": 720
+        }
+      ]
+    }
+  ]
+}

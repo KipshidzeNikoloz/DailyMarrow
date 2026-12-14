@@ -254,6 +254,31 @@ input[type=file]{width:100%;min-width:0;font:400 .9rem/1.3 var(--sans);color:var
 
 footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,env(safe-area-inset-bottom));
   font-size:.88rem;color:var(--ink-2)}
+
+/* ── DailyMarrow+: account, Audiobookshelf, admin accounts ── */
+.acct{display:inline-flex;align-items:center;gap:7px;min-width:0;max-width:13rem;font:500 .86rem/1.1 var(--sans)}
+.acct-who{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.acct-role{font-size:.64rem;letter-spacing:.1em;text-transform:uppercase;color:var(--accent);border:1px solid var(--accent);border-radius:999px;padding:2px 7px}
+.account-box{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;border:1px solid var(--rule);background:var(--bg-2);padding:14px 16px;border-radius:10px}
+.account-box strong{font:600 1.05rem/1.3 var(--serif)}
+.account-box .role{font:500 .68rem/1.4 var(--sans);letter-spacing:.1em;text-transform:uppercase;color:var(--accent);border:1px solid var(--accent);border-radius:999px;padding:2px 8px}
+.abs-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 24px}
+.abs-grid .wide{grid-column:1 / -1}
+.abs-token-state{font:italic .9rem/1.45 var(--serif);color:var(--ink-2);margin-top:.35rem}
+.abs-token-state.configured{color:var(--accent)}
+.abs-actions{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin-top:18px}
+#absTestResult{margin-top:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.admin-create{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1.2fr) minmax(0,.8fr) auto;gap:12px 14px;align-items:end}
+.user-table{width:100%;border-collapse:collapse;margin-top:18px;font-size:.92rem}
+.user-table th,.user-table td{text-align:left;padding:.55rem .6rem .55rem 0;border-bottom:1px solid var(--rule);vertical-align:middle}
+.user-table th{font:500 .68rem/1.4 var(--sans);letter-spacing:.12em;text-transform:uppercase;color:var(--ink-2)}
+.user-table td{overflow-wrap:anywhere}
+.user-table .you{font:italic .82rem/1.4 var(--serif);color:var(--ink-2);margin-left:.35rem}
+.user-actions{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+.button.danger{background:transparent;color:var(--bad);border-color:var(--bad)}
+.role-pill{font:500 .64rem/1.4 var(--sans);letter-spacing:.08em;text-transform:uppercase;border:1px solid var(--rule);border-radius:999px;padding:2px 8px;color:var(--ink-2)}
+.role-pill.admin{border-color:var(--accent);color:var(--accent)}
+@media (max-width:700px){.abs-grid,.admin-create{grid-template-columns:minmax(0,1fr)}.abs-grid .wide,.admin-create .wide{grid-column:auto}.user-table thead{display:none}.user-table tr{display:block;border-bottom:1px solid var(--rule);padding:10px 0}.user-table td{display:block;border:0;padding:3px 0}.user-actions{justify-content:flex-start}}
 </style>
 </head>
 <body>
@@ -262,7 +287,8 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     <a class="brand" href="/">Daily <span class="sub">Marrow</span></a>
     <div class="bar-right">
       <a href="/">Front page</a>
-      <button class="linkish" id="logoutBtn" type="button" hidden>Sign out</button>
+      <span class="acct" id="acct" hidden><span class="acct-who" id="acctWho"></span><span class="acct-role" id="acctRole"></span></span>
+      <button class="linkish" id="logoutBtn" type="button" hidden>Logout</button>
       <button class="theme-toggle" id="themeBtn" type="button" aria-label="Switch between the day and night editions">
         <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
           <path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/>
@@ -280,23 +306,6 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     <span id="lastEdition">&mdash;</span>
   </div>
 
-  <!-- sign in / first-time setup -->
-  <div class="card" id="loginCard" hidden>
-    <span class="eyebrow">Staff only</span>
-    <h2 id="loginTitle">Sign in to the press room</h2>
-    <p class="note" id="loginNote">Enter the admin password to change feeds and timings.</p>
-    <form id="loginForm" autocomplete="on">
-      <label class="f" id="codeField" hidden><span>Setup code</span>
-        <input type="text" id="setupCode" autocomplete="one-time-code" spellcheck="false" placeholder="xxxx-xxxx-xxxx"></label>
-      <label class="f"><span id="pwLabel">Password</span>
-        <input type="password" id="password" autocomplete="current-password" required></label>
-      <label class="f" id="confirmField" hidden><span>Repeat password</span>
-        <input type="password" id="password2" autocomplete="new-password"></label>
-      <p class="msg" id="loginMsg" role="alert"></p>
-      <div><button class="button" type="submit" id="loginBtn">Sign in</button></div>
-    </form>
-  </div>
-
   <main id="settings" hidden>
     <div class="lede">
       <span class="eyebrow">Settings</span>
@@ -307,6 +316,8 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     <div class="tabs" role="tablist" aria-label="Settings">
       <button class="tab" type="button" role="tab" id="tabBasic" aria-controls="panelBasic" aria-selected="true">Basic</button>
       <button class="tab" type="button" role="tab" id="tabAdvanced" aria-controls="panelAdvanced" aria-selected="false" tabindex="-1">Advanced</button>
+      <button class="tab" type="button" role="tab" id="tabAccount" aria-controls="panelAccount" aria-selected="false" tabindex="-1">Account</button>
+      <button class="tab" type="button" role="tab" id="tabAccounts" aria-controls="panelAccounts" aria-selected="false" tabindex="-1" hidden>Accounts</button>
     </div>
 
     <div class="panel" role="tabpanel" id="panelBasic" aria-labelledby="tabBasic">
@@ -373,18 +384,6 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
       </div>
     </section>
 
-    <section class="block" aria-labelledby="hPw" id="pwSection">
-      <div class="sec-head"><h2 id="hPw">Admin password</h2></div>
-      <p class="note" id="pwEnvNote" hidden>The password comes from the <code>NEWS_ADMIN_PASSWORD</code> environment variable, so it can only be changed there.</p>
-      <form id="pwForm" class="row2" autocomplete="off">
-        <label class="f"><span>Current password</span><input type="password" id="pwCur" autocomplete="current-password" required></label>
-        <span></span>
-        <label class="f"><span>New password</span><input type="password" id="pwNew" autocomplete="new-password" minlength="8" required></label>
-        <label class="f"><span>Repeat new password</span><input type="password" id="pwNew2" autocomplete="new-password" minlength="8" required></label>
-        <div><button class="button ghost small" type="submit">Change password</button> <span class="msg" id="pwMsg" role="status"></span></div>
-      </form>
-    </section>
-
     </div>
 
     <div class="panel" role="tabpanel" id="panelAdvanced" aria-labelledby="tabAdvanced" hidden>
@@ -444,6 +443,62 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
 
     </div>
 
+    <div class="panel" role="tabpanel" id="panelAccount" aria-labelledby="tabAccount" hidden>
+      <section class="block" aria-labelledby="hAccount">
+        <div class="sec-head"><h2 id="hAccount">Account &amp; security</h2></div>
+        <div class="account-box">
+          <span><strong id="accUser">&mdash;</strong><span class="role" id="accRole">&mdash;</span></span>
+          <span class="note" id="accUserId"></span>
+          <button class="button ghost small" type="button" id="accountLogoutBtn">Logout</button>
+        </div>
+        <p class="note" style="margin-top:12px">You are signed in to this account. Password resets for other accounts are managed by an administrator under Accounts.</p>
+      </section>
+
+      <section class="block" aria-labelledby="hAbs">
+        <div class="sec-head"><h2 id="hAbs">Audiobookshelf &amp; podcasts</h2></div>
+        <p class="note">Connect your Audiobookshelf server to discover recent podcast episodes. The API URL can be an internal address; the Public URL is used for links back to Audiobookshelf.</p>
+        <div class="abs-grid" style="margin-top:16px">
+          <label class="f"><span>ABS API URL</span>
+            <input type="url" id="absUrl" placeholder="http://audiobookshelf:80" spellcheck="false" autocomplete="off"></label>
+          <label class="f"><span>ABS Public URL</span>
+            <input type="url" id="absPublicUrl" placeholder="https://abs.example.com" spellcheck="false" autocomplete="off"></label>
+          <label class="f"><span>Library IDs (comma-separated)</span>
+            <input type="text" id="absLibIds" placeholder="lib_podcast1, lib_podcast2" spellcheck="false" autocomplete="off"></label>
+          <label class="f"><span>ABS Token Env Var Name</span>
+            <input type="text" id="absTokenEnv" placeholder="ABS_TOKEN_USERNAME" spellcheck="false" autocomplete="off"></label>
+          <label class="f wide"><span>ABS API Token (write-only)</span>
+            <input type="password" id="absToken" placeholder="Paste a token to save or replace it" autocomplete="new-password" spellcheck="false"></label>
+          <p class="note wide" id="absVaultNote"></p>
+          <p class="abs-token-state wide" id="absTokenState"></p>
+        </div>
+        <div class="abs-actions">
+          <button class="button ghost small" type="button" id="absTestBtn">Test ABS Connection</button>
+          <span class="msg" id="absMsg" role="status"></span>
+        </div>
+        <p class="note" style="margin-top:8px">Test uses the currently saved settings and token, so save your changes before testing.</p>
+        <p class="msg" id="absTestResult" role="status"></p>
+        <p class="note" style="margin-top:12px">Stored tokens are never shown or returned by the server. Leave the token field blank to keep an existing token.</p>
+      </section>
+    </div>
+
+    <div class="panel" role="tabpanel" id="panelAccounts" aria-labelledby="tabAccounts" hidden>
+      <section class="block" aria-labelledby="hAdminUsers">
+        <div class="sec-head"><h2 id="hAdminUsers">Accounts</h2></div>
+        <p class="note">Create accounts for readers of this edition. Each account has its own feeds, settings and Audiobookshelf connection.</p>
+        <form class="admin-create" id="adminCreateForm" autocomplete="off" style="margin-top:16px">
+          <label class="f"><span>Username</span>
+            <input type="text" id="newUsername" maxlength="64" required spellcheck="false" autocomplete="off" placeholder="e.g. alice"></label>
+          <label class="f"><span>Password</span>
+            <input type="password" id="newPassword" minlength="8" required autocomplete="new-password" placeholder="At least 8 characters"></label>
+          <label class="f"><span>Role</span>
+            <select id="newRole"><option value="user">User</option><option value="admin">Admin</option></select></label>
+          <div><button class="button small" type="submit" id="adminCreateBtn">Create account</button></div>
+        </form>
+        <p class="msg" id="adminMsg" role="status"></p>
+        <div id="adminUsers"><p class="note">Loading accounts…</p></div>
+      </section>
+    </div>
+
     <div class="savebar">
       <span class="status" id="saveStatus">All changes saved.</span>
       <button class="button ghost" type="button" id="saveBtn">Save</button>
@@ -480,82 +535,120 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     (kids || []).forEach(function(c){ if (c) n.appendChild(c); });
     return n;
   }
-  function api(path, body){
+  var CSRF = '', CURRENT_USER = null, LOGIN_URL = '/login';
+  function goLogin(){
+    var target = new URL(LOGIN_URL, window.location.origin);
+    if (target.origin === window.location.origin && target.pathname === '/login') {
+      window.location.replace(target.href);
+    }
+  }
+  function errText(d, fallback){
+    if (d) {
+      if (d.error) return String(d.error);
+      if (Array.isArray(d.errors) && d.errors.length) return d.errors.join('; ');
+    }
+    return fallback;
+  }
+  function api(path, body, method){
     var opt = {credentials:'same-origin', headers:{}};
     if (body !== undefined) {
-      opt.method = 'POST';
+      opt.method = method || 'POST';
       opt.headers['Content-Type'] = 'application/json';
       opt.headers['X-Daily-Marrow'] = '1';
+      if (CSRF) opt.headers['X-CSRF-Token'] = CSRF;
       opt.body = JSON.stringify(body);
     }
     return fetch(path, opt).then(function(r){
-      return r.json().catch(function(){ return {}; }).then(function(d){ d._status = r.status; return d; });
+      if (r.status === 401 && path !== '/logout') {
+        if (location.pathname !== LOGIN_URL) goLogin();
+      }
+      return r.json().catch(function(){ return {}; }).then(function(d){
+        if (!d || typeof d !== 'object') d = {};
+        d._status = r.status;
+        return d;
+      });
     });
   }
+  function logout(){
+    api('/logout', {}).then(goLogin).catch(goLogin);
+  }
+  $('logoutBtn').addEventListener('click', logout);
+  $('accountLogoutBtn').addEventListener('click', logout);
 
   var state = null;      // what the page is editing
   var feedErrors = {};
   var catalog = {countries:[], sports:[], sport_desk:null};
   var dirty = false;
 
-  /* ── sign in ── */
-  var setupMode = false;
-  function showLogin(setup){
-    setupMode = setup;
-    $('settings').hidden = true; $('logoutBtn').hidden = true; $('loginCard').hidden = false;
-    $('codeField').hidden = !setup; $('confirmField').hidden = !setup;
-    $('setupCode').required = setup; $('password2').required = setup;
-    $('loginTitle').textContent = setup ? 'Set up the press room' : 'Sign in to the press room';
-    $('loginNote').innerHTML = setup
-      ? 'No admin password has been chosen yet. Enter the setup code printed in the server log (<code>docker compose logs</code>), then choose a password.'
-      : 'Enter the admin password to change feeds and timings.';
-    $('pwLabel').textContent = setup ? 'New password' : 'Password';
-    $('password').autocomplete = setup ? 'new-password' : 'current-password';
-    $('loginBtn').textContent = setup ? 'Set password' : 'Sign in';
-    (setup ? $('setupCode') : $('password')).focus();
+  function isAdmin(){ return !!(CURRENT_USER && CURRENT_USER.role === 'admin'); }
+  function renderMe(user){
+    var name = user.username || user.user_id || '';
+    var role = user.role || 'user';
+    $('acctWho').textContent = name;
+    $('acctRole').textContent = role;
+    $('acct').hidden = false;
+    $('logoutBtn').hidden = false;
+    $('accUser').textContent = name;
+    $('accRole').textContent = role;
+    $('accUserId').textContent = user.user_id ? ('User ID: ' + user.user_id) : '';
   }
-  $('loginForm').addEventListener('submit', function(e){
-    e.preventDefault();
-    var msg = $('loginMsg'); msg.textContent = '';
-    var body;
-    if (setupMode) {
-      if ($('password').value !== $('password2').value) { msg.textContent = 'The two passwords do not match.'; return; }
-      body = {setup_code: $('setupCode').value, new_password: $('password').value};
-    } else {
-      body = {password: $('password').value};
-    }
-    $('loginBtn').disabled = true;
-    api('/api/settings/login', body).then(function(d){
-      $('loginBtn').disabled = false;
-      if (!d.ok) { msg.textContent = d.error || 'Could not sign in.'; return; }
-      $('password').value = $('password2').value = $('setupCode').value = '';
-      load();
-    }).catch(function(){ $('loginBtn').disabled = false; msg.textContent = 'The server did not answer.'; });
-  });
-  $('logoutBtn').addEventListener('click', function(){
-    api('/api/settings/logout', {}).then(function(){ location.reload(); });
-  });
 
   /* ── load ── */
   function load(){
-    api('/api/settings').then(function(d){
-      if (d._status === 401) { showLogin(!!d.setup); return; }
-      apply(d);
-      $('loginCard').hidden = true; $('settings').hidden = false; $('logoutBtn').hidden = false;
+    api('/api/me').then(function(me){
+      if (me._status === 401 || me.authenticated === false || !me.user) {
+        goLogin(); return;
+      }
+      CURRENT_USER = me.user;
+      CSRF = me.csrf || '';
+      renderMe(CURRENT_USER);
+      return api('/api/settings').then(function(d){
+        if (d._status === 401) return;
+        if (d._status >= 400 || d.ok === false) {
+          $('saveStatus').textContent = errText(d, 'Could not load settings.');
+          return;
+        }
+        apply(d);
+        $('settings').hidden = false;
+        if (isAdmin()) {
+          $('tabAccounts').hidden = false;
+          if (TABS.indexOf('Accounts') < 0) TABS.push('Accounts');
+          loadAdminUsers();
+        }
+        var hash = location.hash || '';
+        if (hash === '#advanced') showTab('Advanced');
+        else if (hash === '#account') showTab('Account');
+        else if (hash === '#accounts' && isAdmin()) showTab('Accounts');
+      });
     }).catch(function(){
-      $('loginCard').hidden = false; $('loginMsg').textContent = 'The server did not answer.';
+      $('lastEdition').textContent = 'Could not reach the server.';
     });
   }
 
-  function apply(d){
+  function apply(d, tokenJustSaved){
+    if (d && d.settings && typeof d.settings === 'object' && !('sections' in d)) {
+      var stCode = d._status;
+      d = Object.assign({}, d.settings, {_status: stCode});
+    }
+    var prev = state || {};
+    var libRaw = ('abs_library_ids' in d) ? d.abs_library_ids : prev.absLibraryIds;
+    var libText = Array.isArray(libRaw) ? libRaw.join(', ') : (libRaw == null ? '' : String(libRaw));
+    var tokenConfigured = ('abs_token_configured' in d) ? !!d.abs_token_configured : !!prev.absTokenConfigured;
+    if (tokenJustSaved) tokenConfigured = true;
     state = {
-      ttl: Math.round(d.fetch_ttl_seconds / 60),
-      cooldown: Math.round(d.refresh_cooldown_seconds / 60),
+      ttl: Math.round((d.fetch_ttl_seconds || 0) / 60),
+      cooldown: Math.round((d.refresh_cooldown_seconds || 0) / 60),
       sections: JSON.parse(JSON.stringify(d.sections || [])),
       custom: !!d.custom_feeds,
       weather: d.weather ? JSON.parse(JSON.stringify(d.weather)) : null,
       wxUnit: d.weather ? d.weather.unit : 'celsius',
-      diversions: d.diversions ? JSON.parse(JSON.stringify(d.diversions)) : null
+      diversions: d.diversions ? JSON.parse(JSON.stringify(d.diversions)) : null,
+      absUrl: ('abs_url' in d) ? (d.abs_url || '') : (prev.absUrl || ''),
+      absPublicUrl: ('abs_public_url' in d) ? (d.abs_public_url || '') : (prev.absPublicUrl || ''),
+      absLibraryIds: libText,
+      absTokenEnv: ('abs_token_env' in d) ? (d.abs_token_env || '') : (prev.absTokenEnv || ''),
+      absTokenConfigured: tokenConfigured,
+      vaultEnabled: ('vault_enabled' in d) ? !!d.vault_enabled : !!prev.vaultEnabled
     };
     if (d.diversions_options) divOptions = d.diversions_options;
     feedErrors = d.feed_errors || {};
@@ -563,8 +656,6 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     $('ttl').value = state.ttl;
     $('cooldown').value = state.cooldown;
     $('lastEdition').textContent = d.edition_generated ? 'Last printed ' + printedAt(d) : 'No edition yet';
-    $('pwEnvNote').hidden = !d.password_from_env;
-    $('pwForm').hidden = !!d.password_from_env;
     var rows = $('serverRows'); rows.innerHTML = '';
     Object.keys(d.server || {}).forEach(function(k){
       rows.appendChild(el('tr', {}, [el('th', {text:k}), el('td', {text:String(d.server[k])})]));
@@ -572,9 +663,124 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     renderDesks();
     renderWeather();
     renderDiversions();
+    renderAbs();
     setDirty(false);
     $('errors').hidden = true;
   }
+  function renderAbs(){
+    $('absUrl').value = state.absUrl || '';
+    $('absPublicUrl').value = state.absPublicUrl || '';
+    $('absLibIds').value = state.absLibraryIds || '';
+    $('absTokenEnv').value = state.absTokenEnv || '';
+    var tok = $('absToken');
+    tok.value = '';
+    tok.disabled = !state.vaultEnabled;
+    $('absVaultNote').textContent = state.vaultEnabled
+      ? 'Encrypted token storage is enabled on this server. Enter a new token to save or replace the stored one; it is write-only and will never be displayed again.'
+      : 'Encrypted token storage is disabled because the server has no secret key configured. Set an environment variable such as ABS_TOKEN_<USERNAME> and enter its name above, or ask the administrator to configure MARROW_SECRET_KEY.';
+    var st = $('absTokenState');
+    st.textContent = state.absTokenConfigured
+      ? 'A token is configured for this account. It is never displayed; enter a new token to replace it.'
+      : 'No token is configured for this account yet.';
+    st.classList.toggle('configured', !!state.absTokenConfigured);
+  }
+  function absLibraryList(){
+    return $('absLibIds').value.split(/[,\n]/).map(function(s){ return s.trim(); }).filter(Boolean);
+  }
+
+  /* ── admin accounts ── */
+  function adminMsg(text, ok){
+    var m = $('adminMsg');
+    m.className = 'msg' + (ok ? ' ok' : '');
+    m.textContent = text || '';
+  }
+  function fmtDate(v){
+    if (!v) return '';
+    var d = new Date(v);
+    if (isNaN(d.getTime())) return String(v);
+    return d.toLocaleDateString(undefined, {day:'numeric', month:'short', year:'numeric'});
+  }
+  function renderUsers(list){
+    var box = $('adminUsers');
+    box.innerHTML = '';
+    if (!list || !list.length) {
+      box.appendChild(el('p', {'class':'note', text:'No accounts found.'}));
+      return;
+    }
+    var thead = el('thead', {}, [el('tr', {}, [
+      el('th', {text:'Username'}), el('th', {text:'Role'}), el('th', {text:'Created'}), el('th', {text:''})
+    ])]);
+    var tbody = el('tbody');
+    list.forEach(function(u){
+      var uid = u.user_id || u.username || '';
+      var self = CURRENT_USER && ((CURRENT_USER.user_id && CURRENT_USER.user_id === u.user_id) || CURRENT_USER.username === u.username);
+      var nameCell = el('td', {}, [document.createTextNode(u.username || uid)]);
+      if (self) nameCell.appendChild(el('span', {'class':'you', text:'you'}));
+      var roleCell = el('td', {}, [el('span', {'class':'role-pill' + (u.role === 'admin' ? ' admin' : ''), text:u.role || 'user'})]);
+      var createdCell = el('td', {text:fmtDate(u.created_at)});
+      var resetBtn = el('button', {'class':'button ghost small', type:'button', text:'Reset password', on:{click:function(){ adminResetPassword(u); }}});
+      var delBtn = el('button', {'class':'button danger small', type:'button', text:'Delete', on:{click:function(){ adminDelete(u); }}});
+      if (self) delBtn.disabled = true;
+      var actions = el('div', {'class':'user-actions'}, [resetBtn, delBtn]);
+      tbody.appendChild(el('tr', {}, [nameCell, roleCell, createdCell, el('td', {}, [actions])]));
+    });
+    box.appendChild(el('table', {'class':'user-table'}, [thead, tbody]));
+  }
+  function loadAdminUsers(){
+    if (!isAdmin()) return;
+    api('/api/admin/users').then(function(d){
+      if (d._status === 401) return;
+      if (d._status === 403) { adminMsg('Administrator access is required.', false); return; }
+      if (d._status >= 400 || d.ok === false) { adminMsg(errText(d, 'Could not load accounts.'), false); return; }
+      var list = Array.isArray(d) ? d : (d.users || d.accounts || []);
+      renderUsers(list);
+    }).catch(function(){ adminMsg('Could not load accounts.', false); });
+  }
+  function adminResetPassword(u){
+    var pw = window.prompt('New password for ' + (u.username || u.user_id) + ' (at least 8 characters):', '');
+    if (pw === null) return;
+    pw = String(pw);
+    if (pw.length < 8) { adminMsg('Password must be at least 8 characters.', false); return; }
+    adminMsg('Resetting password…', true);
+    var uid = encodeURIComponent(u.user_id || u.username || '');
+    api('/api/admin/users/' + uid + '/password', {password:pw, new_password:pw}).then(function(d){
+      if (d._status === 401) return;
+      if (d._status < 400 && d.ok !== false) adminMsg('Password reset for ' + (u.username || u.user_id) + '.', true);
+      else adminMsg(errText(d, 'Could not reset the password.'), false);
+    }).catch(function(){ adminMsg('Could not reset the password.', false); });
+  }
+  function adminDelete(u){
+    if (!window.confirm('Delete account "' + (u.username || u.user_id) + '"? Their settings and editions will also be removed.')) return;
+    adminMsg('Deleting…', true);
+    var uid = encodeURIComponent(u.user_id || u.username || '');
+    fetch('/api/admin/users/' + uid, {
+      method:'DELETE', credentials:'same-origin',
+      headers:{'X-CSRF-Token':CSRF, 'X-Daily-Marrow':'1'}
+    }).then(function(r){
+      if (r.status === 401) { goLogin(); return; }
+      return r.json().catch(function(){ return {}; }).then(function(d){
+        if (r.ok && d.ok !== false) { adminMsg('Deleted ' + (u.username || u.user_id) + '.', true); loadAdminUsers(); }
+        else adminMsg(errText(d, 'Could not delete the account.'), false);
+      });
+    }).catch(function(){ adminMsg('Could not delete the account.', false); });
+  }
+  $('adminCreateForm').addEventListener('submit', function(e){
+    e.preventDefault();
+    if (!isAdmin()) return;
+    var username = $('newUsername').value.trim(), password = $('newPassword').value, role = $('newRole').value;
+    if (!username) { adminMsg('Enter a username.', false); return; }
+    if (password.length < 8) { adminMsg('Password must be at least 8 characters.', false); return; }
+    var btn = $('adminCreateBtn'); btn.disabled = true;
+    adminMsg('Creating…', true);
+    api('/api/admin/users', {username:username, password:password, role:role}).then(function(d){
+      btn.disabled = false;
+      if (d._status === 401) return;
+      if (d._status >= 400 || d.ok === false) { adminMsg(errText(d, 'Could not create the account.'), false); return; }
+      $('newUsername').value = ''; $('newPassword').value = ''; $('newRole').value = 'user';
+      adminMsg('Created account ' + username + '.', true);
+      loadAdminUsers();
+    }).catch(function(){ btn.disabled = false; adminMsg('Could not create the account.', false); });
+  });
 
   // in the visitor's time zone; the server's clock is often UTC (Docker)
   function printedAt(d){
@@ -806,7 +1012,7 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     m.textContent = 'Searching…'; $('wxFind').disabled = true;
     api('/api/weather/search?q=' + encodeURIComponent(q)).then(function(d){
       $('wxFind').disabled = false;
-      if (d._status === 401) { showLogin(false); return; }
+      if (d._status === 401) { goLogin(); return; }
       if (!d.ok) { m.textContent = d.error || 'The search failed.'; return; }
       if (!d.results.length) { m.textContent = 'No place by that name.'; return; }
       m.textContent = 'Pick one:';
@@ -853,29 +1059,37 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
   });
 
   /* ── tabs ── */
-  var TABS = ['Basic', 'Advanced'];
+  var ALL_TABS = ['Basic', 'Advanced', 'Account', 'Accounts'];
+  var TABS = ['Basic', 'Advanced', 'Account'];
   function showTab(name, focus){
-    TABS.forEach(function(t){
+    if (TABS.indexOf(name) < 0) name = 'Basic';
+    ALL_TABS.forEach(function(t){
       var on = t === name, tab = $('tab' + t);
       tab.setAttribute('aria-selected', on ? 'true' : 'false');
       tab.tabIndex = on ? 0 : -1;
       $('panel' + t).hidden = !on;
     });
+    $('tabAccounts').hidden = !isAdmin();
     if (focus) $('tab' + name).focus();
     if (state) renderDesks();
-    try { history.replaceState(null, '', name === 'Advanced' ? '#advanced' : location.pathname + location.search); } catch (e) {}
+    var hash = (name === 'Basic') ? '' : ('#' + name.toLowerCase());
+    try { history.replaceState(null, '', hash || (location.pathname + location.search)); } catch (e) {}
   }
-  TABS.forEach(function(t, i){
-    $('tab' + t).addEventListener('click', function(){ showTab(t); });
-    $('tab' + t).addEventListener('keydown', function(e){
+  ALL_TABS.forEach(function(t){
+    var tab = $('tab' + t);
+    tab.addEventListener('click', function(){ showTab(t); });
+    tab.addEventListener('keydown', function(e){
       var d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
       if (!d) return;
       e.preventDefault();
+      var i = TABS.indexOf(t);
+      if (i < 0) return;
       showTab(TABS[(i + d + TABS.length) % TABS.length], true);
     });
   });
   $('toAdvanced').addEventListener('click', function(){ showTab('Advanced', true); });
   if (location.hash === '#advanced') showTab('Advanced');
+  else if (location.hash === '#account') showTab('Account');
 
   /* ── categories (Basic): on/off, feeds, drag to order ── */
   var openCats = [];   // section objects whose feed list is open
@@ -1117,13 +1331,15 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     $('importBtn').disabled = true;
     importSays('ok', ['Reading ' + file.name + '…']);
     file.text().then(function(text){
-      return fetch('/api/settings/import', {method:'POST', credentials:'same-origin',
-        headers:{'Content-Type':'application/xml', 'X-Daily-Marrow':'1'}, body:text});
+      var impHeaders = {'Content-Type':'application/xml', 'X-Daily-Marrow':'1'};
+      if (CSRF) impHeaders['X-CSRF-Token'] = CSRF;
+      return fetch('/api/settings/import?apply=0', {method:'POST', credentials:'same-origin',
+        headers:impHeaders, body:text});
     }).then(function(r){
       return r.json().catch(function(){ return {}; }).then(function(d){ d._status = r.status; return d; });
     }).then(function(d){
       $('importBtn').disabled = false;
-      if (d._status === 401) { showLogin(false); return; }
+      if (d._status === 401) { goLogin(); return; }
       if (!d.ok) { importSays('', ['Not imported.'], d.errors || [d.error || 'The server could not read that file.']); return; }
       var dr = d.draft, said;
       if (importMode() === 'replace') {
@@ -1171,21 +1387,30 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
   }
 
   function save(reprint, restore){
+    var tokenField = $('absToken');
+    var newToken = tokenField && !tokenField.disabled ? tokenField.value.trim() : '';
     var body = {
       fetch_ttl_seconds: Math.round(Number($('ttl').value) * 60),
       refresh_cooldown_seconds: Math.round(Number($('cooldown').value) * 60),
       sections: restore ? null : state.sections,
       weather: state.weather,
       diversions: state.diversions || undefined,
+      abs_url: $('absUrl').value.trim(),
+      abs_public_url: $('absPublicUrl').value.trim(),
+      abs_library_ids: absLibraryList(),
+      abs_token_env: $('absTokenEnv').value.trim(),
       refresh_now: !!reprint
     };
+    if (newToken) body.abs_token = newToken;
     $('saveBtn').disabled = $('saveRefreshBtn').disabled = true;
     $('saveStatus').textContent = 'Saving…';
     api('/api/settings', body).then(function(d){
       $('saveBtn').disabled = $('saveRefreshBtn').disabled = false;
-      if (d._status === 401) { dirty = false; showLogin(false); return; }
-      if (!d.ok) { setDirty(true); showErrors(d.errors || [d.error || 'Something went wrong.']); return; }
-      apply(d);
+      if (d._status === 401) { dirty = false; return; }
+      if (d._status >= 400 || d.ok === false) { setDirty(true); showErrors(d.errors || [d.error || 'Something went wrong.']); return; }
+      apply(d, !!newToken);
+      $('absMsg').className = 'msg ok';
+      $('absMsg').textContent = 'Settings saved.';
       if (reprint) {
         $('saveStatus').textContent = d.refresh_started ? 'Saved. Printing a new edition…' : 'Saved. A print is already running.';
         poll();
@@ -1197,29 +1422,68 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
   }
   function poll(){
     setTimeout(function(){
-      fetch('/refresh-status').then(function(r){ return r.json(); }).then(function(st){
+      fetch('/refresh-status', {credentials:'same-origin'}).then(function(r){
+        if (r.status === 401) { goLogin(); throw new Error('auth'); }
+        return r.json();
+      }).then(function(st){
         if (st.running) { poll(); return; }
         if (dirty) return;
         api('/api/settings').then(function(d){
           if (d._status === 401 || dirty) return;
-          apply(d);
+          if (d._status < 400 && d.ok !== false) apply(d);
           $('saveStatus').textContent = st.last_rc === 0 ? 'Saved and printed.' : 'Saved, but the print failed (exit ' + st.last_rc + ').';
         });
-      }).catch(function(){});
+      }).catch(function(err){ if (err && err.message === 'auth') return; });
     }, 4000);
   }
   $('saveBtn').addEventListener('click', function(){ save(false); });
   $('saveRefreshBtn').addEventListener('click', function(){ save(true); });
 
-  /* ── password ── */
-  $('pwForm').addEventListener('submit', function(e){
-    e.preventDefault();
-    var m = $('pwMsg'); m.className = 'msg'; m.textContent = '';
-    if ($('pwNew').value !== $('pwNew2').value) { m.textContent = 'The new passwords do not match.'; return; }
-    api('/api/settings/password', {current: $('pwCur').value, 'new': $('pwNew').value}).then(function(d){
-      if (!d.ok) { m.textContent = d.error || 'Could not change the password.'; return; }
-      $('pwCur').value = $('pwNew').value = $('pwNew2').value = '';
-      m.className = 'msg ok'; m.textContent = 'Password changed. Other browsers have been signed out.';
+  /* ── Audiobookshelf settings ── */
+  ['absUrl', 'absPublicUrl', 'absLibIds', 'absTokenEnv', 'absToken'].forEach(function(id){
+    $(id).addEventListener('input', function(){ setDirty(true); });
+    $(id).addEventListener('change', function(){ setDirty(true); });
+  });
+  $('absTestBtn').addEventListener('click', function(){
+    var result = $('absTestResult'), msg = $('absMsg'), btn = $('absTestBtn');
+    msg.className = 'msg'; msg.textContent = '';
+    result.className = 'msg'; result.textContent = 'Testing ABS connection…';
+    btn.disabled = true;
+    var body = {
+      abs_url: $('absUrl').value.trim(),
+      abs_public_url: $('absPublicUrl').value.trim(),
+      abs_library_ids: absLibraryList(),
+      abs_token_env: $('absTokenEnv').value.trim()
+    };
+    var tokEl = $('absToken');
+    if (tokEl && !tokEl.disabled && tokEl.value.trim()) body.abs_token = tokEl.value.trim();
+    api('/api/abs/test', body).then(function(d){
+      btn.disabled = false;
+      if (d._status === 401) return;
+      if (d._status >= 400 || d.ok === false) {
+        result.className = 'msg';
+        result.textContent = errText(d, 'Audiobookshelf connection failed.');
+        return;
+      }
+      var parts = [];
+      if (d.message) parts.push(String(d.message));
+      else parts.push('Connected to Audiobookshelf.');
+      var libs = d.podcast_libraries || d.libraries;
+      if (Array.isArray(libs)) {
+        parts.push(libs.length ? ('Libraries: ' + libs.map(function(l){ return (l && (l.name || l.title || l.id)) || String(l); }).join(', ')) : 'No podcast libraries found.');
+      } else if (typeof d.library_count === 'number') {
+        parts.push(d.library_count + ' podcast librar' + (d.library_count === 1 ? 'y' : 'ies') + ' found.');
+      } else if (typeof libs === 'number') {
+        parts.push(libs + ' podcast librar' + (libs === 1 ? 'y' : 'ies') + ' found.');
+      }
+      if (d.public_url) parts.push('Public URL: ' + d.public_url);
+      if (d.user) parts.push('User: ' + (d.user.username || d.user.name || d.user));
+      result.className = 'msg ok';
+      result.textContent = parts.join(' ') + (dirty ? ' (Tested saved settings; save your changes to test them.)' : '');
+    }).catch(function(){
+      btn.disabled = false;
+      result.className = 'msg';
+      result.textContent = 'The server did not answer.';
     });
   });
 

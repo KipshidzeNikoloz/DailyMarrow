@@ -362,6 +362,99 @@ html.reader-on{overflow:hidden}
   .reader-shell.open .rd{animation:none}
   .rd-head{padding:14px 18px 11px}.rd-body{padding:18px 18px 48px}
 }
+
+/* ── DailyMarrow+: account bar, article status, podcasts, transcripts ── */
+[hidden]{display:none!important}
+.bar-right{flex-wrap:wrap;justify-content:flex-end}
+.bar-right .linkish{font:500 .86rem/1.1 var(--sans);color:var(--ink-2);background:none;border:0;cursor:pointer;padding:0}
+.bar-right .linkish:hover{color:var(--ink);text-decoration:underline}
+.acct{display:inline-flex;align-items:center;gap:7px;min-width:0;max-width:16rem;font:500 .86rem/1.1 var(--sans)}
+.acct-who{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.acct-role{font-size:.64rem;letter-spacing:.1em;text-transform:uppercase;color:var(--accent);border:1px solid var(--accent);border-radius:999px;padding:2px 7px}
+@media (max-width:760px){header.bar{flex-wrap:wrap;gap:12px}.bar-right{gap:10px}.acct{max-width:11rem}}
+
+.status-pill{display:inline-flex;align-items:center;gap:.25rem;border:1px solid var(--rule);border-radius:999px;
+  padding:2px 8px;font:500 .64rem/1.4 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2);white-space:nowrap}
+.status-pill.st-full{border-color:var(--accent);color:var(--accent)}
+.status-pill.st-pending{border-style:dashed;color:var(--accent)}
+.status-pill.st-paywalled,.status-pill.st-blocked{color:var(--bad, #a3301f);border-color:currentColor}
+.read-time{font:500 .68rem/1.4 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2);white-space:nowrap}
+.card-info{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-top:.55rem}
+.np .np-info{display:flex;flex-wrap:wrap;gap:5px 8px;align-items:center;margin-top:.45rem}
+@media (max-width:640px){.card .card-info{grid-column:2}}
+
+/* podcast episode cards */
+.pod-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(24px,3.5vw,44px)}
+@media (max-width:760px){.pod-grid{grid-template-columns:minmax(0,1fr)}}
+.pod-card{min-width:0;border-top:2px solid var(--ink);padding:1rem 0 1.2rem;display:flex;flex-direction:column;gap:.65rem}
+.pod-top{display:flex;align-items:baseline;justify-content:space-between;gap:.7rem;flex-wrap:wrap}
+.pod-top .eyebrow{margin-bottom:0}
+.pod-duration{font:500 .68rem/1.4 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--accent);
+  border:1px solid var(--accent);border-radius:999px;padding:2px 8px;white-space:nowrap}
+.pod-title{font-family:var(--serif);font-weight:500;font-size:1.38rem;line-height:1.18;letter-spacing:-.01em;overflow-wrap:anywhere}
+.pod-meta{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin-top:0}
+.pod-abs-line{margin:0}
+.pod-abs{display:inline-flex;align-items:center;gap:.35rem;font:500 .92rem/1.2 var(--sans);
+  background:var(--button);color:var(--button-ink);text-decoration:none;border-radius:999px;padding:8px 14px}
+.pod-abs:hover{opacity:.9}
+.pod-summary{font:italic 1.02rem/1.55 var(--serif);color:var(--ink-2);overflow-wrap:anywhere}
+.pod-takeaways h4,.pod-moments summary{font:500 .72rem/1.4 var(--sans);letter-spacing:.12em;text-transform:uppercase;color:var(--ink-2);margin:0 0 .35rem}
+.pod-takeaways ul{margin:0;padding-left:1.15rem;font:1rem/1.5 var(--serif)}
+.pod-takeaways li{margin:.2rem 0;overflow-wrap:anywhere}
+.pod-moments{border-top:1px solid var(--rule);padding-top:.65rem}
+.pod-moments summary{cursor:pointer;color:var(--ink);list-style:none;display:flex;align-items:center;gap:.5rem}
+.pod-moments summary::-webkit-details-marker{display:none}
+.pod-moments summary::before{content:'+';display:inline-flex;align-items:center;justify-content:center;width:1.15rem;height:1.15rem;
+  border:1px solid var(--rule);border-radius:50%;font-size:.9rem;line-height:1}
+.pod-moments[open] summary::before{content:'−'}
+.pod-moment-list{list-style:none;margin:.7rem 0 0;padding:0;display:grid;gap:.75rem}
+.pod-moment{border-left:2px solid var(--rule);padding-left:.8rem;min-width:0}
+.pod-moment-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:.35rem .55rem}
+.pod-ts{font:600 .78rem/1.4 var(--sans);font-variant-numeric:tabular-nums;color:var(--accent);text-decoration:none;white-space:nowrap}
+.pod-ts:hover{text-decoration:underline}
+.pod-jump{font:500 .66rem/1.4 var(--sans);letter-spacing:.06em;text-transform:uppercase;background:none;border:1px solid var(--rule);
+  border-radius:999px;color:var(--ink-2);cursor:pointer;padding:1px 7px}
+.pod-jump:hover{color:var(--ink);border-color:var(--ink)}
+.pod-moment-title{font:600 .98rem/1.3 var(--serif);overflow-wrap:anywhere}
+.pod-moment p{font-size:.9rem;color:var(--ink-2);margin-top:.25rem;overflow-wrap:anywhere}
+.pod-quote{margin:.35rem 0 0;padding-left:.7rem;border-left:2px solid var(--accent);font:italic .9rem/1.45 var(--serif);color:var(--ink-2);overflow-wrap:anywhere}
+.pod-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:.15rem}
+.pod-pending{font:italic .86rem/1.4 var(--serif);color:var(--ink-2)}
+
+/* transcript modal */
+.rd-provenance{font:500 .68rem/1.5 var(--sans);letter-spacing:.1em;text-transform:uppercase;color:var(--ink-2);
+  border-bottom:1px solid var(--rule);padding-bottom:.7em;margin:0 0 1.2em}
+.rd-orig{font:500 .86rem/1.4 var(--sans);font-style:normal}
+.tr-summary{font:italic 1.06rem/1.6 var(--serif);margin-bottom:1.1em;overflow-wrap:anywhere}
+.tr-takeaways,.tr-highlights{margin:0 0 1.2em;padding:0;border-top:1px solid var(--rule);padding-top:.8em}
+.tr-takeaways h3,.tr-highlights h3{font:500 .7rem/1.4 var(--sans);letter-spacing:.12em;text-transform:uppercase;color:var(--ink-2);margin:0 0 .45em}
+.tr-takeaways ul{margin:0;padding-left:1.15rem;font:1rem/1.55 var(--serif)}
+.tr-takeaways li{margin:.25rem 0;overflow-wrap:anywhere}
+.tr-highlights ol{list-style:none;margin:0;padding:0;display:grid;gap:.55rem}
+.tr-highlight{border-left:2px solid var(--rule);padding-left:.75rem;overflow-wrap:anywhere}
+.tr-highlight-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:.35rem .55rem}
+.tr-highlight-title{font:600 .98rem/1.3 var(--serif)}
+.tr-highlight p{font-size:.9rem;color:var(--ink-2);margin-top:.2rem}
+.tr-tools{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .8rem;position:sticky;top:-22px;z-index:2;background:var(--bg-2);
+  border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);padding:.7rem 0;margin:0 0 .8rem}
+.tr-search-label{font:500 .68rem/1.4 var(--sans);letter-spacing:.12em;text-transform:uppercase;color:var(--ink-2)}
+.tr-tools input[type=search]{flex:1 1 12rem;min-width:0;font:400 .92rem/1.3 var(--sans);color:var(--ink);background:var(--bg);
+  border:1px solid var(--rule);border-radius:8px;padding:.45rem .6rem}
+.tr-tools input[type=search]:focus{outline:none;border-color:var(--ink)}
+.tr-count{font:italic .82rem/1.4 var(--serif);color:var(--ink-2)}
+.tr-list{display:grid;gap:.15rem}
+.tr-seg{display:grid;grid-template-columns:4.2rem minmax(0,1fr);gap:.65rem;padding:.45rem .35rem;border-radius:6px;align-items:start}
+.tr-seg:hover{background:rgba(125,99,32,.07)}
+.tr-seg.tr-focus{background:rgba(218,165,32,.24);box-shadow:inset 2px 0 0 var(--accent)}
+.tr-time{font:600 .78rem/1.5 var(--sans);font-variant-numeric:tabular-nums;color:var(--accent);text-decoration:none;
+  background:none;border:0;padding:0;text-align:left;cursor:pointer;white-space:nowrap}
+.tr-time:hover{text-decoration:underline}
+.tr-text{font:1rem/1.55 var(--serif);overflow-wrap:anywhere}
+.tr-text mark{background:rgba(218,165,32,.38);color:inherit;padding:0 .08em;border-radius:2px}
+.tr-pending{border-left:3px solid var(--accent);padding:.8rem 1rem;background:var(--bg);margin:0 0 1em}
+.tr-pending strong{display:block;font:600 .72rem/1.4 var(--sans);letter-spacing:.12em;text-transform:uppercase;color:var(--accent);margin-bottom:.25rem}
+.tr-fulltext{font:1rem/1.65 var(--serif);white-space:pre-wrap;overflow-wrap:anywhere}
+@media (max-width:640px){.tr-seg{grid-template-columns:3.3rem minmax(0,1fr);gap:.45rem}.tr-tools{top:-18px}}
 </style>
 </head>
 <body>
@@ -377,7 +470,10 @@ html.reader-on{overflow:hidden}
           <circle cx="12" cy="12" r="4.2"/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4 17 7M7 17l-1.6 1.6"/>
         </svg>
       </button>
+      <span class="acct" id="acct" hidden><span class="acct-who" id="acctWho"></span><span class="acct-role" id="acctRole"></span></span>
+      <a href="/settings">Settings</a>
       <button class="button small" id="refreshBtn" type="button">Refresh</button>
+      <button class="linkish" id="logoutBtn" type="button" hidden>Logout</button>
     </div>
   </header>
 
@@ -424,6 +520,47 @@ html.reader-on{overflow:hidden}
 (function(){
   var content = document.getElementById('content');
   var LINKS = {};
+  var ME = null, CSRF = '', LOGIN_URL = '/login';
+  function goLogin(){
+    var target = new URL(LOGIN_URL, window.location.origin);
+    if (target.origin === window.location.origin && target.pathname === '/login') {
+      window.location.replace(target.href);
+    }
+  }
+
+  function ensureAuth(){
+    return fetch('/api/me', {credentials:'same-origin'})
+      .then(function(r){
+        if (r.status === 401) { goLogin(); throw new Error('auth'); }
+        if (!r.ok) throw new Error('me ' + r.status);
+        return r.json();
+      })
+      .then(function(d){
+        if (!d || d.authenticated === false || !d.user) { goLogin(); throw new Error('auth'); }
+        ME = d; CSRF = d.csrf || '';
+        renderAccount(d.user);
+        return d;
+      });
+  }
+  function renderAccount(user){
+    var acct = document.getElementById('acct');
+    document.getElementById('acctWho').textContent = user.username || user.user_id || '';
+    document.getElementById('acctRole').textContent = user.role || '';
+    acct.hidden = false;
+    document.getElementById('logoutBtn').hidden = false;
+  }
+  function apiPost(path, body){
+    return fetch(path, {
+      method: 'POST', credentials: 'same-origin',
+      headers: {'Content-Type': 'application/json', 'X-CSRF-Token': CSRF},
+      body: JSON.stringify(body || {})
+    }).then(function(r){
+      if (r.status === 401) { goLogin(); throw new Error('auth'); }
+      return r.json().catch(function(){ return {}; }).then(function(d){
+        return {status: r.status, ok: r.ok, data: d};
+      });
+    });
+  }
 
 
   /* theme: data-theme + localStorage, falling back to the system setting */
@@ -442,6 +579,12 @@ html.reader-on{overflow:hidden}
   /* innerHTML of a text node escapes & < > but not quotes, and esc() also
      fills href="..." attributes, so quotes are escaped by hand */
   function esc(s){ var d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML.replace(/"/g, '&quot;'); }
+  function setSafeHtml(el, html){
+    while (el.firstChild) el.removeChild(el.firstChild);
+    if (!html) return;
+    var doc = new DOMParser().parseFromString(String(html), 'text/html');
+    [].slice.call(doc.body.childNodes).forEach(function(n){ el.appendChild(document.importNode(n, true)); });
+  }
   function rel(ts){
     if(!ts) return '';
     var s = Math.max(0,(Date.now()/1000) - ts);
@@ -450,9 +593,86 @@ html.reader-on{overflow:hidden}
     var d = Math.round(s/86400);
     return d + (d > 1 ? ' days' : ' day');
   }
+  function safeHttp(u){ return (typeof u === 'string' && /^https?:\/\//i.test(u)) ? u : ''; }
+  function itemTs(it){
+    if (it && it.published_at) {
+      var t = Date.parse(it.published_at);
+      if (!isNaN(t)) return t / 1000;
+    }
+    return (it && typeof it.ts === 'number') ? it.ts : 0;
+  }
+  function normItem(it){
+    it.kind = it.kind || (it.sidecar && it.sidecar.type === 'podcast' ? 'podcast' : 'article');
+    if (!it.canonical_url && it.link) it.canonical_url = it.link;
+    if (!it.link) it.link = it.canonical_url || '';
+    it.ts = itemTs(it);
+    if (!it.image) it.image = it.image_url || '';
+    if (!it.summary) it.summary = it.excerpt || '';
+    return it;
+  }
+  function isPodcast(it){ return it && (it.kind === 'podcast' || (it.sidecar && it.sidecar.type === 'podcast')); }
+  function articleStatus(it){
+    var st = it && it.sidecar && it.sidecar.status;
+    if (!st) return null;
+    var map = {
+      ok: ['Full text', 'full'],
+      degraded: ['Summary only', 'summary'],
+      pending: ['Extracting...', 'pending'],
+      paywalled: ['Paywalled', 'paywalled'],
+      blocked: ['Blocked', 'blocked'],
+      error: ['Summary only', 'summary']
+    };
+    var x = map[st] || [String(st).replace(/^./, function(c){ return c.toUpperCase(); }), 'summary'];
+    return {label: x[0], cls: x[1], raw: String(st)};
+  }
+  function articleBadge(it){
+    var s = articleStatus(it);
+    return s ? '<span class="status-pill st-' + s.cls + '" title="Extraction status: ' + esc(s.raw) + '">' +
+      esc(s.label) + '</span>' : '';
+  }
+  function readTimeSpan(it){
+    var n = Number(it && it.read_time_minutes);
+    return (n > 0) ? '<span class="read-time">' + n + ' min read</span>' : '';
+  }
+  function publishedSpan(it){
+    var t = rel(it && it.ts);
+    return t ? '<span class="read-time">' + esc(t) + ' ago</span>' : '';
+  }
+  function articleInfo(it){
+    var h = articleBadge(it) + publishedSpan(it) + readTimeSpan(it);
+    return h ? '<div class="card-info">' + h + '</div>' : '';
+  }
   function meta(it){
     var t = rel(it.ts);
-    return '<div class="meta">' + esc(it.source) + (t ? '<span class="dot">&middot;</span>' + t + ' ago' : '') + '</div>';
+    var bits = [];
+    if (it.source) bits.push(esc(it.source));
+    if (t) bits.push(esc(t + ' ago'));
+    if (it.read_time_minutes) bits.push(esc(Number(it.read_time_minutes) + ' min read'));
+    return '<div class="meta">' + bits.join('<span class="dot">&middot;</span>') + '</div>';
+  }
+  function fmtDuration(sec){
+    sec = Math.max(0, Math.round(Number(sec) || 0));
+    var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+    function p(n){ return (n < 10 ? '0' : '') + n; }
+    return h ? (h + ':' + p(m) + ':' + p(s)) : (m + ':' + p(s));
+  }
+  function fmtTimestamp(sec){
+    sec = Math.max(0, Math.floor(Number(sec) || 0));
+    var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+    function p(n){ return (n < 10 ? '0' : '') + n; }
+    return h ? (h + ':' + p(m) + ':' + p(s)) : (p(m) + ':' + p(s));
+  }
+  function fmtPublished(it){
+    var ts = it && typeof it.ts === 'number' ? it.ts : 0;
+    if (!ts) return '';
+    var d = new Date(ts * 1000);
+    if (isNaN(d.getTime())) return '';
+    return d.toLocaleDateString(undefined, {day:'numeric', month:'short', year:'numeric'});
+  }
+  function absAt(it, sec){
+    var base = safeHttp(it && (it.canonical_url || it.link));
+    if (!base || sec === null || sec === undefined) return base;
+    return base + (base.indexOf('?') >= 0 ? '&' : '?') + 't=' + Math.floor(Number(sec) || 0);
   }
   function pic(u, cls, cap, eager){
     var inner = (u && u.indexOf('http') === 0)
@@ -464,22 +684,25 @@ html.reader-on{overflow:hidden}
   }
 
   function lead(sec, it){
+    var u = safeHttp(it.canonical_url || it.link) || '#';
     return '<section class="lead"><div>'
       + '<span class="eyebrow">' + esc(sec.title) + ' &middot; lead story</span>'
-      + '<a class="t" href="' + esc(it.link) + '" target="_blank" rel="noopener">' + esc(it.title) + '</a>'
+      + '<a class="t" href="' + esc(u) + '" target="_blank" rel="noopener">' + esc(it.title) + '</a>'
       + (it.summary ? '<p class="standfirst">' + esc(it.summary) + '</p>' : '')
-      + meta(it)
+      + meta(it) + articleInfo(it)
       + '</div><div>' + pic(it.image, '', 'Screened as a halftone \u00b7 ' + it.source, true) + '</div></section>';
   }
 
   function cards(items){
     var h = '<div class="' + (items.length === 2 ? 'grid2' : 'grid3') + '">';
     items.forEach(function(it){
-      h += '<a class="card" href="' + esc(it.link) + '" target="_blank" rel="noopener">'
+      var u = safeHttp(it.canonical_url || it.link) || '#';
+      h += '<a class="card" href="' + esc(u) + '" target="_blank" rel="noopener">'
         + pic(it.image, '', '', false)
         + '<span class="eyebrow tight">' + esc(it.source) + '</span>'
         + '<span class="t">' + esc(it.title) + '</span>'
         + (it.summary ? '<span class="blurb">' + esc(it.summary) + '</span>' : '')
+        + articleInfo(it)
         + '</a>';
     });
     return h + '</div>';
@@ -488,12 +711,78 @@ html.reader-on{overflow:hidden}
   function columns(items){
     var h = '<div class="newsprint">';
     items.forEach(function(it){
-      h += '<a class="np" href="' + esc(it.link) + '" target="_blank" rel="noopener">'
+      var u = safeHttp(it.canonical_url || it.link) || '#';
+      var badge = articleBadge(it), pub = publishedSpan(it), rt = readTimeSpan(it);
+      h += '<a class="np" href="' + esc(u) + '" target="_blank" rel="noopener">'
         + '<span class="src">' + esc(it.source) + '</span>'
         + '<span class="t">' + esc(it.title) + '</span>'
         + (it.summary ? '<span class="blurb">' + esc(it.summary) + '</span>' : '')
+        + ((badge || pub || rt) ? '<span class="np-info">' + badge + pub + rt + '</span>' : '')
         + '</a>';
     });
+    return h + '</div>';
+  }
+
+  /* ── Podcasts: episode cards with key moments and transcript modal ── */
+  var PODS = {}, podSeq = 0;
+  function podcastStatus(it){
+    var st = it && it.sidecar && it.sidecar.status;
+    if (st === 'ok') return {label:'Transcript ready', cls:'full'};
+    if (st === 'missing_audio') return {label:'Transcript pending', cls:'pending', note:'Audio file unavailable' };
+    if (st === 'error') return {label:'Transcript pending', cls:'pending', note:'Transcription retrying' };
+    if (st === 'pending') return {label:'Transcript pending', cls:'pending'};
+    if (!st) return {label:'Transcript pending', cls:'pending'};
+    return {label:'Transcript pending', cls:'pending'};
+  }
+  function highlightMomentHtml(it, key, h){
+    var ts = h.timestamp_label || fmtTimestamp(h.start_sec);
+    var abs = safeHttp(h.abs_url) || (safeHttp(it.canonical_url || it.link) ? absAt(it, h.start_sec) : '');
+    var start = (h.start_sec !== null && h.start_sec !== undefined) ? String(h.start_sec) : '';
+    var out = '<li class="pod-moment"><div class="pod-moment-head">';
+    if (abs) out += '<a class="pod-ts" href="' + esc(abs) + '" target="_blank" rel="noopener" aria-label="Listen at ' + esc(ts) + ' in Audiobookshelf">' + esc(ts) + ' \u2197</a>';
+    else out += '<span class="pod-ts">' + esc(ts) + '</span>';
+    out += '<button class="pod-jump" type="button" data-pod-transcript="' + esc(key) + '" data-pod-start="' + esc(start) + '" aria-label="Open transcript at ' + esc(ts) + '">Transcript</button>';
+    if (h.title) out += '<span class="pod-moment-title">' + esc(h.title) + '</span>';
+    out += '</div>';
+    if (h.summary) out += '<p>' + esc(h.summary) + '</p>';
+    if (h.quote) out += '<blockquote class="pod-quote">' + esc(h.quote) + '</blockquote>';
+    return out + '</li>';
+  }
+  function podcastCard(it){
+    var key = 'p' + (++podSeq);
+    PODS[key] = it;
+    var show = it.source || (it.abs && it.abs.show_title) || '';
+    var link = safeHttp(it.canonical_url || it.link);
+    var st = podcastStatus(it);
+    var published = fmtPublished(it);
+    var h = '<article class="pod-card" aria-labelledby="pod-' + esc(key) + '">';
+    h += '<div class="pod-top"><span class="eyebrow tight">' + esc(show) + '</span>' +
+      (it.duration_seconds ? '<span class="pod-duration" aria-label="Duration ' + esc(fmtDuration(it.duration_seconds)) + '">' + esc(fmtDuration(it.duration_seconds)) + '</span>' : '') + '</div>';
+    h += '<h3 class="pod-title" id="pod-' + esc(key) + '">' + esc(it.title || '') + '</h3>';
+    h += '<div class="meta pod-meta">' +
+      (published ? '<span>' + esc(published) + '</span>' : '') +
+      '<span class="status-pill st-' + st.cls + '">' + esc(st.label) + '</span>' +
+      (it.read_time_minutes ? '<span class="read-time">' + esc(Number(it.read_time_minutes)) + ' min read</span>' : '') + '</div>';
+    if (link) h += '<p class="pod-abs-line"><a class="pod-abs" href="' + esc(link) + '" target="_blank" rel="noopener">Listen in Audiobookshelf \u2197</a></p>';
+    if (it.summary) h += '<p class="pod-summary">' + esc(it.summary) + '</p>';
+    if (it.takeaways && it.takeaways.length) {
+      h += '<div class="pod-takeaways"><h4>Key takeaways</h4><ul>';
+      it.takeaways.forEach(function(t){ h += '<li>' + esc(String(t)) + '</li>'; });
+      h += '</ul></div>';
+    }
+    if (it.highlights && it.highlights.length) {
+      h += '<details class="pod-moments"><summary>Key Moments <span class="count">(' + it.highlights.length + ')</span></summary><ol class="pod-moment-list">';
+      it.highlights.forEach(function(hh){ h += highlightMomentHtml(it, key, hh); });
+      h += '</ol></details>';
+    }
+    h += '<div class="pod-actions"><button class="button small" type="button" data-pod-transcript="' + esc(key) + '">Read Transcript</button>';
+    if (st.cls !== 'full') h += '<span class="pod-pending">Transcript pending \u2014 show notes and Audiobookshelf link are available.</span>';
+    h += '</div></article>';
+    return h;
+  }
+  function podcastGrid(items){
+    var h = '<div class="pod-grid">';
+    items.forEach(function(it){ h += podcastCard(it); });
     return h + '</div>';
   }
 
@@ -527,7 +816,8 @@ html.reader-on{overflow:hidden}
   /* print date and time in the reader's own time zone: the server's clock is
      often UTC (Docker), which put the wrong date on the masthead overnight */
   function printed(ed){
-    var d = ed.generated ? new Date(ed.generated) : null;
+    var raw = ed.generated_at || ed.generated || ed.edition_id;
+    var d = raw ? new Date(raw) : null;
     if (!d || isNaN(d.getTime())) return {date: ed.masthead_date || '', time: ed.generated_human || ''};
     var day = {weekday:'long', day:'2-digit', month:'long', year:'numeric'};
     return {
@@ -555,40 +845,64 @@ html.reader-on{overflow:hidden}
   var onScreen = '';   // "generated" of the edition being shown
 
   function render(ed){
+    ed = ed || {};
     var when = printed(ed);
-    onScreen = ed.generated || '';
-    document.getElementById('mdate').textContent = when.date.toUpperCase();
-    document.getElementById('mupdated').textContent = 'Printed ' + when.time;
+    onScreen = ed.generated || ed.generated_at || ed.edition_id || '';
+    document.getElementById('mdate').textContent = (when.date || '').toUpperCase();
+    document.getElementById('mupdated').textContent = when.time ? ('Printed ' + when.time) : '\u2014';
     try {
-      var no = Math.floor((new Date(ed.generated || Date.now()) - new Date(2026, 10, 8)) / 86400000) + 1;
+      var stamp = new Date(ed.generated_at || ed.generated || Date.now());
+      var no = Math.floor((stamp - new Date(2026, 10, 8)) / 86400000) + 1;
       document.getElementById('dvol').textContent = 'Vol. I \u00b7 No. ' + (no > 0 ? no : 1);
     } catch (e) {}
 
-    var secs = (ed.sections || []).filter(function(s){ return s.items && s.items.length && s.kind !== "curated"; });
-    if(!secs.length){ content.innerHTML = '<div class="loading">No edition yet &mdash; press <em>Refresh</em> to print one.</div>'; return; }
-    secs.forEach(function(sec){ (sec.items || []).forEach(function(it){
-      if(it.link && it.link.indexOf('https://') === 0) LINKS[it.link] = it; }); });
+    for (var k in LINKS) delete LINKS[k];
+    PODS = {}; podSeq = 0;
+    rdCache = {}; podCache = {};
+
+    var secs = (ed.sections || []).filter(function(s){ return s.items && s.items.length && s.kind !== 'curated'; });
+    if(!secs.length){
+      content.innerHTML = '<div class="loading">No edition yet &mdash; press <em>Refresh</em> to print one.</div>';
+      document.getElementById('chips').innerHTML = '';
+      return;
+    }
+    secs.forEach(function(sec){ sec.items.forEach(function(it){
+      if ((sec.kind === 'podcasts' || sec.kind === 'podcast') && !it.kind) it.kind = 'podcast';
+      normItem(it);
+      if(!isPodcast(it) && safeHttp(it.canonical_url || it.link)) LINKS[it.canonical_url || it.link] = it;
+    }); });
 
     var chips = '', body = '';
-    var leadSec = secs[0], leadIt = null;
-    for(var i = 0; i < leadSec.items.length; i++){ if(leadSec.items[i].image){ leadIt = leadSec.items[i]; break; } }
-    leadIt = leadIt || leadSec.items[0];
-    body += lead(leadSec, leadIt);
-    var rest = leadSec.items.filter(function(x){ return x.link !== leadIt.link; });
+    var leadSec = null, leadIt = null;
+    for (var si = 0; si < secs.length && !leadIt; si++) {
+      if (secs[si].kind === 'podcasts') continue;
+      var candidates = secs[si].items.filter(function(x){ return !isPodcast(x); });
+      if (!candidates.length) continue;
+      leadSec = secs[si];
+      for (var i = 0; i < candidates.length; i++){ if (candidates[i].image) { leadIt = candidates[i]; break; } }
+      leadIt = leadIt || candidates[0];
+    }
+    if (leadIt) body += lead(leadSec, leadIt);
 
-    secs.forEach(function(sec, idx){
-      var items = (idx === 0) ? rest : sec.items;
+    secs.forEach(function(sec){
+      var items = sec.items.filter(function(x){ return x !== leadIt; });
       if(!items.length) return;
       chips += '<a href="#' + esc(sec.id) + '">' + esc(sec.title) + '</a>';
-      var pics = items.filter(function(x){ return x.image; });
-      var words = items.filter(function(x){ return !x.image; });
-      var headN = idx === 0 ? 2 : 3;
-      var head = pics.slice(0, headN);
-      var colItems = pics.slice(headN).concat(words);
-      var inner = (head.length ? cards(head) : '') + (colItems.length ? columns(colItems) : '');
+      var podcasts = items.filter(isPodcast);
+      var articles = items.filter(function(x){ return !isPodcast(x); });
+      var inner = '';
+      if (articles.length) {
+        var pics = articles.filter(function(x){ return x.image; });
+        var words = articles.filter(function(x){ return !x.image; });
+        var headN = 3;
+        var head = pics.slice(0, headN);
+        var colItems = pics.slice(headN).concat(words);
+        inner += (head.length ? cards(head) : '') + (colItems.length ? columns(colItems) : '');
+      }
+      if (podcasts.length) inner += podcastGrid(podcasts);
       body += '<section id="' + esc(sec.id) + '">'
         + '<div class="sec-head"><h2>' + esc(sec.title) + '</h2>'
-        + '<span class="count">' + items.length + ' items</span></div>'
+        + '<span class="count">' + items.length + ' ' + (items.length === 1 ? 'item' : 'items') + '</span></div>'
         + inner + '</section>';
     });
 
@@ -618,7 +932,7 @@ html.reader-on{overflow:hidden}
   var reader = document.getElementById('reader'),
       rdSrc = document.getElementById('rdSrc'), rdTitle = document.getElementById('rdTitle'),
       rdBy = document.getElementById('rdBy'), rdBody = document.getElementById('rdBody');
-  var rdCache = {}, rdToken = 0, rdLast = null;
+  var rdCache = {}, podCache = {}, rdToken = 0, rdLast = null;
   var page = document.querySelector('.wrap'), rdX = document.getElementById('rdX');
 
   /* a real modal: focus moves in, and the page behind goes inert so Tab
@@ -636,50 +950,362 @@ html.reader-on{overflow:hidden}
     page.inert = false;
     if(rdLast){ try { rdLast.focus(); } catch (e) {} rdLast = null; }
   }
-  function rdFallback(u, why){
-    var it = LINKS[u] || {};
-    rdTitle.innerHTML = esc(it.title || 'This story');
-    rdBy.innerHTML = '';
-    var h = '';
-    if(it.summary) h += '<p class="rd-stand">' + esc(it.summary) + '</p>';
-    h += '<p class="rd-note">' + why + ' <a href="' + esc(u) +
-         '" target="_blank" rel="noopener">Read it at ' + esc(it.source || 'the source') + ' ↗</a></p>';
-    rdBody.innerHTML = h;
-  }
-  function rdPaint(res, u, tok){
-    if(tok !== rdToken) return;
-    if(!res || !res.ok){
-      var why = (res && res.reason === 'short-or-gated')
-        ? 'This outlet keeps the full text behind its own gate — the wire copy below is what we can print honestly.'
-        : 'The reader could not fetch this story.';
-      rdFallback(u, why); return;
+  /* Sanitize extracted article HTML before injecting it into the reader.
+     The server's extractor already strips chrome, but the frontend keeps its
+     own small allow-list as a second line of defence. */
+  function sanitizeArticleHtml(html){
+    if (!html) return '';
+    var parsed = new DOMParser().parseFromString(String(html), 'text/html');
+    var allow = {P:1,H2:1,H3:1,H4:1,UL:1,OL:1,LI:1,BLOCKQUOTE:1,A:1,CODE:1,PRE:1,STRONG:1,EM:1,B:1,I:1,BR:1,HR:1,FIGURE:1,FIGCAPTION:1,IMG:1,SPAN:1,DIV:1};
+    var drop = {SCRIPT:1,STYLE:1,IFRAME:1,OBJECT:1,EMBED:1,SVG:1,NOSCRIPT:1,FORM:1,INPUT:1,BUTTON:1,TEXTAREA:1,SELECT:1,LINK:1,META:1};
+    function clean(node){
+      var kids = [].slice.call(node.childNodes);
+      kids.forEach(function(ch){
+        if (ch.nodeType === 3) return;
+        if (ch.nodeType !== 1) { if (ch.parentNode) ch.parentNode.removeChild(ch); return; }
+        var tag = ch.tagName.toUpperCase();
+        if (drop[tag]) { ch.parentNode.removeChild(ch); return; }
+        if (!allow[tag]) {
+          clean(ch);
+          while (ch.firstChild) node.insertBefore(ch.firstChild, ch);
+          ch.parentNode.removeChild(ch);
+          return;
+        }
+        [].slice.call(ch.attributes).forEach(function(attr){
+          var name = attr.name.toLowerCase(), val = String(attr.value || '').trim();
+          if (tag === 'A' && name === 'href') {
+            if (!/^https?:\/\//i.test(val)) ch.removeAttribute(attr.name);
+            else ch.setAttribute('rel', 'noopener noreferrer');
+          } else if (tag === 'IMG' && name === 'src') {
+            if (!/^https?:\/\//i.test(val) && !/^\/[^\/]/.test(val)) ch.removeAttribute(attr.name);
+            else ch.setAttribute('loading', 'lazy');
+          } else if (tag === 'IMG' && (name === 'alt' || name === 'width' || name === 'height')) {
+            /* keep */
+          } else if (tag === 'A' && (name === 'href' || name === 'title' || name === 'target' || name === 'rel')) {
+            /* keep */
+          } else if (name === 'title') {
+            /* keep */
+          } else {
+            ch.removeAttribute(attr.name);
+          }
+        });
+        if (tag === 'A' && ch.getAttribute('href')) ch.setAttribute('target', '_blank');
+        clean(ch);
+      });
     }
-    rdTitle.innerHTML = res.title || esc((LINKS[u] || {}).title || '');
-    rdBy.innerHTML = res.byline ? ('By ' + res.byline) : '';
-    var sourceLink = (LINKS[u] || {}).source ? '<p class="rd-note" style="margin-top:2em"><a href="' + esc(u) + '" target="_blank" rel="noopener">Read the original at ' + esc((LINKS[u] || {}).source) + ' ↗</a></p>' : '';
-    rdBody.innerHTML = (res.html || '<p class="rd-note">The extracted edition came back empty.</p>') + sourceLink;
+    clean(parsed.body);
+    return parsed.body.innerHTML;
+  }
+  function articleBodyHtml(res){
+    if (res && res.body_html) return sanitizeArticleHtml(res.body_html);
+    if (res && res.body_text) {
+      return String(res.body_text).split(/\n{2,}/).map(function(p){
+        p = p.trim();
+        return p ? '<p>' + esc(p) + '</p>' : '';
+      }).join('');
+    }
+    if (res && res.html) return sanitizeArticleHtml(res.html);
+    return '';
+  }
+  function statusWord(st){
+    var m = {ok:'Full text', degraded:'Summary only', pending:'Extracting...', paywalled:'Paywalled', blocked:'Blocked', error:'Summary only'};
+    return m[st] || st || '';
+  }
+  function rdFallback(it, u, why){
+    it = it || {};
+    rdTitle.textContent = it.title || 'This story';
+    rdBy.textContent = '';
+    var h = '';
+    if (it.summary || it.excerpt) h += '<p class="rd-stand">' + esc(it.summary || it.excerpt) + '</p>';
+    var link = safeHttp(u) || safeHttp(it.canonical_url || it.link);
+    h += '<p class="rd-note">' + esc(why) +
+      (link ? ' <a href="' + esc(link) + '" target="_blank" rel="noopener">Read it at ' + esc(it.source || 'the source') + ' \u2197</a>' : '') + '</p>';
+    setSafeHtml(rdBody, h);
     rdBody.scrollTop = 0;
   }
-  function rdOpen(u, anchor){
+  function rdPaintItem(res, it, u, tok){
+    if(tok !== rdToken) return;
+    it = it || {};
+    if(!res || (res.ok === false && !(res.body_html || res.body_text || res.html))){
+      var why = (res && res.reason === 'short-or-gated')
+        ? 'This outlet keeps the full text behind its own gate \u2014 the wire copy below is what we can print honestly.'
+        : 'The reader could not fetch this story.';
+      rdFallback(it, u, why); return;
+    }
+    rdTitle.textContent = res.title || it.title || 'This story';
+    rdBy.textContent = res.byline ? ('By ' + res.byline) : '';
+    var prov = res.provenance || {};
+    var st = prov.status || res.status || res.reason || '';
+    var bits = [];
+    if (st) bits.push(statusWord(st));
+    if (prov.extractor) bits.push(prov.extractor);
+    if (prov.word_count) bits.push(prov.word_count + ' words');
+    else if (res.words) bits.push(res.words + ' words');
+    var provHtml = bits.length ? '<p class="rd-provenance">' + esc(bits.join(' \u00b7 ')) + '</p>' : '';
+    var body = articleBodyHtml(res);
+    if (!body) {
+      var sum = it.summary || it.excerpt || '';
+      body = sum ? '<p class="rd-stand">' + esc(sum) + '</p>' : '<p class="rd-note">The extracted edition came back empty.</p>';
+    }
+    var orig = safeHttp(res.canonical_url || res.final_url || it.canonical_url || it.link || u);
+    var origHtml = orig ? '<p class="rd-note rd-orig"><a href="' + esc(orig) + '" target="_blank" rel="noopener">Open original at ' +
+      esc(it.source || 'the source') + ' \u2197</a></p>' : '';
+    setSafeHtml(rdBody, provHtml + body + origHtml);
+    rdBody.scrollTop = 0;
+  }
+  function rdLoadRead(it, u, tok){
+    if (!safeHttp(u)) { rdFallback(it, u, 'This story has no link to fetch.'); return; }
+    fetch('/read?url=' + encodeURIComponent(u), {credentials:'same-origin'})
+      .then(function(r){
+        if (r.status === 401) { goLogin(); throw {auth:true}; }
+        return r.json().catch(function(){ return {ok:false, reason:'bad-response'}; });
+      })
+      .then(function(res){
+        if (tok !== rdToken) return;
+        if (res && res.ok) { rdCache['url:' + u] = res; rdPaintItem(res, it, u, tok); }
+        else {
+          var why = (res && res.reason === 'short-or-gated')
+            ? 'This outlet keeps the full text behind its own gate \u2014 the wire copy below is what we can print honestly.'
+            : 'The reader could not fetch this story.';
+          rdFallback(it, u, why);
+        }
+      })
+      .catch(function(err){
+        if (err && err.auth) return;
+        if (tok === rdToken) rdFallback(it, u, 'The wire went quiet \u2014 the reader could not reach this story.');
+      });
+  }
+  function rdOpenArticle(u, anchor){
     rdLast = anchor; rdShow();
     if(!rdInHistory()) history.pushState({reader:true}, '');
     var it = LINKS[u] || {};
     rdSrc.textContent = it.source || '';
-    rdTitle.innerHTML = esc(it.title || '');
-    rdBy.innerHTML = '';
-    rdBody.innerHTML = '<div class="loading">Fetching the story…</div>';
+    rdTitle.textContent = it.title || '';
+    rdBy.textContent = '';
+    rdBody.innerHTML = '<div class="loading">Fetching the story\u2026</div>';
     var tok = ++rdToken;
-    if(rdCache[u]){ rdPaint(rdCache[u], u, tok); return; }
-    fetch('/read?url=' + encodeURIComponent(u))
-      .then(function(r){ return r.json().catch(function(){ return {ok:false, reason:'bad-response'}; }); })
-      .then(function(res){
-        if(res.ok) rdCache[u] = res;
-        rdPaint(res, u, tok);
+    var sid = it.sidecar && it.sidecar.id;
+    var ck = sid ? 'art:' + sid : 'url:' + u;
+    if(rdCache[ck]){ rdPaintItem(rdCache[ck], it, u, tok); return; }
+    if(sid){
+      fetch('/api/article/' + encodeURIComponent(sid), {credentials:'same-origin'})
+        .then(function(r){
+          if (r.status === 401) { goLogin(); throw {auth:true}; }
+          if (!r.ok) throw new Error('sidecar ' + r.status);
+          return r.json();
+        })
+        .then(function(sidecar){
+          if (tok !== rdToken) return;
+          rdCache[ck] = sidecar;
+          rdPaintItem(sidecar, it, u, tok);
+        })
+        .catch(function(err){
+          if (err && err.auth) return;
+          if (tok !== rdToken) return;
+          rdLoadRead(it, u, tok);
+        });
+    } else {
+      rdLoadRead(it, u, tok);
+    }
+  }
+
+  /* ── Podcast transcript modal ── */
+  function pendingReason(st){
+    if (st === 'missing_audio') return 'The audio file for this episode was not found on the mounted podcast volume. Show notes and the Audiobookshelf link are still available.';
+    if (st === 'error') return 'Transcription failed or is waiting for a retry; it will appear after the background worker finishes.';
+    if (st === 'too_large') return 'This episode is too large to transcribe without chunking. Show notes and the Audiobookshelf link are still available.';
+    if (st === 'pending') return 'This episode is queued for transcription and will appear after the next worker pass.';
+    return 'No transcript is available yet. Show notes and the Audiobookshelf link are still available.';
+  }
+  function podcastParts(sidecar, it){
+    var digest = (sidecar && sidecar.digest) || {};
+    return {
+      summary: digest.executive_summary || it.summary || '',
+      takeaways: (digest.takeaways && digest.takeaways.length) ? digest.takeaways : (it.takeaways || []),
+      highlights: (digest.highlights && digest.highlights.length) ? digest.highlights : (it.highlights || [])
+    };
+  }
+  function modalHighlightHtml(it, h, canJump){
+    var ts = h.timestamp_label || fmtTimestamp(h.start_sec);
+    var abs = safeHttp(h.abs_url) || (safeHttp(it.canonical_url || it.link) ? absAt(it, h.start_sec) : '');
+    var out = '<li class="tr-highlight"><div class="tr-highlight-head">';
+    if (abs) out += '<a class="pod-ts" href="' + esc(abs) + '" target="_blank" rel="noopener" aria-label="Listen at ' + esc(ts) + ' in Audiobookshelf">' + esc(ts) + ' \u2197</a>';
+    else out += '<span class="pod-ts">' + esc(ts) + '</span>';
+    if (canJump && h.start_sec !== null && h.start_sec !== undefined)
+      out += '<button class="pod-jump" type="button" data-tr-jump="' + esc(String(h.start_sec)) + '" aria-label="Jump to ' + esc(ts) + '">Jump</button>';
+    if (h.title) out += '<span class="tr-highlight-title">' + esc(h.title) + '</span>';
+    out += '</div>';
+    if (h.summary) out += '<p>' + esc(h.summary) + '</p>';
+    if (h.quote) out += '<blockquote class="pod-quote">' + esc(h.quote) + '</blockquote>';
+    return out + '</li>';
+  }
+  function renderPodcastBody(sidecar, it, startSec, tok){
+    if (tok !== rdToken) return;
+    it = it || {};
+    sidecar = sidecar || {};
+    var trans = sidecar.transcription || {};
+    var absMeta = sidecar.abs || it.abs || {};
+    var parts = podcastParts(sidecar, it);
+    var segments = Array.isArray(trans.segments) ? trans.segments.filter(function(s){ return s && typeof s.text === 'string'; }) : [];
+    var hasTranscript = segments.length > 0;
+    var st = trans.status || (it.sidecar && it.sidecar.status) || '';
+    rdSrc.textContent = 'Podcast \u00b7 ' + (it.source || absMeta.show_title || '');
+    rdTitle.textContent = it.title || absMeta.episode_title || 'Podcast episode';
+    var maybeTs = itemTs(it);
+    if (!maybeTs && absMeta.published_at) { var pdt = Date.parse(absMeta.published_at); if (!isNaN(pdt)) maybeTs = pdt / 1000; }
+    var pub = maybeTs ? new Date(maybeTs * 1000).toLocaleDateString(undefined, {day:'numeric', month:'short', year:'numeric'}) : '';
+    var dur = it.duration_seconds || absMeta.duration_seconds;
+    var absLink = safeHttp(it.canonical_url || it.link);
+    var byBits = [];
+    if (pub) byBits.push(esc(pub));
+    if (dur) byBits.push(esc(fmtDuration(dur)));
+    if (absLink) byBits.push('<a href="' + esc(absLink) + '" target="_blank" rel="noopener">Listen in Audiobookshelf \u2197</a>');
+    setSafeHtml(rdBy, byBits.join(' <span class="dot">\u00b7</span> '));
+
+    var h = '';
+    if (parts.summary) h += '<p class="tr-summary">' + esc(parts.summary) + '</p>';
+    if (parts.takeaways.length) {
+      h += '<section class="tr-takeaways"><h3>Key takeaways</h3><ul>';
+      parts.takeaways.forEach(function(t){ h += '<li>' + esc(String(t)) + '</li>'; });
+      h += '</ul></section>';
+    }
+    if (parts.highlights.length) {
+      h += '<section class="tr-highlights"><h3>Key Moments</h3><ol>';
+      parts.highlights.forEach(function(hh){ h += modalHighlightHtml(it, hh, hasTranscript); });
+      h += '</ol></section>';
+    }
+    if (!hasTranscript) {
+      h += '<div class="tr-pending"><strong>Transcript pending</strong><p>' + esc(pendingReason(st)) + '</p></div>';
+      var notes = absMeta.description || it.excerpt || '';
+      if (notes && notes !== parts.summary) h += '<div class="tr-fulltext">' + esc(notes) + '</div>';
+      if (absLink) h += '<p class="rd-note rd-orig"><a href="' + esc(absLink) + '" target="_blank" rel="noopener">Listen in Audiobookshelf \u2197</a></p>';
+      setSafeHtml(rdBody, h);
+      rdBody.scrollTop = 0;
+      return;
+    }
+    h += '<div class="tr-tools"><label class="tr-search-label" for="trSearch">Search transcript</label>' +
+      '<input id="trSearch" type="search" placeholder="Filter by keyword\u2026" autocomplete="off" aria-label="Search transcript">' +
+      '<span class="tr-count" id="trCount" role="status"></span></div><div class="tr-list" id="trList"></div>';
+    setSafeHtml(rdBody, h);
+    var list = document.getElementById('trList'), count = document.getElementById('trCount'), search = document.getElementById('trSearch');
+    if (!list || !count || !search) return;
+    var rows = [];
+    segments.forEach(function(seg){
+      var row = document.createElement('div'); row.className = 'tr-seg';
+      var start = Number(seg.start); if (isNaN(start)) start = 0;
+      row.setAttribute('data-start', String(start));
+      var tsLabel = fmtTimestamp(start);
+      var absUrl = safeHttp(seg.abs_url) || absAt(it, start);
+      var timeEl;
+      if (absUrl) {
+        timeEl = document.createElement('a');
+        timeEl.className = 'tr-time'; timeEl.href = absUrl; timeEl.target = '_blank'; timeEl.rel = 'noopener';
+        timeEl.textContent = tsLabel;
+        timeEl.setAttribute('aria-label', 'Listen at ' + tsLabel + ' in Audiobookshelf');
+      } else {
+        timeEl = document.createElement('button');
+        timeEl.type = 'button'; timeEl.className = 'tr-time'; timeEl.textContent = tsLabel;
+        timeEl.addEventListener('click', function(){ row.scrollIntoView({block:'center'}); });
+      }
+      var textEl = document.createElement('span'); textEl.className = 'tr-text';
+      var raw = String(seg.text == null ? '' : seg.text);
+      textEl.textContent = raw;
+      row.appendChild(timeEl); row.appendChild(textEl);
+      list.appendChild(row);
+      rows.push({row:row, textEl:textEl, text:raw, seg:seg, start:start});
+    });
+    function paintText(r, q){
+      r.textEl.textContent = '';
+      if (!q) { r.textEl.textContent = r.text; return; }
+      var lower = r.text.toLowerCase(), idx = 0;
+      while (true) {
+        var at = lower.indexOf(q, idx);
+        if (at < 0) { if (idx < r.text.length) r.textEl.appendChild(document.createTextNode(r.text.slice(idx))); break; }
+        if (at > idx) r.textEl.appendChild(document.createTextNode(r.text.slice(idx, at)));
+        var mark = document.createElement('mark');
+        mark.textContent = r.text.slice(at, at + q.length);
+        r.textEl.appendChild(mark);
+        idx = at + q.length;
+      }
+    }
+    function updateFilter(){
+      var q = search.value.trim().toLowerCase(), shown = 0;
+      rows.forEach(function(r){
+        if (!q || r.text.toLowerCase().indexOf(q) >= 0) { r.row.hidden = false; shown++; paintText(r, q); }
+        else { r.row.hidden = true; paintText(r, ''); }
+      });
+      count.textContent = q ? (shown + ' of ' + rows.length + ' segments') : (rows.length + ' segments');
+    }
+    function jump(sec){
+      sec = Number(sec); if (isNaN(sec)) return;
+      if (search.value) { search.value = ''; updateFilter(); }
+      var best = null, bestDist = Infinity;
+      rows.forEach(function(r){
+        var end = Number(r.seg.end); if (isNaN(end)) end = r.start;
+        var d = (r.start <= sec && end >= sec) ? 0 : Math.min(Math.abs(r.start - sec), Math.abs(end - sec));
+        if (d < bestDist) { bestDist = d; best = r; }
+      });
+      if (!best) return;
+      best.row.hidden = false;
+      var top = best.row.getBoundingClientRect().top - rdBody.getBoundingClientRect().top + rdBody.scrollTop;
+      rdBody.scrollTop = Math.max(0, top - (rdBody.clientHeight / 2));
+      [].forEach.call(list.querySelectorAll('.tr-focus'), function(el){ el.classList.remove('tr-focus'); });
+      best.row.classList.add('tr-focus');
+    }
+    search.addEventListener('input', updateFilter);
+    updateFilter();
+    [].forEach.call(rdBody.querySelectorAll('[data-tr-jump]'), function(b){
+      b.addEventListener('click', function(){ jump(b.getAttribute('data-tr-jump')); });
+    });
+    rdBody.scrollTop = 0;
+    if (startSec !== null && startSec !== undefined && !isNaN(Number(startSec))) {
+      setTimeout(function(){ if (tok === rdToken) jump(startSec); }, 30);
+    }
+  }
+  function openPodcast(it, startSec, anchor){
+    rdLast = anchor; rdShow();
+    if(!rdInHistory()) history.pushState({reader:true}, '');
+    var show = it.source || (it.abs && it.abs.show_title) || '';
+    rdSrc.textContent = 'Podcast \u00b7 ' + show;
+    rdTitle.textContent = it.title || '';
+    rdBy.textContent = '';
+    rdBody.innerHTML = '<div class="loading">Fetching the transcript\u2026</div>';
+    var tok = ++rdToken;
+    var sid = it.sidecar && it.sidecar.id;
+    var ck = sid ? 'pod:' + sid : '';
+    if (ck && podCache[ck]) { renderPodcastBody(podCache[ck], it, startSec, tok); return; }
+    if (!sid) { renderPodcastBody(null, it, startSec, tok); return; }
+    fetch('/api/podcast/' + encodeURIComponent(sid), {credentials:'same-origin'})
+      .then(function(r){
+        if (r.status === 401) { goLogin(); throw {auth:true}; }
+        if (!r.ok) throw new Error('podcast ' + r.status);
+        return r.json();
       })
-      .catch(function(){ if(tok === rdToken) rdFallback(u, 'The wire went quiet — the reader could not reach this story.'); });
+      .then(function(sidecar){
+        if (tok !== rdToken) return;
+        podCache[ck] = sidecar;
+        renderPodcastBody(sidecar, it, startSec, tok);
+      })
+      .catch(function(err){
+        if (err && err.auth) return;
+        if (tok !== rdToken) return;
+        renderPodcastBody(null, it, startSec, tok);
+      });
   }
 
   content.addEventListener('click', function(e){
+    var podBtn = e.target && e.target.closest ? e.target.closest('button[data-pod-transcript]') : null;
+    if (podBtn && content.contains(podBtn)) {
+      var key = podBtn.getAttribute('data-pod-transcript');
+      var pod = PODS[key];
+      if (pod) {
+        e.preventDefault();
+        var rawStart = podBtn.getAttribute('data-pod-start');
+        var start = (rawStart !== null && rawStart !== '') ? Number(rawStart) : null;
+        openPodcast(pod, start, podBtn);
+      }
+      return;
+    }
     if(e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
     if(!a || !content.contains(a)) return;
@@ -687,7 +1313,7 @@ html.reader-on{overflow:hidden}
     // the fetcher marks links the reader skips (video, discussion, code)
     if(u.indexOf('http') !== 0 || !LINKS[u] || LINKS[u].reader === false) return;
     e.preventDefault();
-    rdOpen(u, a);
+    rdOpenArticle(u, a);
   });
   /* the open reader is a step in the browser's history, so Back (the
      Android back button or gesture, a mouse's back button) closes it
@@ -713,10 +1339,21 @@ html.reader-on{overflow:hidden}
     if((e.key === 'Escape' || e.key === 'Esc') && !reader.hidden) rdClose();
   });
 
-  fetch('/edition.json', {credentials:'include'})
-    .then(function(r){ if(!r.ok) throw new Error(r.status); return r.json(); })
-    .then(render)
-    .catch(function(){ content.innerHTML = '<div class="loading">Could not load the edition &mdash; press <em>Refresh</em>.</div>'; });
+  function loadEdition(){
+    return fetch('/api/edition', {credentials:'same-origin'})
+      .then(function(r){
+        if (r.status === 401) { goLogin(); throw new Error('auth'); }
+        if (r.status === 404) return {sections: []};
+        if (!r.ok) throw new Error('edition ' + r.status);
+        return r.json();
+      })
+      .then(function(ed){ render(ed || {sections: []}); return ed; })
+      .catch(function(err){
+        if (err && err.message === 'auth') return;
+        content.innerHTML = '<div class="loading">Could not load the edition &mdash; press <em>Refresh</em>.</div>';
+        console.error(err);
+      });
+  }
 
   /* weather row: the location is set in settings; with none the row stays hidden.
      Desktop shows the next few days, a phone only today. */
@@ -751,7 +1388,6 @@ html.reader-on{overflow:hidden}
       .then(renderWeather)
       .catch(function(){ renderWeather(null); });
   }
-  loadWeather();
   setInterval(loadWeather, 30 * 60 * 1000);
   document.addEventListener('visibilitychange', loadWeather);
 
@@ -1045,7 +1681,7 @@ html.reader-on{overflow:hidden}
       try {
         if (p === 'sudoku') dvSudoku(el, d.sudoku);
         else if (p === 'words') dvWords(el, d.words);
-        else el.innerHTML = fill[p](d[p]);
+        else setSafeHtml(el, fill[p](d[p]));
       } catch (e) { el.remove(); }
     });
     dvBox.hidden = false;
@@ -1053,7 +1689,12 @@ html.reader-on{overflow:hidden}
   }
   function addDvChip(on){
     var nav = document.getElementById('chips'), a = nav.querySelector('a[href="#diversions"]');
-    if (on && !a) nav.insertAdjacentHTML('beforeend', '<a href="#diversions">Diversions</a>');
+    if (on && !a) {
+      a = document.createElement('a');
+      a.setAttribute('href', '#diversions');
+      a.textContent = 'Diversions';
+      nav.appendChild(a);
+    }
     if (!on && a) a.remove();
     trackActive();
   }
@@ -1066,7 +1707,6 @@ html.reader-on{overflow:hidden}
       .then(function(d){ dvDate = today; renderDiversions(d); })
       .catch(function(){});
   }
-  loadDiversions();
   document.addEventListener('visibilitychange', loadDiversions);
   setInterval(loadDiversions, 15 * 60 * 1000);
 
@@ -1084,25 +1724,72 @@ html.reader-on{overflow:hidden}
 
   var btn = document.getElementById('refreshBtn');
   function resetBtn(){ btn.disabled = false; btn.textContent = 'Refresh'; }
+  function refreshStatus(){
+    return fetch('/refresh-status', {credentials:'same-origin'})
+      .then(function(r){
+        if (r.status === 401) { goLogin(); throw new Error('auth'); }
+        if (!r.ok) throw new Error('status ' + r.status);
+        return r.json();
+      });
+  }
+  function pollRefresh(){
+    setTimeout(function(){
+      refreshStatus().then(function(st){
+        if (st.running) { pollRefresh(); return; }
+        loadEdition().then(function(){
+          resetBtn();
+          document.getElementById('newEd').hidden = true;
+        });
+      }).catch(function(err){
+        if (err && err.message === 'auth') return;
+        console.error(err);
+        loadEdition().then(resetBtn);
+      });
+    }, 4000);
+  }
   btn.addEventListener('click', function(){
+    if (!ME) { goLogin(); return; }
     btn.disabled = true; btn.textContent = 'Printing\u2026';
-    fetch('/refresh', {method:'POST', credentials:'include'})
-      .then(function(r){ return r.json(); })
+    apiPost('/api/refresh', {})
       .then(function(res){
-        if (res.started || res.running) { poll(); return; }
-        // still inside the cooldown: say so rather than reloading the same edition
-        var mins = Math.max(1, Math.ceil((res.retry_in || 0) / 60));
-        btn.textContent = 'Next print in ' + mins + ' min';
-        setTimeout(resetBtn, 5000);
+        var d = res.data || {};
+        if (res.status >= 400 || d.ok === false) {
+          console.error('Refresh failed', d);
+          btn.textContent = d.error || ('Refresh failed (' + res.status + ')');
+          setTimeout(resetBtn, 5000);
+          return;
+        }
+        if (d.started || d.running || d.refresh_started) { pollRefresh(); return; }
+        if (d.retry_in) {
+          var mins = Math.max(1, Math.ceil(d.retry_in / 60));
+          btn.textContent = 'Next print in ' + mins + ' min';
+          setTimeout(resetBtn, 5000);
+          return;
+        }
+        loadEdition().then(resetBtn);
       })
-      .catch(resetBtn);
-    function poll(){
-      setTimeout(function(){
-        fetch('/refresh-status', {credentials:'include'}).then(function(r){ return r.json(); })
-          .then(function(st){ st.running ? poll() : location.reload(); })
-          .catch(function(){ location.reload(); });
-      }, 4000);
-    }
+      .catch(function(err){
+        if (err && err.message === 'auth') return;
+        console.error(err);
+        resetBtn();
+      });
+  });
+
+  document.getElementById('logoutBtn').addEventListener('click', function(){
+    var lb = document.getElementById('logoutBtn');
+    lb.disabled = true;
+    apiPost('/logout', {}).then(goLogin).catch(goLogin);
+  });
+
+  /* boot: confirm the session, then load edition/weather/diversions */
+  ensureAuth().then(function(){
+    loadEdition();
+    loadWeather();
+    loadDiversions();
+  }).catch(function(err){
+    if (err && err.message === 'auth') return;
+    content.innerHTML = '<div class="loading">Could not sign in &mdash; <a href="/login">sign in again</a>.</div>';
+    console.error(err);
   });
 })();
 </script>

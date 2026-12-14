@@ -1,3 +1,4 @@
+# pyright: reportOptionalSubscript=false, reportOptionalMemberAccess=false, reportArgumentType=false, reportOptionalCall=false, reportAttributeAccessIssue=false
 """The weather row: the saved location, the cached Open-Meteo forecast behind
 /weather.json, and the place search on the settings page. Open-Meteo is never
 contacted; _http_json is replaced with canned answers."""

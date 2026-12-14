@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Sign in · DailyMarrow+</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="alternate icon" href="/favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<script>
+  (function () {
+    var t = null;
+    try { t = localStorage.getItem('at-theme'); } catch (e) {}
+    if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+  })();
+</script>
+<style>
+@font-face{font-family:'Fraunces';src:url('/fonts/Fraunces.woff2') format('woff2');font-weight:100 900;font-style:normal;font-display:swap}
+@font-face{font-family:'Fraunces';src:url('/fonts/Fraunces-Italic.woff2') format('woff2');font-weight:100 900;font-style:italic;font-display:swap}
+
+:root{
+  --bg:#efeeea;--bg-2:#f7f6f3;--ink:#1a1a18;--ink-2:#5f5c56;--rule:#d8d5cd;
+  --accent:#7d6320;--button:#1a1a18;--button-ink:#f7f6f3;--bad:#a3301f;
+  --ghost:rgba(26,26,24,.22);--shadow:rgba(26,26,24,.2);
+  --serif:'Fraunces',Georgia,'Times New Roman',serif;
+  --sans:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;
+  --gutter:clamp(16px,5vw,48px);
+}
+:root[data-theme="dark"]{
+  --bg:#0a0908;--bg-2:#13110e;--ink:#f0ede4;--ink-2:#a8a295;--rule:#2b2723;
+  --accent:#c9a24a;--button:#daa520;--button-ink:#0a0908;--bad:#e0806f;
+  --ghost:rgba(240,237,228,.24);--shadow:rgba(0,0,0,.55);
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme]){
+    --bg:#0a0908;--bg-2:#13110e;--ink:#f0ede4;--ink-2:#a8a295;--rule:#2b2723;
+    --accent:#c9a24a;--button:#daa520;--button-ink:#0a0908;--bad:#e0806f;
+    --ghost:rgba(240,237,228,.24);--shadow:rgba(0,0,0,.55);
+  }
+}
+:root[data-theme="light"]{color-scheme:light}
+:root[data-theme="dark"]{color-scheme:dark}
+
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;overflow-x:clip}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--sans);
+  -webkit-font-smoothing:antialiased;overflow-x:clip;min-height:100vh;display:flex;flex-direction:column}
+a{color:inherit;text-underline-offset:.18em;text-decoration-thickness:1px}
+:focus-visible{outline:2px solid var(--ink);outline-offset:3px;border-radius:4px}
+::selection{background:rgba(218,165,32,.35)}
+[hidden]{display:none!important}
+h1,h2,p{margin:0}
+.wrap{width:100%;max-width:900px;margin:0 auto;padding-inline:var(--gutter);flex:1 1 auto}
+
+header.bar{display:flex;align-items:center;justify-content:space-between;gap:16px;
+  padding-top:max(20px,env(safe-area-inset-top));padding-bottom:18px}
+.brand{font-family:var(--serif);font-size:clamp(1.45rem,3.4vw,2.1rem);font-weight:600;line-height:1;
+  font-variation-settings:"opsz" 144,"SOFT" 0;letter-spacing:-.02em;text-decoration:none;min-width:0;
+  overflow-wrap:anywhere}
+.brand .sub{font-weight:400;font-style:italic}
+.bar-right{display:flex;align-items:center;gap:14px;flex:none}
+.theme-toggle{width:38px;height:38px;padding:0;border:0;border-radius:10px;background:transparent;
+  color:var(--ink-2);cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.theme-toggle:hover{color:var(--ink)}
+.theme-toggle svg{width:18px;height:18px;pointer-events:none}
+.theme-toggle .sun{display:none}
+:root[data-theme="dark"] .theme-toggle .sun{display:block}
+:root[data-theme="dark"] .theme-toggle .moon{display:none}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme]) .theme-toggle .sun{display:block}
+  :root:not([data-theme]) .theme-toggle .moon{display:none}
+}
+
+.dateline{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;
+  border-top:2px solid var(--ink);border-bottom:1px solid var(--rule);padding:.55rem 0 .6rem;
+  font:italic .95rem/1.4 var(--serif);color:var(--ink-2)}
+.dateline .mid{font-style:normal;font-weight:600;letter-spacing:.02em;text-transform:uppercase;
+  font-size:.9rem;color:var(--ink)}
+
+.card{max-width:26rem;margin:clamp(38px,8vw,96px) auto;background:var(--bg-2);border-top:3px solid var(--ink);
+  padding:28px 28px 30px;box-shadow:0 18px 40px -18px var(--shadow)}
+.eyebrow{display:block;font:500 .74rem/1.4 var(--sans);letter-spacing:.12em;text-transform:uppercase;
+  color:var(--accent);margin-bottom:.6rem}
+.card h1{font-family:var(--serif);font-weight:500;font-size:clamp(1.7rem,4.2vw,2.15rem);line-height:1.08;
+  letter-spacing:-.015em}
+.card .note{margin-top:.7rem;font:italic .95rem/1.5 var(--serif);color:var(--ink-2)}
+form{display:grid;gap:15px;margin-top:20px}
+label.f{display:block;min-width:0}
+label.f > span{display:block;font:500 .7rem/1.4 var(--sans);letter-spacing:.12em;text-transform:uppercase;
+  color:var(--ink-2);margin-bottom:.35rem}
+input[type=text],input[type=password]{width:100%;min-width:0;font:400 1rem/1.3 var(--sans);color:var(--ink);
+  background:var(--bg);border:1px solid var(--rule);border-radius:8px;padding:.65rem .75rem}
+input:focus{outline:none;border-color:var(--ink)}
+.button{display:inline-flex;align-items:center;justify-content:center;gap:10px;background:var(--button);
+  color:var(--button-ink);border:1px solid transparent;border-radius:12px;padding:11px 20px;
+  line-height:1.1;font:500 .95rem/1.1 var(--sans);cursor:pointer;width:100%}
+.button:hover{opacity:.9}
+.button:disabled{opacity:.45;cursor:wait}
+.msg{font:italic .92rem/1.45 var(--serif);color:var(--bad);min-height:1.4em}
+.msg.ok{color:var(--accent)}
+.fine{margin-top:16px;font:italic .86rem/1.45 var(--serif);color:var(--ink-2)}
+footer{border-top:1px solid var(--rule);margin-top:40px;padding:26px 0 max(32px,env(safe-area-inset-bottom));
+  font-size:.86rem;color:var(--ink-2)}
+footer .fin{display:flex;flex-wrap:wrap;gap:10px 22px;justify-content:space-between;align-items:baseline}
+@media (max-width:480px){
+  .card{padding:22px 18px 24px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="bar">
+    <a class="brand" href="/login" aria-label="DailyMarrow+">Daily <span class="sub">Marrow+</span></a>
+    <div class="bar-right">
+      <button class="theme-toggle" id="themeBtn" type="button" aria-label="Switch between the day and night editions">
+        <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+          <path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/>
+        </svg>
+        <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+          <circle cx="12" cy="12" r="4.2"/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4 17 7M7 17l-1.6 1.6"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="dateline">
+    <span>The Press Room</span>
+    <span class="mid">Sign in</span>
+    <span>DailyMarrow+</span>
+  </div>
+
+  <main class="card">
+    <span class="eyebrow">Members&rsquo; edition</span>
+    <h1>Sign in to read today&rsquo;s edition</h1>
+    <p class="note">Enter your DailyMarrow+ username and password to print your personal front page.</p>
+    <form id="loginForm" autocomplete="on">
+      <label class="f"><span>Username</span>
+        <input type="text" id="username" name="username" autocomplete="username" autocapitalize="none"
+               spellcheck="false" maxlength="64" required autofocus></label>
+      <label class="f"><span>Password</span>
+        <input type="password" id="password" name="password" autocomplete="current-password" required></label>
+      <p class="msg" id="loginMsg" role="alert"></p>
+      <div><button class="button" type="submit" id="loginBtn">Sign in</button></div>
+    </form>
+    <p class="fine">Accounts are managed by the edition&rsquo;s administrator. If you have forgotten your password, ask them to reset it.</p>
+  </main>
+
+  <footer><div class="fin">
+    <span>DailyMarrow+ &middot; a daily edition printed from your own wires</span>
+    <span>Single-file broadsheet reader</span>
+  </div></footer>
+</div>
+
+<script>
+(function(){
+  var root = document.documentElement;
+  function effective(){
+    var a = root.getAttribute('data-theme');
+    if (a === 'light' || a === 'dark') return a;
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  document.getElementById('themeBtn').addEventListener('click', function(){
+    var next = effective() === 'dark' ? 'light' : 'dark';
+    root.setAttribute('data-theme', next);
+    try { localStorage.setItem('at-theme', next); } catch (e) {}
+  });
+
+  var form = document.getElementById('loginForm');
+  var user = document.getElementById('username');
+  var pass = document.getElementById('password');
+  var msg = document.getElementById('loginMsg');
+  var btn = document.getElementById('loginBtn');
+  var HOME_URL = '/';
+
+  function say(text, ok){
+    msg.className = 'msg' + (ok ? ' ok' : '');
+    msg.textContent = text || '';
+  }
+
+  try {
+    var q = new URLSearchParams(window.location.search);
+    var err = q.get('error');
+    if (err === 'invalid') say('Invalid username or password.');
+    else if (err === 'rate-limited') say('Too many sign-in attempts. Please wait a moment and try again.');
+    else if (err === 'bad-request') say('The sign-in request could not be read. Please try again.');
+    else if (err === 'required') say('Enter both your username and password.');
+  } catch (e) {}
+
+  form.addEventListener('submit', function(e){
+    e.preventDefault();
+    say('');
+    var username = user.value.trim(), password = pass.value;
+    if (!username || !password) { say('Enter both your username and password.'); return; }
+    btn.disabled = true;
+    btn.textContent = 'Signing in…';
+    fetch('/login', {
+      method: 'POST', credentials: 'same-origin',
+      headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
+      body: JSON.stringify({username: username, password: password})
+    }).then(function(r){
+      return r.json().catch(function(){ return {}; }).then(function(d){ return {status: r.status, ok: r.ok, data: d}; });
+    }).then(function(res){
+      var d = res.data || {};
+      if (res.ok && d.ok !== false) {
+        say('Signed in. Opening today\u2019s edition\u2026', true);
+        var target = new URL(HOME_URL, window.location.origin);
+        if (target.origin === window.location.origin && target.pathname !== '/login') {
+          window.location.replace(target.href);
+        } else {
+          window.location.replace(window.location.origin + '/');
+        }
+        return;
+      }
+      btn.disabled = false;
+      btn.textContent = 'Sign in';
+      if (res.status === 429) say(d.error || 'Too many sign-in attempts. Please wait and try again.');
+      else if (res.status === 401) say(d.error || 'Invalid username or password.');
+      else say(d.error || d.message || 'Could not sign in. Please try again.');
+      pass.value = '';
+      pass.focus();
+    }).catch(function(){
+      btn.disabled = false;
+      btn.textContent = 'Sign in';
+      say('The server did not answer. Please try again.');
+    });
+  });
+})();
+</script>
+</body>
+</html>

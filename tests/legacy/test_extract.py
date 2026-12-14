@@ -1,3 +1,4 @@
+# pyright: reportOptionalSubscript=false, reportOptionalMemberAccess=false, reportArgumentType=false, reportOptionalCall=false, reportAttributeAccessIssue=false
 """The reader's article extractor: what survives, and that nothing executable
 or unescaped reaches the page."""
 

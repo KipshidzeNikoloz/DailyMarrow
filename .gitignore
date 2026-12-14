@@ -1,5 +1,12 @@
 # Generated data
 edition.json
+data/
+empty_podcasts/
+.env
+users.json
+store/
+queue/
+users/
 
 # Python
 __pycache__/
