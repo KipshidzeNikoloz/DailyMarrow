@@ -15,7 +15,6 @@ import base64
 import contextlib
 import hashlib
 import http.server
-import importlib
 import ipaddress
 import json
 import mimetypes
@@ -37,8 +36,12 @@ if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
 import auth  # noqa: E402
+import backlog_worker  # noqa: E402
 import config  # noqa: E402
 import diversions  # noqa: E402
+import extractor  # noqa: E402
+import news_fetch  # noqa: E402
+import podcast_ingest  # noqa: E402
 import security  # noqa: E402
 import storage  # noqa: E402
 
@@ -48,12 +51,6 @@ SESSION_COOKIE = "marrow_session"
 def default_news_dir(home):
     """Backwards-compatible alias for the shared data-folder convention."""
     return config._default_news_dir(Path(home))
-
-# Optional plug-in modules are resolved lazily so the server can start while
-# they are absent and so tests can inject fakes via attributes on this module.
-extractor = None
-podcast_ingest = None
-news_fetch = None
 
 mimetypes.add_type("font/woff2", ".woff2")
 mimetypes.add_type("application/json", ".json")
@@ -68,34 +65,6 @@ _ABS_ENV_RE = re.compile(r"^ABS_TOKEN_[A-Z0-9_]+$")
 _INLINE_SCRIPT_RE = re.compile(rb"<script>(.*?)</script>", re.DOTALL)
 _CSP_CACHE: dict[Path, tuple[int, str]] = {}
 _PROXY_CACHE: dict = {"spec": None, "nets": []}
-
-
-def _now_iso() -> str:
-    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-
-
-def _get_module(name: str):
-    mod = globals().get(name)
-    if mod is not None:
-        return mod
-    try:
-        mod = importlib.import_module(name)
-    except Exception:
-        return None
-    globals()[name] = mod
-    return mod
-
-
-def _get_extractor():
-    return _get_module("extractor")
-
-
-def _get_news_fetch():
-    return _get_module("news_fetch")
-
-
-def _get_podcast_ingest():
-    return _get_module("podcast_ingest")
 
 
 # --------------------------------------------------------------------------
@@ -149,31 +118,7 @@ CSP_TEMPLATE = (
 )
 
 
-def _csp_for(target: Path, data: bytes) -> str:
-    """CSP header for an HTML file, with hashes of its inline scripts."""
-    try:
-        mtime = target.stat().st_mtime_ns
-    except OSError:
-        mtime = 0
-    hit = _CSP_CACHE.get(target)
-    if hit and hit[0] == mtime:
-        return hit[1]
-    hashes = "".join(
-        " 'sha256-"
-        + base64.b64encode(
-            hashlib.sha256(
-                m.group(1).replace(b"\r\n", b"\n").replace(b"\r", b"\n")
-            ).digest()
-        ).decode()
-        + "'"
-        for m in _INLINE_SCRIPT_RE.finditer(data)
-    )
-    header = CSP_TEMPLATE % hashes
-    _CSP_CACHE[target] = (mtime, header)
-    return header
-
-
-def _csp_for_html(data: bytes) -> str:
+def _csp_from_bytes(data: bytes) -> str:
     hashes = "".join(
         " 'sha256-"
         + base64.b64encode(
@@ -187,6 +132,20 @@ def _csp_for_html(data: bytes) -> str:
     return CSP_TEMPLATE % hashes
 
 
+def _csp_for(target: Path, data: bytes) -> str:
+    """CSP header for an HTML file, with hashes of its inline scripts."""
+    try:
+        mtime = target.stat().st_mtime_ns
+    except OSError:
+        mtime = 0
+    hit = _CSP_CACHE.get(target)
+    if hit and hit[0] == mtime:
+        return hit[1]
+    header = _csp_from_bytes(data)
+    _CSP_CACHE[target] = (mtime, header)
+    return header
+
+
 # --------------------------------------------------------------------------
 # Rate limiters / runtime state
 # --------------------------------------------------------------------------
@@ -194,9 +153,8 @@ def _csp_for_html(data: bytes) -> str:
 _read_semaphore = threading.BoundedSemaphore(3)
 _read_limit_state: dict[str, object] = {"limit": None, "limiter": None}
 _refresh_limit_state: dict[str, object] = {"limit": None, "limiter": None}
+_login_limit_state: dict[str, object] = {"limit": None, "limiter": None}
 _limit_lock = threading.Lock()
-_login_fail_lock = threading.Lock()
-_login_fail_hits: dict[str, list[float]] = {}
 
 
 def _limiter_for(state: dict, limit: int):
@@ -211,29 +169,20 @@ def _read_limiter():
     return _limiter_for(_read_limit_state, int(config.READ_RATE_PER_MINUTE))
 
 
+def _login_limiter():
+    return _limiter_for(_login_limit_state, max(1, int(config.LOGIN_RATE_PER_MINUTE)))
+
+
 def _login_rate_exceeded(ip: str) -> bool:
-    limit = max(1, int(config.LOGIN_RATE_PER_MINUTE))
-    now = time.time()
-    with _login_fail_lock:
-        hits = [t for t in _login_fail_hits.get(ip, []) if now - t < 60.0]
-        _login_fail_hits[ip] = hits
-        return len(hits) >= limit
+    return _login_limiter().exceeded(ip)
 
 
 def _record_login_failure(ip: str) -> None:
-    now = time.time()
-    with _login_fail_lock:
-        hits = [t for t in _login_fail_hits.get(ip, []) if now - t < 60.0]
-        hits.append(now)
-        _login_fail_hits[ip] = hits
-        if len(_login_fail_hits) > 5000:
-            for stale in [k for k, v in _login_fail_hits.items() if not v or now - v[-1] >= 60.0]:
-                _login_fail_hits.pop(stale, None)
+    _login_limiter().record(ip)
 
 
 def _clear_login_failures(ip: str) -> None:
-    with _login_fail_lock:
-        _login_fail_hits.pop(ip, None)
+    _login_limiter().clear(ip)
 
 
 def _refresh_limiter():
@@ -241,16 +190,34 @@ def _refresh_limiter():
 
 
 _refresh_lock = threading.Lock()
-_refresh_state: dict = {
-    "running": False,
-    "last_rc": None,
-    "last_started": 0.0,
-    "last_error": None,
-    "user_id": None,
-}
-_refresh_last_by_user: dict[str, float] = {}
+_refresh_states: dict[str, dict] = {}
 _revoked_sessions: set[str] = set()
 _revoked_lock = threading.Lock()
+
+
+def _new_refresh_state() -> dict:
+    return {
+        "running": False,
+        "last_rc": None,
+        "last_started": 0.0,
+        "last_error": None,
+    }
+
+
+def _refresh_state_for(uid: str) -> dict:
+    state = _refresh_states.get(uid)
+    if state is None:
+        state = _new_refresh_state()
+        _refresh_states[uid] = state
+    return state
+
+
+def _refresh_snapshot(uid: str | None) -> dict:
+    if not uid:
+        return _new_refresh_state()
+    with _refresh_lock:
+        state = _refresh_states.get(uid)
+        return dict(state) if state is not None else _new_refresh_state()
 
 
 def reset_runtime_state() -> None:
@@ -258,13 +225,11 @@ def reset_runtime_state() -> None:
     with _limit_lock:
         _read_limit_state.update(limit=None, limiter=None)
         _refresh_limit_state.update(limit=None, limiter=None)
-    with _login_fail_lock:
-        _login_fail_hits.clear()
+        _login_limit_state.update(limit=None, limiter=None)
     with _refresh_lock:
-        _refresh_state.update(
-            running=False, last_rc=None, last_started=0.0, last_error=None, user_id=None
-        )
-        _refresh_last_by_user.clear()
+        _refresh_states.clear()
+    with _weather_lock:
+        _weather_cache.clear()
     with _revoked_lock:
         _revoked_sessions.clear()
     _CSP_CACHE.clear()
@@ -341,31 +306,8 @@ def _edition_sidecar_ids(edition: dict, kind: str) -> set[str]:
     return ids
 
 
-def _fallback_reader_ok(link: str) -> bool:
-    if not (link or "").startswith("https://"):
-        return False
-    hosts = (
-        "reddit.com",
-        "redd.it",
-        "github.com",
-        "youtube.com",
-        "youtu.be",
-        "news.ycombinator.com",
-        "hnrss.org",
-    )
-    host = (urllib.parse.urlparse(link).hostname or "").lower()
-    return not any(host == h or host.endswith("." + h) for h in hosts)
-
-
 def _reader_ok(link: str) -> bool:
-    mod = _get_news_fetch()
-    fn = getattr(mod, "reader_ok", None) if mod is not None else None
-    if callable(fn):
-        try:
-            return bool(fn(link))
-        except Exception:
-            return False
-    return _fallback_reader_ok(link)
+    return bool(news_fetch.reader_ok(link))
 
 
 def _edition_allowlist(edition: dict | None) -> dict[str, dict]:
@@ -404,8 +346,6 @@ def _article_payload(sidecar: dict, url: str, *, cached: bool) -> dict:
         "words": words,
         "html": body_html,
         "text": body_text,
-        "body_html": body_html,
-        "body_text": body_text,
         "provenance": prov,
         "sidecar_id": sidecar.get("id") or "",
         "cached": cached,
@@ -432,12 +372,7 @@ WEATHER_TIMEOUT = 8
 WEATHER_MAX_BYTES = 256 * 1024
 WEATHER_UNITS = ("celsius", "fahrenheit")
 _weather_lock = threading.Lock()
-_weather_cache: dict = {
-    "key": None,
-    "data": None,
-    "fetched": 0.0,
-    "tried": 0.0,
-}
+_weather_cache: dict[tuple, dict] = {}
 
 _WMO = {
     0: "Clear",
@@ -581,7 +516,7 @@ def _shape_forecast(raw, loc):
             "sky": _WMO.get(code_now if isinstance(code_now, int) else -1, ""),
         },
         "days": days[:WEATHER_DAYS],
-        "as_of": _now_iso(),
+        "as_of": storage.now_iso(),
         "source": {"name": "Open-Meteo", "url": "https://open-meteo.com/"},
     }
 
@@ -608,10 +543,15 @@ def _weather(data=None):
         return {"enabled": False}
     key = (loc["latitude"], loc["longitude"], loc["unit"], loc["name"])
     with _weather_lock:
-        c = _weather_cache
+        c = _weather_cache.get(key)
+        if c is None:
+            c = {"data": None, "fetched": 0.0, "tried": 0.0}
+            _weather_cache[key] = c
+            if len(_weather_cache) > 64:
+                oldest = min(_weather_cache, key=lambda k: _weather_cache[k]["tried"])
+                if oldest != key:
+                    _weather_cache.pop(oldest, None)
         now = time.time()
-        if c["key"] != key:
-            c.update(key=key, data=None, fetched=0.0, tried=0.0)
         fresh = c["data"] is not None and now - float(c["fetched"]) < WEATHER_TTL
         if not fresh and now - float(c["tried"]) >= WEATHER_RETRY:
             c["tried"] = now
@@ -668,45 +608,11 @@ def _dm(name):
 
 
 def _load_default_sections():
-    mod = _get_news_fetch()
-    if mod is not None:
-        fn = getattr(mod, "sections_to_json", None)
-        defaults = getattr(mod, "DEFAULT_SECTIONS", None)
-        if callable(fn) and defaults is not None:
-            try:
-                return fn(defaults)
-            except Exception:
-                pass
-    p = APP_DIR / "default_feeds.json"
-    data = storage.read_json(p, None)
-    if isinstance(data, dict):
-        secs = data.get("sections")
-        if isinstance(secs, list):
-            return secs
-        feeds = data.get("feeds")
-        if isinstance(feeds, list):
-            return [
-                {
-                    "id": "feeds",
-                    "title": "Feeds",
-                    "kind": "news",
-                    "cap": 30,
-                    "enabled": True,
-                    "feeds": feeds,
-                }
-            ]
-    if isinstance(data, list):
-        return [
-            {
-                "id": "feeds",
-                "title": "Feeds",
-                "kind": "news",
-                "cap": 30,
-                "enabled": True,
-                "feeds": data,
-            }
-        ]
-    return []
+    try:
+        return news_fetch.sections_to_json(news_fetch.DEFAULT_SECTIONS)
+    except Exception as exc:
+        sys.stderr.write(f"default sections unavailable: {exc}\n")
+        return []
 
 
 def _default_sections():
@@ -714,14 +620,11 @@ def _default_sections():
 
 
 def _catalog():
-    mod = _get_news_fetch()
-    fn = getattr(mod, "catalog_json", None) if mod is not None else None
-    if callable(fn):
-        try:
-            return fn()
-        except Exception as exc:
-            sys.stderr.write(f"catalog unavailable: {exc}\n")
-    return {"countries": [], "sports": [], "sport_desk": None}
+    try:
+        return news_fetch.catalog_json()
+    except Exception as exc:
+        sys.stderr.write(f"catalog unavailable: {exc}\n")
+        return {"countries": [], "sports": [], "sport_desk": None}
 
 
 def _prepare_sections_input(raw):
@@ -933,18 +836,56 @@ def _flatten_feeds(sections):
     return out
 
 
-def _edition_feed_errors(uid: str) -> dict:
+def _feed_error_key_map(uid: str, data: dict | None = None) -> dict[str, list[str]]:
+    if data is None:
+        data = storage.load_user_settings(uid)
+    if not isinstance(data, dict):
+        data = {}
+    raw_sections = data.get("sections")
+    sections: list = []
+    if isinstance(raw_sections, list):
+        sections = raw_sections
+    elif isinstance(data.get("feeds"), list):
+        converted, _ = _feeds_to_sections(data.get("feeds"))
+        sections = converted if isinstance(converted, list) else []
+    else:
+        defaulted = _default_sections()
+        sections = defaulted if isinstance(defaulted, list) else []
+    mapping: dict[str, list[str]] = {}
+    for sec in sections:
+        if not isinstance(sec, dict):
+            continue
+        sec_id = str(sec.get("id") or "")
+        for feed in sec.get("feeds") or []:
+            if not isinstance(feed, dict):
+                continue
+            url = str(feed.get("url") or "")
+            if not url:
+                continue
+            mapping.setdefault(url, []).append(
+                f"{sec_id}/{feed.get('name') or ''}"
+            )
+    return mapping
+
+
+def _edition_feed_errors(uid: str, data: dict | None = None) -> dict:
     errors = {}
     ed = storage.load_user_edition(uid)
     if not isinstance(ed, dict):
         return errors
+    url_map = _feed_error_key_map(uid, data)
     structured = ed.get("feed_errors")
     if isinstance(structured, list):
         for e in structured:
             if isinstance(e, dict):
-                errors[f"{e.get('section', '')}/{e.get('source', '')}"] = str(
-                    e.get("error", "")
-                )
+                err = str(e.get("error", ""))
+                feed_url = str(e.get("feed_url") or "")
+                if feed_url:
+                    keys = url_map.get(feed_url) or [feed_url]
+                    for key in keys:
+                        errors[key] = err
+                else:
+                    errors[f"{e.get('section', '')}/{e.get('source', '')}"] = err
     else:
         for line in ed.get("errors") or []:
             key, _, msg = str(line).partition(": ")
@@ -953,13 +894,8 @@ def _edition_feed_errors(uid: str) -> dict:
 
 
 def _settings_view(
-    uid: str | None = None, session: dict | None = None, data: dict | None = None
+    uid: str, session: dict | None = None, data: dict | None = None
 ) -> dict:
-    legacy = uid is None
-    if legacy:
-        # Backwards-compatible single-user view for upstream tooling.
-        data = storage.read_json(storage.news_dir() / "settings.json", {}) or {}
-        uid = "_legacy"
     if data is None:
         data = storage.load_user_settings(uid)
     if not isinstance(data, dict):
@@ -983,37 +919,16 @@ def _settings_view(
         cooldown = int(config.REFRESH_COOLDOWN_SECONDS)
     except (TypeError, ValueError):
         cooldown = 900
-    ttl = data.get("fetch_ttl_seconds")
-    if not isinstance(ttl, int) or isinstance(ttl, bool):
-        ttl = 3600
     saved_cd = data.get("refresh_cooldown_seconds")
     if isinstance(saved_cd, int) and not isinstance(saved_cd, bool):
         cooldown = saved_cd
-    if legacy:
-        ed = storage.read_json(storage.news_dir() / "edition.json")
-    else:
-        ed = storage.load_user_edition(uid)
+    ed = storage.load_user_edition(uid)
     generated = generated_iso = ""
     if isinstance(ed, dict):
         generated = str(ed.get("generated_human") or ed.get("generated_at") or "")
         generated_iso = str(ed.get("generated") or ed.get("generated_at") or "")
-    if legacy:
-        feed_errors = {}
-        if isinstance(ed, dict):
-            structured = ed.get("feed_errors")
-            if isinstance(structured, list):
-                for e in structured:
-                    if isinstance(e, dict):
-                        feed_errors[f"{e.get('section', '')}/{e.get('source', '')}"] = str(
-                            e.get("error", "")
-                        )
-            else:
-                for line in ed.get("errors") or []:
-                    key, _, msg = str(line).partition(": ")
-                    feed_errors[key] = msg
-    else:
-        feed_errors = _edition_feed_errors(uid)
-    view = {
+    feed_errors = _edition_feed_errors(uid, data)
+    return {
         "sections": sections,
         "feeds": feeds,
         "custom_feeds": isinstance(raw_sections, list),
@@ -1022,7 +937,6 @@ def _settings_view(
         "abs_library_ids": ids,
         "abs_token_env": str(data.get("abs_token_env") or ""),
         "abs_token_configured": bool(token),
-        "fetch_ttl_seconds": ttl,
         "refresh_cooldown_seconds": cooldown,
         "weather": _weather_location(data),
         "diversions": diversions.settings_from(data),
@@ -1035,7 +949,7 @@ def _settings_view(
         "feed_errors": feed_errors,
         "edition_generated": generated,
         "edition_generated_iso": generated_iso,
-        "refresh": dict(_refresh_state),
+        "refresh": _refresh_snapshot(uid),
         "updated": str(data.get("updated") or ""),
         "catalog": _catalog(),
         "auth": True,
@@ -1048,27 +962,22 @@ def _settings_view(
         "csrf": session.get("csrf", "") if isinstance(session, dict) else "",
         "vault_enabled": auth.secrets_vault_enabled(),
         "server": {
-            "NEWS_PORT": int(config.PORT),
-            "NEWS_HOST": str(config.HOST),
+            "PORT": int(config.PORT),
+            "HOST": str(config.HOST),
             "NEWS_DIR": str(storage.news_dir()),
             "NEWS_STATIC_DIR": str(config.STATIC_DIR),
         },
     }
-    return view
 
 
 def _effective_settings(data: dict) -> dict:
     sections = data.get("sections")
     if not isinstance(sections, list):
         sections = _default_sections()
-    ttl = data.get("fetch_ttl_seconds")
-    if not isinstance(ttl, int) or isinstance(ttl, bool):
-        ttl = 3600
     cd = data.get("refresh_cooldown_seconds")
     if not isinstance(cd, int) or isinstance(cd, bool):
         cd = int(config.REFRESH_COOLDOWN_SECONDS)
     return {
-        "fetch_ttl_seconds": ttl,
         "refresh_cooldown_seconds": cd,
         "sections": sections,
         "weather": _weather_location(data),
@@ -1088,7 +997,6 @@ def _settings_xml(data: dict) -> bytes:
         head,
         _dm("settings"),
         {
-            "fetchTtlSeconds": str(eff["fetch_ttl_seconds"]),
             "refreshCooldownSeconds": str(eff["refresh_cooldown_seconds"]),
         },
     )
@@ -1184,10 +1092,7 @@ def _parse_settings_xml(raw: bytes):
     if head is not None:
         st = head.find(_dm("settings"))
         if st is not None:
-            ttl = _xml_number(st.get("fetchTtlSeconds"), int)
             cd = _xml_number(st.get("refreshCooldownSeconds"), int)
-            if ttl is not None:
-                draft["fetch_ttl_seconds"] = ttl
             if cd is not None:
                 draft["refresh_cooldown_seconds"] = cd
         w = head.find(_dm("weather"))
@@ -1229,9 +1134,9 @@ def _parse_settings_xml(raw: bytes):
         sec = {
             "id": sid,
             "title": title,
-            "kind": (el.get(_dm("kind")) if el is not None else None) or "news",
+            "kind": (el.get(_dm("kind")) if isinstance(el, ET.Element) else None) or "news",
             "cap": cap if cap is not None else IMPORT_DEFAULT_CAP,
-            "enabled": (el.get(_dm("enabled")) if el is not None else None) != "false",
+            "enabled": (el.get(_dm("enabled")) if isinstance(el, ET.Element) else None) != "false",
             "feeds": [],
         }
         by_key[key] = sec
@@ -1306,13 +1211,6 @@ def _check_import(draft):
     )
     errors += sec_errors
     out["sections"] = sections
-    if "fetch_ttl_seconds" in draft:
-        ttl = _int_in(draft["fetch_ttl_seconds"], 0, 7 * 86400)
-        if ttl is None or 0 < ttl < 300:
-            errors.append(
-                "Edition max age in the file must be off, or between 5 minutes and 7 days."
-            )
-        out["fetch_ttl_seconds"] = ttl
     if "refresh_cooldown_seconds" in draft:
         cd = _int_in(draft["refresh_cooldown_seconds"], 60, 86400)
         if cd is None:
@@ -1354,11 +1252,7 @@ def _check_import(draft):
 
 
 def _run_user_refresh(uid: str):
-    mod = _get_news_fetch()
-    fn = getattr(mod, "refresh_user", None) if mod is not None else None
-    if not callable(fn):
-        raise RuntimeError("news_fetch.refresh_user is unavailable")
-    return fn(uid)
+    return news_fetch.refresh_user(uid)
 
 
 def _start_refresh(uid: str, force: bool = False):
@@ -1369,17 +1263,15 @@ def _start_refresh(uid: str, force: bool = False):
         cooldown = 900
     now = time.time()
     with _refresh_lock:
-        if _refresh_state.get("running"):
+        state = _refresh_state_for(uid)
+        if state.get("running"):
             return False, 0
-        elapsed = now - float(_refresh_last_by_user.get(uid, 0.0))
+        elapsed = now - float(state.get("last_started") or 0.0)
         if elapsed < cooldown and not force:
             return False, int(cooldown - elapsed)
         if not force and not _refresh_limiter().allow(uid):
             return False, max(1, int(cooldown or 60))
-        _refresh_state.update(
-            running=True, last_started=now, last_error=None, user_id=uid
-        )
-        _refresh_last_by_user[uid] = now
+        state.update(running=True, last_started=now, last_error=None)
 
     def run():
         rc = 0
@@ -1395,16 +1287,17 @@ def _start_refresh(uid: str, force: bool = False):
             sys.stderr.write(f"refresh failed for {uid}: {exc}\n")
         finally:
             with _refresh_lock:
-                _refresh_state.update(running=False, last_rc=rc, last_error=err)
+                state = _refresh_states.get(uid)
+                if state is not None:
+                    state.update(running=False, last_rc=rc, last_error=err)
 
     threading.Thread(target=run, name=f"refresh-{uid}", daemon=True).start()
     return True, 0
 
 
 def _refresh_status_payload(session: dict | None = None) -> dict:
-    with _refresh_lock:
-        payload = dict(_refresh_state)
     uid = session.get("uid") if isinstance(session, dict) else None
+    payload = _refresh_snapshot(uid)
     edition = ""
     if uid:
         ed = storage.load_user_edition(uid)
@@ -1415,23 +1308,10 @@ def _refresh_status_payload(session: dict | None = None) -> dict:
 
 
 def _start_background_threads(stop_event: threading.Event) -> None:
-    backlog = None
     try:
-        backlog = importlib.import_module("backlog_worker")
-    except ImportError:
-        backlog = None
+        backlog_worker.start_background(stop_event)
     except Exception as exc:  # noqa: BLE001
-        sys.stderr.write(f"could not load backlog_worker: {exc}\n")
-    if backlog is not None:
-        fn = getattr(backlog, "start_background", None)
-        if callable(fn):
-            try:
-                try:
-                    fn(stop_event)
-                except TypeError:
-                    fn()
-            except Exception as exc:  # noqa: BLE001
-                sys.stderr.write(f"could not start backlog worker: {exc}\n")
+        sys.stderr.write(f"could not start backlog worker: {exc}\n")
 
     try:
         interval = int(config.REFRESH_INTERVAL_MINUTES)
@@ -1443,17 +1323,7 @@ def _start_background_threads(stop_event: threading.Event) -> None:
     def scheduler():
         while not stop_event.wait(interval * 60.0):
             try:
-                mod = _get_news_fetch()
-                if mod is None:
-                    continue
-                fn = getattr(mod, "refresh_all_users", None)
-                if callable(fn):
-                    fn()
-                else:
-                    rf = getattr(mod, "refresh_user", None)
-                    if callable(rf):
-                        for user in auth.list_users():
-                            rf(user["user_id"])
+                news_fetch.refresh_all_users()
             except Exception as exc:  # noqa: BLE001
                 sys.stderr.write(f"scheduled refresh failed: {exc}\n")
 
@@ -1604,7 +1474,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self._send(
             html,
             "text/html; charset=utf-8",
-            headers={"Content-Security-Policy": _csp_for_html(html)},
+            headers={"Content-Security-Policy": _csp_from_bytes(html)},
         )
 
     # ---- request cookies / auth ----------------------------------------
@@ -1773,6 +1643,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/api/me":
             self._handle_me()
             return
+        if path == "/healthz":
+            self._json({"ok": True})
+            return
         if path == "/diversions/words.json":
             self._json({"words": diversions.valid_words()})
             return
@@ -1787,6 +1660,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         session = self._session()
 
         if path == "/refresh-status":
+            if not session:
+                self._json(
+                    {"ok": False, "error": "Authentication required.", "reason": "unauthenticated"},
+                    401,
+                )
+                return
             self._json(_refresh_status_payload(session))
             return
         if path == "/":
@@ -1938,7 +1817,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             payload_out: dict = {
                 "ok": True,
                 "started": started,
-                "running": bool(_refresh_state.get("running")),
+                "running": bool(_refresh_snapshot(uid).get("running")),
             }
             if retry_in:
                 payload_out["cooldown"] = True
@@ -2204,8 +2083,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
             except security.FetchError:
                 pass
-            ext = _get_extractor()
-            fn = getattr(ext, "extract_article", None) if ext is not None else None
+            fn = getattr(extractor, "extract_article", None)
             if not callable(fn):
                 self._json({"ok": False, "reason": "extractor-unavailable"}, 503)
                 return
@@ -2282,12 +2160,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if val and not _ABS_ENV_RE.fullmatch(val):
                 errors.append("ABS token env name must match ABS_TOKEN_[A-Z0-9_]+.")
             clean["abs_token_env"] = val
-        if "fetch_ttl_seconds" in payload:
-            ttl = _int_in(payload.get("fetch_ttl_seconds"), 0, 7 * 86400)
-            if ttl is None or (0 < ttl < 300):
-                errors.append("Edition max age must be off, or between 5 minutes and 7 days.")
-            else:
-                clean["fetch_ttl_seconds"] = ttl
         if "refresh_cooldown_seconds" in payload:
             cd = _int_in(payload.get("refresh_cooldown_seconds"), 60, 86400)
             if cd is None:
@@ -2495,8 +2367,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 {"ok": False, "error": "Set the Audiobookshelf API URL first."}, 400
             )
             return
-        mod = _get_podcast_ingest()
-        cls = getattr(mod, "AudiobookshelfClient", None) if mod is not None else None
+        cls = getattr(podcast_ingest, "AudiobookshelfClient", None)
         if cls is None:
             self._json(
                 {"ok": False, "error": "podcast_ingest module is unavailable."}, 503

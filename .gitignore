@@ -1,6 +1,7 @@
 # Generated data
 edition.json
 data/
+.ruff_cache/
 empty_podcasts/
 .env
 users.json
@@ -20,3 +21,4 @@ __pycache__/
 # OS
 .DS_Store
 Thumbs.db
+.pytest_cache/

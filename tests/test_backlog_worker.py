@@ -30,7 +30,6 @@ def article_edition(uid, url, sid, status="pending", summary="Feed summary text 
         "stats": {
             "articles_total": 1,
             "articles_fulltext_ok": 0,
-            "articles_full_text_ok": 0,
             "articles_degraded": 0,
             "articles_pending": 1,
             "podcasts_total": 0,
@@ -80,7 +79,6 @@ def podcast_edition(uid, sid, canonical_url="https://abs.example/item/x?episode=
         "stats": {
             "articles_total": 0,
             "articles_fulltext_ok": 0,
-            "articles_full_text_ok": 0,
             "articles_degraded": 0,
             "articles_pending": 0,
             "podcasts_total": 1,
@@ -223,7 +221,7 @@ class ArticleWorkerTest(WorkerCase):
             calls.append((url_arg, feed_summary))
             return ok_article_result(url_arg, feed_summary, extractor="test-extractor")
 
-        with self.config_patch(), self.fake_module("extractor", extract_article=extract):
+        with self.config_patch(), mock.patch.object(bw.extractor, "extract_article", side_effect=extract):
             summary = bw.run_once()
 
         self.assertEqual(summary["completed"], 1)
@@ -245,7 +243,6 @@ class ArticleWorkerTest(WorkerCase):
             self.assertTrue(item["excerpt"].startswith("Extracted body sentence."))
             self.assertGreaterEqual(item["read_time_minutes"], 1)
             self.assertEqual(edition["stats"]["articles_fulltext_ok"], 1)
-            self.assertEqual(edition["stats"]["articles_full_text_ok"], 1)
             self.assertEqual(edition["stats"]["articles_pending"], 0)
             # file on disk is valid atomic JSON
             raw = storage.user_edition_path(uid).read_text("utf-8")
@@ -276,7 +273,7 @@ class ArticleWorkerTest(WorkerCase):
                     })
                     return result
 
-                with self.fake_module("extractor", extract_article=extract):
+                with mock.patch.object(bw.extractor, "extract_article", side_effect=extract):
                     summary = bw.run_once()
                 self.assertEqual(summary["permanent_failed"], 1)
                 self.assertEqual(summary["completed"], 0)
@@ -303,7 +300,7 @@ class ArticleWorkerTest(WorkerCase):
             raise TimeoutError("timed out")
 
         start = time.time()
-        with self.config_patch(), self.fake_module("extractor", extract_article=failing_extract):
+        with self.config_patch(), mock.patch.object(bw.extractor, "extract_article", side_effect=failing_extract):
             summary = bw.run_once(now=start)
         self.assertEqual(summary["retried"], 1)
         task = storage.get_task(task_id) or {}
@@ -313,7 +310,7 @@ class ArticleWorkerTest(WorkerCase):
         self.assertGreater(task["next_attempt_at"], start + 100)
 
         # Not due yet: no claim, no extra attempt.
-        with self.config_patch(), self.fake_module("extractor", extract_article=failing_extract):
+        with self.config_patch(), mock.patch.object(bw.extractor, "extract_article", side_effect=failing_extract):
             summary2 = bw.run_once(now=start + 10)
         self.assertEqual(summary2["claimed"], 0)
         task = storage.get_task(task_id) or {}
@@ -325,7 +322,7 @@ class ArticleWorkerTest(WorkerCase):
         def good_extract(url_arg, feed_summary=""):
             return ok_article_result(url_arg, feed_summary)
 
-        with self.config_patch(), self.fake_module("extractor", extract_article=good_extract):
+        with self.config_patch(), mock.patch.object(bw.extractor, "extract_article", side_effect=good_extract):
             summary3 = bw.run_once(now=task["next_attempt_at"] + 1)
         self.assertEqual(summary3["completed"], 1)
         task = storage.get_task(task_id) or {}
@@ -350,7 +347,7 @@ class ArticleWorkerTest(WorkerCase):
             raise RuntimeError("network down")
 
         now = time.time()
-        with self.config_patch(), self.fake_module("extractor", extract_article=failing_extract):
+        with self.config_patch(), mock.patch.object(bw.extractor, "extract_article", side_effect=failing_extract):
             bw.run_once(now=now)
             task = storage.get_task(task_id) or {}
             self.assertEqual(task["status"], "pending")
@@ -362,7 +359,7 @@ class ArticleWorkerTest(WorkerCase):
         self.assertEqual(task["status"], "failed")
         self.assertEqual(task["attempts"], 2)
         # No due tasks remain; another pass does nothing.
-        with self.config_patch(), self.fake_module("extractor", extract_article=failing_extract):
+        with self.config_patch(), mock.patch.object(bw.extractor, "extract_article", side_effect=failing_extract):
             idle = bw.run_once(now=nxt + 1000)
         self.assertEqual(idle["claimed"], 0)
 
@@ -371,7 +368,7 @@ class ArticleWorkerTest(WorkerCase):
         sid = storage.article_sidecar_id(url)
         storage.save_user_edition("fay", article_edition("fay", url, sid))
         task_id = self.enqueue_article(url, "fay", sid)
-        with self.config_patch(), mock.patch.dict(sys.modules, {"extractor": None}):
+        with self.config_patch(), mock.patch.object(bw, "extractor", None):
             summary = bw.run_once(now=time.time())
         self.assertEqual(summary["retried"], 1)
         task = storage.get_task(task_id) or {}
@@ -398,7 +395,7 @@ class ArticleWorkerTest(WorkerCase):
             storage.save_user_edition(uid, article_edition(uid, url, sid))
             self.enqueue_article(url, uid, sid)
         with self.config_patch(WORKER_EXTRACT_CONCURRENCY=1), \
-                self.fake_module("extractor", extract_article=slow_extract):
+                mock.patch.object(bw.extractor, "extract_article", side_effect=slow_extract):
             summary = bw.run_once(now=time.time())
         self.assertEqual(summary["completed"], 3)
         self.assertEqual(state["max"], 1)
@@ -449,8 +446,10 @@ class PodcastWorkerTest(WorkerCase):
                 }],
             }
 
-        with self.config_patch(), self.fake_module(
-            "asr_client", transcribe_audio=transcribe, summarize_transcript=summarize
+        with self.config_patch(), mock.patch.object(
+            bw.podcast_ingest.asr_client, "transcribe_audio", side_effect=transcribe
+        ), mock.patch.object(
+            bw.podcast_ingest.asr_client, "summarize_transcript", side_effect=summarize
         ):
             summary = bw.run_once(now=time.time())
 
@@ -489,15 +488,12 @@ class PodcastWorkerTest(WorkerCase):
         sid = hashlib.sha256(b"missing-episode").hexdigest()
         storage.save_user_edition("missing", podcast_edition("missing", sid))
         task_id = self.enqueue_podcast(sid, "missing", self.audio_dir / "nope.mp3")
-        called = []
-        with self.config_patch(), self.fake_module(
-            "asr_client",
-            transcribe_audio=lambda *a, **k: called.append(1),
-            summarize_transcript=lambda *a, **k: {},
+        with self.config_patch(), mock.patch.object(
+            bw.podcast_ingest.asr_client, "transcribe_audio",
+            side_effect=AssertionError("should not transcribe"),
         ):
             summary = bw.run_once(now=time.time())
         self.assertEqual(summary["permanent_failed"], 1)
-        self.assertEqual(called, [])
         task = storage.get_task(task_id) or {}
         self.assertEqual(task["status"], "failed")
         self.assertEqual(task["last_error"], "missing_file")
@@ -514,10 +510,10 @@ class PodcastWorkerTest(WorkerCase):
         def transcribe(path, duration_seconds=None):
             return {"status": "error", "last_error": "ASR server down"}
 
-        with self.config_patch(), self.fake_module(
-            "asr_client",
-            transcribe_audio=transcribe,
-            summarize_transcript=lambda *a, **k: {},
+        with self.config_patch(), mock.patch.object(
+            bw.podcast_ingest.asr_client, "transcribe_audio", side_effect=transcribe
+        ), mock.patch.object(
+            bw.podcast_ingest.asr_client, "summarize_transcript", return_value={}
         ):
             summary = bw.run_once(now=time.time())
         self.assertEqual(summary["retried"], 1)
@@ -533,10 +529,11 @@ class PodcastWorkerTest(WorkerCase):
         sid = hashlib.sha256(b"too-large").hexdigest()
         storage.save_user_edition("big", podcast_edition("big", sid))
         task_id = self.enqueue_podcast(sid, "big", self.audio_file)
-        with self.config_patch(), self.fake_module(
-            "asr_client",
-            transcribe_audio=lambda *a, **k: {"status": "too_large", "last_error": "too big"},
-            summarize_transcript=lambda *a, **k: {},
+        with self.config_patch(), mock.patch.object(
+            bw.podcast_ingest.asr_client, "transcribe_audio",
+            return_value={"status": "too_large", "last_error": "too big"},
+        ), mock.patch.object(
+            bw.podcast_ingest.asr_client, "summarize_transcript", return_value={}
         ):
             summary = bw.run_once(now=time.time())
         self.assertEqual(summary["permanent_failed"], 1)
@@ -561,8 +558,10 @@ class PodcastWorkerTest(WorkerCase):
         def summarize_boom(segments, meta):
             raise RuntimeError("LLM down")
 
-        with self.config_patch(), self.fake_module(
-            "asr_client", transcribe_audio=transcribe_ok, summarize_transcript=summarize_boom
+        with self.config_patch(), mock.patch.object(
+            bw.podcast_ingest.asr_client, "transcribe_audio", side_effect=transcribe_ok
+        ), mock.patch.object(
+            bw.podcast_ingest.asr_client, "summarize_transcript", side_effect=summarize_boom
         ):
             summary2 = bw.run_once(now=time.time())
         self.assertEqual(summary2["completed"], 1)
@@ -578,7 +577,7 @@ class PodcastWorkerTest(WorkerCase):
         sid = hashlib.sha256(b"no-asr").hexdigest()
         storage.save_user_edition("noasr", podcast_edition("noasr", sid))
         task_id = self.enqueue_podcast(sid, "noasr", self.audio_file)
-        with self.config_patch(), mock.patch.dict(sys.modules, {"asr_client": None}):
+        with self.config_patch(), mock.patch.object(bw.podcast_ingest, "asr_client", None):
             summary = bw.run_once(now=time.time())
         self.assertEqual(summary["retried"], 1)
         task = storage.get_task(task_id) or {}

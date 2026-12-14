@@ -7,61 +7,20 @@ Pure stdlib. No AI anywhere.
 """
 
 import argparse
-import copy
 import html
-import json
-import os
 import re
 import sys
 import time
 import urllib.parse
-import urllib.request
 import xml.etree.ElementTree as ET
-import zlib
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, as_completed, wait
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
-from pathlib import Path
 
 import config
+import security
 import storage
 
-
-def default_news_dir(home):
-    """~/.daily-marrow, or ~/.hermes/news where an older install keeps its data.
-
-    A folder counts only when it holds settings.json or edition.json, so an
-    empty ~/.daily-marrow (made by hand, or by a stray run) does not hide the
-    settings and admin password an older install keeps in ~/.hermes/news.
-    Keep in step with news_server.default_news_dir.
-    """
-    new, old = home / ".daily-marrow", home / ".hermes" / "news"
-
-    def has_data(d):
-        return (d / "settings.json").is_file() or (d / "edition.json").is_file()
-
-    return old if has_data(old) and not has_data(new) else new
-
-
-NEWS_DIR = Path(os.environ.get("NEWS_DIR") or default_news_dir(Path.home()))
-OUT = NEWS_DIR / "edition.json"
-# Written by the settings page (/settings). When it holds a "sections" list,
-# that list replaces DEFAULT_SECTIONS below.
-SETTINGS = NEWS_DIR / "settings.json"
-APP_DIR = Path(__file__).resolve().parent
-DEFAULT_FEEDS_PATH = APP_DIR / "default_feeds.json"
-
-
-def _news_dir():
-    return Path(config.NEWS_DIR)
-
-
-def _legacy_edition_path():
-    return _news_dir() / "edition.json"
-
-
-def _legacy_settings_path():
-    return _news_dir() / "settings.json"
 UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
       "Chrome/124.0.0.0 Safari/537.36")
 
@@ -282,41 +241,10 @@ def sections_from_json(data):
     return out
 
 
-def load_sections():
-    """Feeds saved from the settings page, else the built-in defaults."""
-    try:
-        data = json.loads(_legacy_settings_path().read_text("utf-8"))
-    except FileNotFoundError:
-        return DEFAULT_SECTIONS
-    except Exception as exc:
-        print("settings.json unreadable (%s), using built-in feeds" % exc)
-        return DEFAULT_SECTIONS
-    secs = data.get("sections") if isinstance(data, dict) else None
-    if not secs:
-        return DEFAULT_SECTIONS
-    try:
-        return sections_from_json(secs)
-    except Exception as exc:
-        print("settings.json sections invalid (%s), using built-in feeds" % exc)
-        return DEFAULT_SECTIONS
 
 
 def default_sections_template():
-    """Default sections JSON template for newly-created accounts.
-
-    Reads ``default_feeds.json`` next to this module (generated from
-    ``sections_to_json(DEFAULT_SECTIONS)``) and falls back to the built-in
-    defaults if the file is missing or malformed.
-    """
-    try:
-        data = json.loads(DEFAULT_FEEDS_PATH.read_text("utf-8"))
-        secs = data.get("sections") if isinstance(data, dict) else data
-        if isinstance(secs, list) and secs:
-            # Validate that the template is shaped like normal settings.
-            sections_from_json(secs)
-            return copy.deepcopy(secs)
-    except Exception as exc:
-        _ = exc
+    """Default sections JSON template for newly-created accounts."""
     return sections_to_json(DEFAULT_SECTIONS)
 
 
@@ -367,7 +295,7 @@ def dedupe_key(link):
 
 
 TAG_RE = re.compile(r"<[^>]+>")
-IMG_RE = re.compile(r"""<img[^>]+src=["']([^"']+)["']""", re.I)
+IMG_RE = re.compile(r"""<img[^>]+src=["']([^"']+)["']""", re.IGNORECASE)
 WS_RE = re.compile(r"\s+")
 
 
@@ -381,24 +309,28 @@ MAX_FEED_BYTES = 10 * 1024 * 1024
 
 
 def fetch(url, timeout=25):
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "*/*"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        data = r.read(MAX_FEED_BYTES + 1)
-    if len(data) > MAX_FEED_BYTES:
-        raise ValueError("feed is larger than %d MB" % (MAX_FEED_BYTES // 2**20))
-    if data[:2] == b"\x1f\x8b":  # some servers gzip without saying so
-        try:
-            d = zlib.decompressobj(16 + zlib.MAX_WBITS)
-            data = d.decompress(data, MAX_FEED_BYTES + 1)
-        except zlib.error as exc:
-            raise ValueError("bad gzip data: %s" % exc) from exc
-        if len(data) > MAX_FEED_BYTES or d.unconsumed_tail:
-            raise ValueError("feed is larger than %d MB unpacked" % (MAX_FEED_BYTES // 2**20))
-    return data
+    try:
+        result = security.safe_fetch_url(
+            url,
+            timeout=timeout,
+            max_bytes=MAX_FEED_BYTES,
+            headers={"User-Agent": UA, "Accept": "*/*"},
+        )
+    except security.UnsafeURLError as exc:
+        raise ValueError(str(exc)) from exc
+    except security.ContentTooLarge as exc:
+        raise ValueError(
+            f"feed is larger than {MAX_FEED_BYTES // 2**20} MB"
+        ) from exc
+    except security.FetchError:
+        raise
+    if result.status >= 400:
+        raise ValueError(f"feed returned HTTP {result.status}")
+    return result.body
 
 
 # The end of a paragraph, heading, list item or line in a feed's HTML summary
-BLOCK_END_RE = re.compile(r"</(?:p|div|li|h[1-6]|blockquote|dd|dt|tr)\s*>|<br\s*/?>", re.I)
+BLOCK_END_RE = re.compile(r"</(?:p|div|li|h[1-6]|blockquote|dd|dt|tr)\s*>|<br\s*/?>", re.IGNORECASE)
 # Text that already ends a sentence, allowing for closing quotes and brackets
 SENTENCE_END_RE = re.compile(r"[.!?…:;][\"'’”)\]]*$")
 
@@ -481,7 +413,7 @@ BOILER_RE = re.compile(
     r"(?:\blead image\b|\bcontinue reading\b|\bread more\b|\bskip to (?:main )?content\b"
     r"|\bsign up (?:here )?(?:to|for)\b.*|\bget our daily\b.*\bemail\b.*|\bshare this\b.*"
     r"|\badvertisement\b|\bmost viewed\b.*|\bfor the latest\b.*|\bsubscribe to\b.*\bnewsletter\b.*)",
-    re.I | re.S)
+    re.IGNORECASE | re.DOTALL)
 
 
 def clean_summary(summary, title):
@@ -772,8 +704,6 @@ def _make_article_item(it):
         "read_time_minutes": _estimate_read_time(0, summary),
         "image_url": it.get("image") or "",
         "reader": bool(it.get("reader")),
-        "link": link,
-        "published": published,
         "author": it.get("author") or "",
         "ts": it.get("ts", 0),
     }
@@ -1014,7 +944,6 @@ def _compute_stats(sections, feed_errors):
     return {
         "articles_total": articles_total,
         "articles_fulltext_ok": articles_ok,
-        "articles_full_text_ok": articles_ok,
         "articles_degraded": articles_degraded,
         "articles_pending": articles_pending,
         "podcasts_total": podcasts_total,
@@ -1271,24 +1200,10 @@ def _refresh_user_internal(user_id, sections=None, feed_cache=None):
         if h["ok"]:
             rec["last_success_at"] = generated_at
         new_health[url] = rec
-    seen = state.get("seen_podcast_ids")
-    if isinstance(seen, (list, dict)):
-        seen_set = {str(x) for x in seen}
-    else:
-        seen_set = set()
-    for card in podcast_items:
-        sc_raw = card.get("sidecar")
-        sc = sc_raw if isinstance(sc_raw, dict) else {}
-        abs_raw = card.get("abs")
-        abs_info = abs_raw if isinstance(abs_raw, dict) else {}
-        for val in (card.get("id"), sc.get("id"), abs_info.get("episode_id")):
-            if val:
-                seen_set.add(str(val))
     state.update({
         "last_fetch": generated_at,
         "last_edition_id": generated_at,
         "feed_health": new_health,
-        "seen_podcast_ids": sorted(seen_set),
         "last_stats": stats,
     })
     storage.save_user_state(user_id, state)
@@ -1335,6 +1250,34 @@ def _list_user_ids() -> list[str]:
         return [str(k) for k in sorted(users.keys())] if isinstance(users, dict) else []
 
 
+def _referenced_sidecar_ids(user_ids) -> set[str]:
+    keep: set[str] = set()
+    for uid in user_ids:
+        edition = storage.load_user_edition(str(uid))
+        if not isinstance(edition, dict):
+            continue
+        sections = edition.get("sections")
+        containers = []
+        if isinstance(sections, list):
+            containers.extend(sections)
+        curated = edition.get("curated")
+        if isinstance(curated, dict):
+            containers.append(curated)
+        for container in containers:
+            items = container.get("items") if isinstance(container, dict) else None
+            if not isinstance(items, list):
+                continue
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                sc = item.get("sidecar")
+                if isinstance(sc, dict) and sc.get("id"):
+                    keep.add(str(sc["id"]).lower())
+                if item.get("sidecar_id"):
+                    keep.add(str(item["sidecar_id"]).lower())
+    return keep
+
+
 def refresh_all_users(user_ids=None):
     if user_ids is None:
         ids = _list_user_ids()
@@ -1350,11 +1293,7 @@ def refresh_all_users(user_ids=None):
             seen_ids.add(uid)
             ids.append(uid)
     if not ids:
-        edition = _run_legacy_refresh(verbose=False)
-        return {
-            "users": {}, "editions": {}, "errors": {},
-            "legacy": True, "edition": edition,
-        }
+        return {"users": {}, "editions": {}, "errors": {}}
 
     ids = [str(x) for x in ids if x]
     sections_by_user = {}
@@ -1385,84 +1324,14 @@ def refresh_all_users(user_ids=None):
                 editions[uid] = fallback
             except Exception as write_exc:
                 sys.stderr.write(f"could not write fallback edition for {uid}: {write_exc}\n")
-    return {"users": editions, "editions": editions, "errors": errors, "legacy": False}
+    try:
+        all_ids = set(ids) | set(_list_user_ids())
+        storage.prune_old_sidecars(keep_ids=_referenced_sidecar_ids(all_ids))
+    except Exception as exc:
+        sys.stderr.write(f"could not prune old sidecars: {exc}\n")
+    return {"users": editions, "editions": editions, "errors": errors}
 
 
-def _run_legacy_refresh(verbose=True):
-    sections_tuple = load_sections()
-    tasks = []
-    for sec_id, _title, kind, feeds, _cap in sections_tuple:
-        for source, url, age in feeds:
-            tasks.append((sec_id, kind, source, url, age))
-
-    results = {}
-    errors = {}
-
-    def record(sec, kind, source, items, err):
-        if err:
-            errors[(sec, source)] = err
-        else:
-            errors.pop((sec, source), None)
-        results.setdefault(sec, []).extend(items)
-
-    with ThreadPoolExecutor(max_workers=10) as ex:
-        futs = {ex.submit(pull, src, url, age): (sec, kind, src)
-                for sec, kind, src, url, age in tasks}
-        for fut in as_completed(futs):
-            sec, kind, src = futs[fut]
-            source, items, err = fut.result()
-            record(sec, kind, source, items, err)
-
-    sections = []
-    curated = {"title": "Watch & Listen", "items": []}
-    seen_global = set()
-    for sec_id, title, kind, _feeds, cap in sections_tuple:
-        items = results.get(sec_id, [])
-        uniq = []
-        for it in items:
-            key = dedupe_key(it["link"])
-            if key in seen_global:
-                continue
-            seen_global.add(key)
-            uniq.append(it)
-        uniq.sort(key=lambda x: x.get("ts", 0), reverse=True)
-        if kind == "news":
-            uniq = _fair_interleave(uniq, cap)
-        if kind == "curated":
-            curated = {"title": title, "items": uniq[:cap]}
-            continue
-        if not uniq:
-            continue
-        sections.append({
-            "id": sec_id,
-            "title": title,
-            "kind": kind,
-            "items": uniq[:cap],
-        })
-
-    errors_out = ["%s/%s: %s" % (s, src, e) for (s, src), e in sorted(errors.items())]
-    feed_errors = [{"section": s, "source": src, "error": e}
-                   for (s, src), e in sorted(errors.items())]
-    now_local = datetime.now().astimezone()
-    edition = {
-        "generated": now_local.isoformat(),
-        "generated_human": now_local.strftime("%A %d %B %Y, %H:%M"),
-        "masthead_date": now_local.strftime("%A, %d %B %Y").upper(),
-        "sections": sections,
-        "curated": curated,
-        "errors": errors_out,
-        "feed_errors": feed_errors,
-    }
-    out = _legacy_edition_path()
-    out.parent.mkdir(parents=True, exist_ok=True)
-    storage.atomic_write_json(out, edition)
-    if verbose:
-        total = sum(len(s["items"]) for s in sections)
-        print("edition written: %d sections + %d curated, %d items, %d feed errors"
-              % (len(sections), len(curated["items"]), total, len(errors_out)))
-        for e in errors_out:
-            print("  !", e)
-    return edition
 
 
 def main(argv=None):
@@ -1483,15 +1352,6 @@ def main(argv=None):
         return 0
 
     result = refresh_all_users()
-    if result.get("legacy"):
-        edition = result.get("edition") or {}
-        total = sum(len(s.get("items") or []) for s in edition.get("sections") or [])
-        print(f"edition written: {len(edition.get('sections') or [])} sections, "
-              f"{total} items, {len(edition.get('feed_errors') or [])} feed errors")
-        for fe in edition.get("feed_errors") or []:
-            if isinstance(fe, str):
-                print(f"  ! {fe}")
-        return 0
     for uid, edition in (result.get("editions") or {}).items():
         total = sum(len(s.get("items") or []) for s in edition.get("sections") or [])
         print(f"edition written for {uid}: {len(edition.get('sections') or [])} sections, "

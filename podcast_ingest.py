@@ -68,9 +68,9 @@ class AudiobookshelfClient:
             headers["Authorization"] = f"Bearer {self.token}"
         if urllib.parse.urlsplit(url).scheme not in ("http", "https"):
             raise AudiobookshelfError(f"unsupported URL scheme for {path}")
-        request = urllib.request.Request(url, headers=headers, method="GET")  # nosec B310
+        request = urllib.request.Request(url, headers=headers, method="GET")  # nosec B310  # noqa: S310
         try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:  # nosec B310
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:  # nosec B310  # noqa: S310
                 raw = response.read()
         except urllib.error.HTTPError as exc:
             body_preview = ""
@@ -101,7 +101,8 @@ class AudiobookshelfClient:
         if isinstance(data, dict):
             libraries = data.get("libraries")
             if not isinstance(libraries, list):
-                libraries = data.get("results") if isinstance(data.get("results"), list) else []
+                raw_results = data.get("results")
+                libraries = raw_results if isinstance(raw_results, list) else []
         elif isinstance(data, list):
             libraries = data
         else:
@@ -356,10 +357,6 @@ def _timestamp_label(seconds: float) -> str:
     return f"{minutes:02d}:{secs:02d}"
 
 
-def _now_iso() -> str:
-    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-
-
 def _filter_lists(settings: dict) -> tuple[list[str], list[str]]:
     allow: list[str] = []
     deny: list[str] = []
@@ -414,7 +411,8 @@ def _show_allowed(show_title: str, item_id: str, allow: list[str], deny: list[st
 
 
 def _find_expanded_episode(expanded: dict, episode_id: str) -> dict:
-    media = expanded.get("media") if isinstance(expanded.get("media"), dict) else {}
+    raw_media = expanded.get("media")
+    media = raw_media if isinstance(raw_media, dict) else {}
     episodes = media.get("episodes")
     if not isinstance(episodes, list):
         episodes = expanded.get("episodes")
@@ -438,7 +436,8 @@ def _extract_audio_info(recent: dict, expanded_episode: dict) -> dict:
     for source in (recent, expanded_episode):
         audio_file = source.get("audioFile")
         if isinstance(audio_file, dict):
-            metadata = audio_file.get("metadata") if isinstance(audio_file.get("metadata"), dict) else {}
+            raw_metadata = audio_file.get("metadata")
+            metadata = raw_metadata if isinstance(raw_metadata, dict) else {}
             path = metadata.get("path") or audio_file.get("path")
             if path:
                 return {
@@ -565,12 +564,15 @@ def _extract_episode_meta(
 
 def _sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
-    with open(path, "rb") as fh:
-        while True:
-            chunk = fh.read(1024 * 1024)
-            if not chunk:
-                break
-            digest.update(chunk)
+    try:
+        with open(path, "rb") as fh:
+            while True:
+                chunk = fh.read(1024 * 1024)
+                if not chunk:
+                    break
+                digest.update(chunk)
+    except OSError as exc:
+        raise OSError(f"could not hash {path}: {exc}") from exc
     return digest.hexdigest()
 
 
@@ -598,7 +600,8 @@ def _ai_field(episode_meta: dict, key: str, default=None):
 
 def _abs_info_from_meta(episode_meta: dict) -> dict:
     meta = episode_meta if isinstance(episode_meta, dict) else {}
-    nested_abs = meta.get("abs") if isinstance(meta.get("abs"), dict) else {}
+    raw_abs = meta.get("abs")
+    nested_abs = raw_abs if isinstance(raw_abs, dict) else {}
     published_epoch, published_iso = _normalize_published(
         _ai_field(meta, "published_at")
     )
@@ -665,7 +668,7 @@ def _make_sidecar(
         digest = {
             "status": "degraded",
             "model": "show_notes",
-            "generated_at": _now_iso(),
+            "generated_at": storage.now_iso(),
             "executive_summary": abs_info.get("description") or "",
             "takeaways": [],
             "highlights": [],
@@ -702,13 +705,20 @@ def _make_sidecar(
 
 
 def _update_sidecar_metadata(sidecar: dict, abs_info: dict, audio: dict) -> dict:
-    current_abs = sidecar.get("abs") if isinstance(sidecar.get("abs"), dict) else {}
-    merged_abs = dict(current_abs)
+    raw_abs = sidecar.get("abs")
+    current_abs = raw_abs if isinstance(raw_abs, dict) else {}
+    merged_abs: dict = dict(current_abs)
     merged_abs.update(_public_abs_info(abs_info))
     if not merged_abs.get("duration_seconds"):
         merged_abs["duration_seconds"] = abs_info.get("duration_seconds") or 0
     sidecar["abs"] = merged_abs
-    current_audio = sidecar.get("audio") if isinstance(sidecar.get("audio"), dict) else {}
+    raw_audio = sidecar.get("audio")
+    current_audio = raw_audio if isinstance(raw_audio, dict) else {}
+    merged_audio: dict = dict(current_audio)
+    merged_audio.update(audio)
+    sidecar["audio"] = merged_audio
+    sidecar.setdefault("schema_version", 1)
+    return sidecar
     merged_audio = dict(current_audio)
     merged_audio.update(audio)
     sidecar["audio"] = merged_audio
@@ -727,10 +737,20 @@ def transcribe_episode(
     This is the shared helper used both by the synchronous refresh budget in
     :func:`discover_user_podcasts` and by ``backlog_worker.py``.
     """
+    if asr_client is None:
+        raise RuntimeError("asr_client unavailable")
     meta = episode_meta if isinstance(episode_meta, dict) else {}
     sidecar = storage.read_podcast_sidecar(sidecar_id)
     if not isinstance(sidecar, dict):
         abs_info = _abs_info_from_meta(meta)
+        audio_size = 0
+        audio_mtime = None
+        try:
+            audio_stat = Path(str(audio_path)).stat()
+            audio_size = int(audio_stat.st_size)
+            audio_mtime = float(audio_stat.st_mtime)
+        except OSError:
+            pass
         sidecar = _make_sidecar(
             sidecar_id,
             abs_info,
@@ -739,17 +759,16 @@ def transcribe_episode(
                 or _ai_field(meta, "audio_path")
                 or Path(str(audio_path)).name
             ),
-            size_bytes=0,
+            size_bytes=audio_size,
             sha256=str(_ai_field(meta, "audio_sha256") or ""),
-            mtime=None,
+            mtime=audio_mtime,
             status="pending",
         )
         storage.write_podcast_sidecar(sidecar_id, sidecar)
 
-    abs_info = (
-        sidecar.get("abs")
-        if isinstance(sidecar.get("abs"), dict)
-        else _abs_info_from_meta(meta)
+    raw_abs = sidecar.get("abs")
+    abs_info: dict = (
+        raw_abs if isinstance(raw_abs, dict) else _abs_info_from_meta(meta)
     )
     duration = _coerce_number(abs_info.get("duration_seconds"))
     if not duration:
@@ -757,28 +776,34 @@ def transcribe_episode(
     if not duration:
         duration = 0
 
-    transcription = (
-        sidecar.get("transcription")
-        if isinstance(sidecar.get("transcription"), dict)
-        else {}
+    raw_transcription = sidecar.get("transcription")
+    transcription: dict = (
+        raw_transcription if isinstance(raw_transcription, dict) else {}
     )
     # Reuse an already-complete transcription; only regenerate a missing digest.
     if transcription.get("status") == "ok" and transcription.get("segments"):
-        digest = sidecar.get("digest") if isinstance(sidecar.get("digest"), dict) else {}
+        raw_digest = sidecar.get("digest")
+        digest = raw_digest if isinstance(raw_digest, dict) else {}
         if digest.get("status") in ("ok", "degraded") and digest.get("executive_summary"):
             return sidecar
         summary_meta = dict(meta)
         summary_meta.setdefault("duration_seconds", duration)
         summary_meta.setdefault("episode_title", abs_info.get("episode_title") or "")
         summary_meta.setdefault("show_title", abs_info.get("show_title") or "")
-        sidecar["digest"] = asr_client.summarize_transcript(
-            transcription.get("segments") or [], summary_meta
-        )
+        try:
+            sidecar["digest"] = asr_client.summarize_transcript(
+                transcription.get("segments") or [], summary_meta
+            )
+        except Exception:
+            fallback = getattr(asr_client, "_extractive_digest", None)
+            if not callable(fallback):
+                raise
+            sidecar["digest"] = fallback(transcription.get("segments") or [], summary_meta)
         storage.write_podcast_sidecar(sidecar_id, sidecar)
         return sidecar
 
     previous_attempts = int(transcription.get("attempts") or 0)
-    result = asr_client.transcribe_audio(audio_path, duration_seconds=duration)
+    result = asr_client.transcribe_audio(str(audio_path), duration_seconds=duration)
     status = result.get("status") or "error"
     new_transcription = {
         "status": status,
@@ -788,7 +813,7 @@ def transcribe_episode(
         or transcription.get("api_mode", ""),
         "model": result.get("model") or str(config.ASR_MODEL or ""),
         "language": result.get("language") or "",
-        "transcribed_at": _now_iso() if status == "ok" else None,
+        "transcribed_at": storage.now_iso() if status == "ok" else None,
         "attempts": previous_attempts + int(result.get("attempts") or 0),
         "last_error": result.get("last_error"),
         "full_text": result.get("full_text") or "",
@@ -804,11 +829,18 @@ def transcribe_episode(
             "episode_title", abs_info.get("episode_title") or meta.get("title") or ""
         )
         summary_meta.setdefault("show_title", abs_info.get("show_title") or "")
-        sidecar["digest"] = asr_client.summarize_transcript(
-            new_transcription["segments"], summary_meta
-        )
+        try:
+            sidecar["digest"] = asr_client.summarize_transcript(
+                new_transcription["segments"], summary_meta
+            )
+        except Exception:
+            fallback = getattr(asr_client, "_extractive_digest", None)
+            if not callable(fallback):
+                raise
+            sidecar["digest"] = fallback(new_transcription["segments"], summary_meta)
     else:
-        existing_digest = sidecar.get("digest") if isinstance(sidecar.get("digest"), dict) else {}
+        raw_existing_digest = sidecar.get("digest")
+        existing_digest = raw_existing_digest if isinstance(raw_existing_digest, dict) else {}
         if not (
             existing_digest.get("status") in ("ok", "degraded")
             and existing_digest.get("executive_summary")
@@ -848,22 +880,7 @@ def _library_ids(settings: dict) -> list[str]:
     return _as_list(value)
 
 
-def _load_existing_sidecars() -> list[dict]:
-    sidecars: list[dict] = []
-    directory = storage.podcast_store_dir()
-    try:
-        entries = sorted(directory.glob("*.json"))
-    except OSError:
-        return sidecars
-    for entry in entries:
-        data = storage.read_json(entry, None)
-        if isinstance(data, dict):
-            sidecars.append(data)
-    return sidecars
-
-
 def _cache_lookup(
-    sidecars: list[dict],
     *,
     library_item_id: str,
     episode_id: str,
@@ -872,39 +889,30 @@ def _cache_lookup(
     mtime: float,
     user_id: str,
 ) -> dict | None:
-    for sidecar in sidecars:
-        abs_info = sidecar.get("abs") if isinstance(sidecar.get("abs"), dict) else {}
-        audio = sidecar.get("audio") if isinstance(sidecar.get("audio"), dict) else {}
-        same_episode = (
-            str(abs_info.get("library_item_id") or "") == str(library_item_id)
-            and str(abs_info.get("episode_id") or "") == str(episode_id)
-        )
-        same_path = relative_path and str(audio.get("relative_path") or "") == relative_path
-        if not (same_episode or same_path):
-            continue
-        if int(audio.get("size_bytes") or 0) != int(size):
-            continue
-        cached_mtime = audio.get("mtime")
-        if cached_mtime is None:
-            # Fall back to a stored "size:mtime" fingerprint string.
-            fingerprint = str(audio.get("fingerprint") or "")
-            with contextlib.suppress(ValueError):
-                if ":" in fingerprint:
-                    cached_mtime = float(fingerprint.rsplit(":", 1)[1])
-        try:
-            if cached_mtime is None or abs(float(cached_mtime) - float(mtime)) > 1e-6:
-                continue
-        except (TypeError, ValueError):
-            continue
-        stored_sha = audio.get("sha256")
-        if not stored_sha:
-            continue
-        expected_id = storage.podcast_sidecar_id(str(stored_sha), user_id=user_id)
-        sidecar_id = str(sidecar.get("id") or "").lower()
-        if sidecar_id and sidecar_id != expected_id.lower():
-            continue
-        return sidecar
-    return None
+    record = storage.lookup_podcast_index(
+        relative_path=relative_path,
+        library_item_id=library_item_id,
+        episode_id=episode_id,
+    )
+    if not record:
+        return None
+    try:
+        if int(record.get("size") or 0) != int(size):
+            return None
+        cached_mtime = record.get("mtime")
+        if cached_mtime is None or abs(float(cached_mtime) - float(mtime)) > 1e-6:
+            return None
+    except (TypeError, ValueError):
+        return None
+    stored_sha = record.get("sha256")
+    if not stored_sha:
+        return None
+    expected_id = storage.podcast_sidecar_id(str(stored_sha), user_id=user_id)
+    sidecar_id = str(record.get("sidecar_id") or "").lower()
+    if sidecar_id and sidecar_id != expected_id.lower():
+        return None
+    sidecar = storage.read_podcast_sidecar(sidecar_id)
+    return sidecar if isinstance(sidecar, dict) else None
 
 
 def _enqueue_transcribe_task(
@@ -979,13 +987,14 @@ def _read_time_minutes(summary: str, takeaways: list, highlights: list) -> int:
 
 
 def _build_card(sidecar: dict, settings: dict) -> dict:
-    abs_info = sidecar.get("abs") if isinstance(sidecar.get("abs"), dict) else {}
-    transcription = (
-        sidecar.get("transcription")
-        if isinstance(sidecar.get("transcription"), dict)
-        else {}
+    raw_abs = sidecar.get("abs")
+    abs_info: dict = raw_abs if isinstance(raw_abs, dict) else {}
+    raw_transcription = sidecar.get("transcription")
+    transcription: dict = (
+        raw_transcription if isinstance(raw_transcription, dict) else {}
     )
-    digest = sidecar.get("digest") if isinstance(sidecar.get("digest"), dict) else {}
+    raw_digest = sidecar.get("digest")
+    digest: dict = raw_digest if isinstance(raw_digest, dict) else {}
     public_url = settings.get("abs_public_url") or settings.get("abs_url") or ""
     library_id = str(abs_info.get("library_id") or "")
     library_item_id = str(abs_info.get("library_item_id") or "")
@@ -994,13 +1003,16 @@ def _build_card(sidecar: dict, settings: dict) -> dict:
     summary = _clean_text(digest.get("executive_summary"))
     if not summary:
         summary = _clean_text(abs_info.get("description"))
+    raw_takeaways = digest.get("takeaways")
+    raw_takeaways = raw_takeaways if isinstance(raw_takeaways, list) else []
     takeaways = [
         _clean_text(item)
-        for item in (digest.get("takeaways") if isinstance(digest.get("takeaways"), list) else [])
+        for item in raw_takeaways
         if _clean_text(item)
     ]
     highlights: list[dict] = []
-    raw_highlights = digest.get("highlights") if isinstance(digest.get("highlights"), list) else []
+    raw_highlights = digest.get("highlights")
+    raw_highlights = raw_highlights if isinstance(raw_highlights, list) else []
     for highlight in raw_highlights:
         if not isinstance(highlight, dict):
             continue
@@ -1025,7 +1037,8 @@ def _build_card(sidecar: dict, settings: dict) -> dict:
     sidecar_id = str(sidecar.get("id") or "")
     status = transcription.get("status") or "pending"
     summary_status = digest.get("status") or status
-    segments = transcription.get("segments") if isinstance(transcription.get("segments"), list) else []
+    raw_segments = transcription.get("segments")
+    segments = raw_segments if isinstance(raw_segments, list) else []
     asr_model = (
         transcription.get("model")
         or str(config.ASR_MODEL or "")
@@ -1060,6 +1073,9 @@ def _build_card(sidecar: dict, settings: dict) -> dict:
             "segment_count": len(segments),
         },
     }
+
+
+build_card = _build_card
 
 
 def discover_user_podcasts(
@@ -1110,7 +1126,6 @@ def discover_user_podcasts(
     shared = bool(config.SHARED_TRANSCRIPT_CACHE)
 
     expanded_cache: dict[str, dict] = {}
-    sidecar_cache = _load_existing_sidecars()
     seen_episodes: set[tuple[str, str]] = set()
     candidates: list[tuple[dict, dict]] = []
 
@@ -1187,7 +1202,7 @@ def discover_user_podcasts(
 
     cards: list[dict] = []
     remaining_budget = budget
-    for meta, expanded_episode in candidates:
+    for meta, _expanded_episode in candidates:
         try:
             library_item_id = meta["library_item_id"]
             episode_id = meta["episode_id"]
@@ -1264,23 +1279,23 @@ def discover_user_podcasts(
                             {
                                 "status": "degraded",
                                 "model": "show_notes",
-                                "generated_at": _now_iso(),
+                                "generated_at": storage.now_iso(),
                                 "executive_summary": meta["description"],
                                 "takeaways": [],
                                 "highlights": [],
                             }
                         )
                 storage.write_podcast_sidecar(sidecar_id, sidecar)
-                sidecar_cache.append(sidecar)
                 cards.append(_build_card(sidecar, settings))
                 continue
 
+            if local_path is None or stat_result is None:
+                continue
             file_size = int(stat_result.st_size)
             file_mtime = float(stat_result.st_mtime)
             abs_info_full = {**abs_info, "_published_epoch": meta.get("published_epoch")}
 
             cached_sidecar = _cache_lookup(
-                sidecar_cache,
                 library_item_id=library_item_id,
                 episode_id=episode_id,
                 relative_path=relative_path,
@@ -1335,7 +1350,6 @@ def discover_user_podcasts(
                         status="pending",
                     )
                     storage.write_podcast_sidecar(sidecar_id, sidecar)
-                    sidecar_cache.append(sidecar)
 
             transcription = sidecar.get("transcription")
             if not isinstance(transcription, dict):
@@ -1419,8 +1433,6 @@ def discover_user_podcasts(
             else:
                 storage.write_podcast_sidecar(sidecar_id, sidecar)
 
-            if not any(str(item.get("id")) == sidecar_id for item in sidecar_cache):
-                sidecar_cache.append(sidecar)
             cards.append(_build_card(sidecar, settings))
         except Exception:  # noqa: BLE001 - never raise for a single bad episode
             _ = None

@@ -603,8 +603,6 @@ html.reader-on{overflow:hidden}
   }
   function normItem(it){
     it.kind = it.kind || (it.sidecar && it.sidecar.type === 'podcast' ? 'podcast' : 'article');
-    if (!it.canonical_url && it.link) it.canonical_url = it.link;
-    if (!it.link) it.link = it.canonical_url || '';
     it.ts = itemTs(it);
     if (!it.image) it.image = it.image_url || '';
     if (!it.summary) it.summary = it.excerpt || '';
@@ -670,7 +668,7 @@ html.reader-on{overflow:hidden}
     return d.toLocaleDateString(undefined, {day:'numeric', month:'short', year:'numeric'});
   }
   function absAt(it, sec){
-    var base = safeHttp(it && (it.canonical_url || it.link));
+    var base = safeHttp(it && it.canonical_url);
     if (!base || sec === null || sec === undefined) return base;
     return base + (base.indexOf('?') >= 0 ? '&' : '?') + 't=' + Math.floor(Number(sec) || 0);
   }
@@ -684,7 +682,7 @@ html.reader-on{overflow:hidden}
   }
 
   function lead(sec, it){
-    var u = safeHttp(it.canonical_url || it.link) || '#';
+    var u = safeHttp(it.canonical_url) || '#';
     return '<section class="lead"><div>'
       + '<span class="eyebrow">' + esc(sec.title) + ' &middot; lead story</span>'
       + '<a class="t" href="' + esc(u) + '" target="_blank" rel="noopener">' + esc(it.title) + '</a>'
@@ -696,7 +694,7 @@ html.reader-on{overflow:hidden}
   function cards(items){
     var h = '<div class="' + (items.length === 2 ? 'grid2' : 'grid3') + '">';
     items.forEach(function(it){
-      var u = safeHttp(it.canonical_url || it.link) || '#';
+      var u = safeHttp(it.canonical_url) || '#';
       h += '<a class="card" href="' + esc(u) + '" target="_blank" rel="noopener">'
         + pic(it.image, '', '', false)
         + '<span class="eyebrow tight">' + esc(it.source) + '</span>'
@@ -711,7 +709,7 @@ html.reader-on{overflow:hidden}
   function columns(items){
     var h = '<div class="newsprint">';
     items.forEach(function(it){
-      var u = safeHttp(it.canonical_url || it.link) || '#';
+      var u = safeHttp(it.canonical_url) || '#';
       var badge = articleBadge(it), pub = publishedSpan(it), rt = readTimeSpan(it);
       h += '<a class="np" href="' + esc(u) + '" target="_blank" rel="noopener">'
         + '<span class="src">' + esc(it.source) + '</span>'
@@ -730,13 +728,11 @@ html.reader-on{overflow:hidden}
     if (st === 'ok') return {label:'Transcript ready', cls:'full'};
     if (st === 'missing_audio') return {label:'Transcript pending', cls:'pending', note:'Audio file unavailable' };
     if (st === 'error') return {label:'Transcript pending', cls:'pending', note:'Transcription retrying' };
-    if (st === 'pending') return {label:'Transcript pending', cls:'pending'};
-    if (!st) return {label:'Transcript pending', cls:'pending'};
     return {label:'Transcript pending', cls:'pending'};
   }
   function highlightMomentHtml(it, key, h){
     var ts = h.timestamp_label || fmtTimestamp(h.start_sec);
-    var abs = safeHttp(h.abs_url) || (safeHttp(it.canonical_url || it.link) ? absAt(it, h.start_sec) : '');
+    var abs = safeHttp(h.abs_url) || (safeHttp(it.canonical_url) ? absAt(it, h.start_sec) : '');
     var start = (h.start_sec !== null && h.start_sec !== undefined) ? String(h.start_sec) : '';
     var out = '<li class="pod-moment"><div class="pod-moment-head">';
     if (abs) out += '<a class="pod-ts" href="' + esc(abs) + '" target="_blank" rel="noopener" aria-label="Listen at ' + esc(ts) + ' in Audiobookshelf">' + esc(ts) + ' \u2197</a>';
@@ -752,7 +748,7 @@ html.reader-on{overflow:hidden}
     var key = 'p' + (++podSeq);
     PODS[key] = it;
     var show = it.source || (it.abs && it.abs.show_title) || '';
-    var link = safeHttp(it.canonical_url || it.link);
+    var link = safeHttp(it.canonical_url);
     var st = podcastStatus(it);
     var published = fmtPublished(it);
     var h = '<article class="pod-card" aria-labelledby="pod-' + esc(key) + '">';
@@ -869,7 +865,7 @@ html.reader-on{overflow:hidden}
     secs.forEach(function(sec){ sec.items.forEach(function(it){
       if ((sec.kind === 'podcasts' || sec.kind === 'podcast') && !it.kind) it.kind = 'podcast';
       normItem(it);
-      if(!isPodcast(it) && safeHttp(it.canonical_url || it.link)) LINKS[it.canonical_url || it.link] = it;
+      if(!isPodcast(it) && safeHttp(it.canonical_url)) LINKS[it.canonical_url] = it;
     }); });
 
     var chips = '', body = '';
@@ -908,8 +904,8 @@ html.reader-on{overflow:hidden}
 
     // Diversions may have arrived first: keep its chip at the end
     if (dvBox && !dvBox.hidden) chips += '<a href="#diversions">Diversions</a>';
-    document.getElementById('chips').innerHTML = chips;
-    content.innerHTML = body;
+    setSafeHtml(document.getElementById('chips'), chips);
+    setSafeHtml(content, body);
     // the footer's Sport shortcut only when there is a sport desk to jump to
     document.getElementById('sportLink').hidden = !document.getElementById('sport');
 
@@ -997,15 +993,7 @@ html.reader-on{overflow:hidden}
     return parsed.body.innerHTML;
   }
   function articleBodyHtml(res){
-    if (res && res.body_html) return sanitizeArticleHtml(res.body_html);
-    if (res && res.body_text) {
-      return String(res.body_text).split(/\n{2,}/).map(function(p){
-        p = p.trim();
-        return p ? '<p>' + esc(p) + '</p>' : '';
-      }).join('');
-    }
-    if (res && res.html) return sanitizeArticleHtml(res.html);
-    return '';
+    return (res && res.html) ? sanitizeArticleHtml(res.html) : '';
   }
   function statusWord(st){
     var m = {ok:'Full text', degraded:'Summary only', pending:'Extracting...', paywalled:'Paywalled', blocked:'Blocked', error:'Summary only'};
@@ -1017,7 +1005,7 @@ html.reader-on{overflow:hidden}
     rdBy.textContent = '';
     var h = '';
     if (it.summary || it.excerpt) h += '<p class="rd-stand">' + esc(it.summary || it.excerpt) + '</p>';
-    var link = safeHttp(u) || safeHttp(it.canonical_url || it.link);
+    var link = safeHttp(u) || safeHttp(it.canonical_url);
     h += '<p class="rd-note">' + esc(why) +
       (link ? ' <a href="' + esc(link) + '" target="_blank" rel="noopener">Read it at ' + esc(it.source || 'the source') + ' \u2197</a>' : '') + '</p>';
     setSafeHtml(rdBody, h);
@@ -1026,7 +1014,7 @@ html.reader-on{overflow:hidden}
   function rdPaintItem(res, it, u, tok){
     if(tok !== rdToken) return;
     it = it || {};
-    if(!res || (res.ok === false && !(res.body_html || res.body_text || res.html))){
+    if(!res || (res.ok === false && !res.html)){
       var why = (res && res.reason === 'short-or-gated')
         ? 'This outlet keeps the full text behind its own gate \u2014 the wire copy below is what we can print honestly.'
         : 'The reader could not fetch this story.';
@@ -1047,7 +1035,7 @@ html.reader-on{overflow:hidden}
       var sum = it.summary || it.excerpt || '';
       body = sum ? '<p class="rd-stand">' + esc(sum) + '</p>' : '<p class="rd-note">The extracted edition came back empty.</p>';
     }
-    var orig = safeHttp(res.canonical_url || res.final_url || it.canonical_url || it.link || u);
+    var orig = safeHttp(it.canonical_url || u);
     var origHtml = orig ? '<p class="rd-note rd-orig"><a href="' + esc(orig) + '" target="_blank" rel="noopener">Open original at ' +
       esc(it.source || 'the source') + ' \u2197</a></p>' : '';
     setSafeHtml(rdBody, provHtml + body + origHtml);
@@ -1127,7 +1115,7 @@ html.reader-on{overflow:hidden}
   }
   function modalHighlightHtml(it, h, canJump){
     var ts = h.timestamp_label || fmtTimestamp(h.start_sec);
-    var abs = safeHttp(h.abs_url) || (safeHttp(it.canonical_url || it.link) ? absAt(it, h.start_sec) : '');
+    var abs = safeHttp(h.abs_url) || (safeHttp(it.canonical_url) ? absAt(it, h.start_sec) : '');
     var out = '<li class="tr-highlight"><div class="tr-highlight-head">';
     if (abs) out += '<a class="pod-ts" href="' + esc(abs) + '" target="_blank" rel="noopener" aria-label="Listen at ' + esc(ts) + ' in Audiobookshelf">' + esc(ts) + ' \u2197</a>';
     else out += '<span class="pod-ts">' + esc(ts) + '</span>';
@@ -1155,7 +1143,7 @@ html.reader-on{overflow:hidden}
     if (!maybeTs && absMeta.published_at) { var pdt = Date.parse(absMeta.published_at); if (!isNaN(pdt)) maybeTs = pdt / 1000; }
     var pub = maybeTs ? new Date(maybeTs * 1000).toLocaleDateString(undefined, {day:'numeric', month:'short', year:'numeric'}) : '';
     var dur = it.duration_seconds || absMeta.duration_seconds;
-    var absLink = safeHttp(it.canonical_url || it.link);
+    var absLink = safeHttp(it.canonical_url);
     var byBits = [];
     if (pub) byBits.push(esc(pub));
     if (dur) byBits.push(esc(fmtDuration(dur)));
@@ -1377,7 +1365,7 @@ html.reader-on{overflow:hidden}
         (d.rain != null ? '<span class="wx-rain">' + d.rain + '% rain</span>' : '') + '</li>';
     });
     html += '</ul><a class="wx-src" href="https://open-meteo.com/" rel="noopener" target="_blank">Weather: Open-Meteo</a>';
-    row.innerHTML = html;
+    setSafeHtml(row, html);
     row.setAttribute('aria-label', 'Weather for ' + (w.place || 'your area') + ', in ' + (w.unit === 'F' ? 'Fahrenheit' : 'Celsius'));
     row.hidden = false;
   }
@@ -1490,11 +1478,11 @@ html.reader-on{overflow:hidden}
     if (typeof cur !== 'string' || cur.length !== 81) cur = given;
     cur = cur.split('');
     var sel = given.indexOf('0'); if (sel < 0) sel = 0;
-    el.innerHTML = head('Sudoku · ' + s.level, '') +
+    setSafeHtml(el, head('Sudoku · ' + s.level, '') +
       '<div class="sdk" role="grid" aria-label="Sudoku, ' + esc(s.level) + '"></div>' +
       '<div class="pad" aria-label="Numbers"></div>' +
       '<div class="dv-act"><button type="button" data-a="check">Check</button><button type="button" data-a="clear">Start again</button>' +
-      '<span class="dv-msg" role="status"></span></div>';
+      '<span class="dv-msg" role="status"></span></div>');
     var grid = el.querySelector('.sdk'), pad = el.querySelector('.pad'), msg = el.querySelector('.dv-msg');
     var cells = [];
     for (var i = 0; i < 81; i++) {
@@ -1597,7 +1585,7 @@ html.reader-on{overflow:hidden}
     var guesses = (saved.guesses || []).filter(function(g){ return /^[a-z]{5}$/.test(g); }).slice(0, 6), typing = '';
     var rows = '', keys = ['qwertyuiop', 'asdfghjkl', '+zxcvbnm-'];
     for (var r = 0; r < 6; r++) rows += '<div class="wg-row">' + new Array(6).join('<div class="wg-t"></div>') + '</div>';
-    el.innerHTML = head('Five-letter word · No. ' + (+w.no), '') +
+    setSafeHtml(el, head('Five-letter word · No. ' + (+w.no), '') +
       '<div class="wg" tabindex="0" aria-label="Five-letter word game. Type a word and press Enter.">' +
       '<div class="wg-board">' + rows + '</div><p class="dv-msg" role="status"></p><div class="wg-keys">' +
       keys.map(function(line){
@@ -1606,7 +1594,7 @@ html.reader-on{overflow:hidden}
           if (c === '-') return '<button type="button" tabindex="-1" class="wg-k wide" data-k="Backspace" aria-label="Delete">⌫</button>';
           return '<button type="button" tabindex="-1" class="wg-k" data-k="' + c + '">' + c + '</button>';
         }).join('') + '</div>';
-      }).join('') + '</div></div>';
+      }).join('') + '</div></div>');
     var game = el.querySelector('.wg'), msg = el.querySelector('.dv-msg');
     var rowEls = el.querySelectorAll('.wg-row');
     function over(){ return guesses.length >= 6 || guesses[guesses.length - 1] === word; }
@@ -1674,7 +1662,7 @@ html.reader-on{overflow:hidden}
     d.order.forEach(function(p){
       h += '<article class="dv-item' + (p === 'comic' || p === 'picture' ? ' dv-wide' : '') + '" id="dv-' + p + '"></article>';
     });
-    dvBox.innerHTML = h + '</div>';
+    setSafeHtml(dvBox, h + '</div>');
     var fill = {comic: dvComic, onthisday: dvDay, sky: dvSky, picture: dvPicture};
     d.order.forEach(function(p){
       var el = document.getElementById('dv-' + p);

@@ -372,11 +372,6 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
       <div class="sec-head"><h2 id="hSchedule">Printing schedule</h2></div>
       <div class="row2">
         <div>
-          <label class="f"><span>Re-print when the edition is older than</span>
-            <span class="unit"><input type="number" id="ttl" min="0" max="10080" step="1"><em>minutes</em></span></label>
-          <p class="note">Checked on startup and once a minute. Use 0 to print only when someone presses Refresh.</p>
-        </div>
-        <div>
           <label class="f"><span>Minimum gap between refreshes</span>
             <span class="unit"><input type="number" id="cooldown" min="1" max="1440" step="1"><em>minutes</em></span></label>
           <p class="note">Stops visitors hammering the feeds through the Refresh button. Saving with &ldquo;re-print now&rdquo; skips it.</p>
@@ -630,7 +625,6 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     var tokenConfigured = ('abs_token_configured' in d) ? !!d.abs_token_configured : !!prev.absTokenConfigured;
     if (tokenJustSaved) tokenConfigured = true;
     state = {
-      ttl: Math.round((d.fetch_ttl_seconds || 0) / 60),
       cooldown: Math.round((d.refresh_cooldown_seconds || 0) / 60),
       sections: JSON.parse(JSON.stringify(d.sections || [])),
       custom: !!d.custom_feeds,
@@ -647,7 +641,6 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     if (d.diversions_options) divOptions = d.diversions_options;
     feedErrors = d.feed_errors || {};
     if (d.catalog) catalog = d.catalog;
-    $('ttl').value = state.ttl;
     $('cooldown').value = state.cooldown;
     $('lastEdition').textContent = d.edition_generated ? 'Last printed ' + printedAt(d) : 'No edition yet';
     renderDesks();
@@ -973,7 +966,6 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     if (!window.confirm('Replace your feed list with the built-in one? This happens when you save.')) return;
     save(false, true);
   });
-  $('ttl').addEventListener('input', function(){ setDirty(true); });
   $('cooldown').addEventListener('input', function(){ setDirty(true); });
 
   /* ── weather ── */
@@ -1334,7 +1326,6 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
       var dr = d.draft, said;
       if (importMode() === 'replace') {
         state.sections = dr.sections;
-        if ('fetch_ttl_seconds' in dr) $('ttl').value = Math.round(dr.fetch_ttl_seconds / 60);
         if ('refresh_cooldown_seconds' in dr) $('cooldown').value = Math.round(dr.refresh_cooldown_seconds / 60);
         if ('weather' in dr) { state.weather = dr.weather; if (dr.weather) state.wxUnit = dr.weather.unit; }
         if (dr.diversions) state.diversions = dr.diversions;
@@ -1380,7 +1371,6 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     var tokenField = $('absToken');
     var newToken = tokenField && !tokenField.disabled ? tokenField.value.trim() : '';
     var body = {
-      fetch_ttl_seconds: Math.round(Number($('ttl').value) * 60),
       refresh_cooldown_seconds: Math.round(Number($('cooldown').value) * 60),
       sections: restore ? null : state.sections,
       weather: state.weather,

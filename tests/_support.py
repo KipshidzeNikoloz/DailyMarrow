@@ -65,5 +65,5 @@ def reset_server_state():
         s._setup_code["code"] = ""
     if isinstance(getattr(s, "_edition_state", None), dict):
         s._edition_state.update(mtime=0.0, links=set(), hosts=set(), generated="")
-    if isinstance(getattr(s, "_refresh_state", None), dict):
-        s._refresh_state.update(running=False, last_rc=None, last_started=0.0)
+    if isinstance(getattr(s, "_refresh_states", None), dict):
+        s._refresh_states.clear()

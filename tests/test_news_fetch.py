@@ -136,11 +136,7 @@ class NewsFetchCase(unittest.TestCase):
 
 
 class DefaultTemplateTest(NewsFetchCase):
-    def test_default_feeds_json_matches_builtin_sections(self):
-        template_path = ROOT / "default_feeds.json"
-        self.assertTrue(template_path.is_file())
-        data = json.loads(template_path.read_text("utf-8"))
-        self.assertEqual(data["sections"], nf.sections_to_json(nf.DEFAULT_SECTIONS))
+    def test_default_template_matches_builtin_sections(self):
         self.assertEqual(nf.default_sections_template(), nf.sections_to_json(nf.DEFAULT_SECTIONS))
 
     def test_new_user_without_settings_uses_template(self):
@@ -188,7 +184,6 @@ class MultiUserTest(NewsFetchCase):
                 self.fake_extractor(fake_extract):
             result = nf.refresh_all_users()
 
-        self.assertFalse(result["legacy"])
         self.assertEqual(set(result["editions"]), {"alice", "bob"})
         # Every unique URL was fetched exactly once across both accounts.
         self.assertEqual(fetcher.calls.count(shared_url), 1)
@@ -221,9 +216,9 @@ class MultiUserTest(NewsFetchCase):
             self.assertTrue(ed["lead_story"]["$ref"].startswith("#/sections/"))
             for item in ed["sections"][0]["items"]:
                 self.assertEqual(item["kind"], "article")
-                self.assertIn("link", item)
-                self.assertIn("published", item)
                 self.assertIn("published_at", item)
+                self.assertNotIn("link", item)
+                self.assertNotIn("published", item)
                 self.assertIn("source_feed_url", item)
                 self.assertIn("read_time_minutes", item)
                 self.assertIn("excerpt", item)
@@ -232,7 +227,6 @@ class MultiUserTest(NewsFetchCase):
                 self.assertTrue(item["canonical_url"].startswith("https://"))
         self.assertEqual(alice_ed["stats"]["articles_total"], 3)
         self.assertEqual(alice_ed["stats"]["articles_fulltext_ok"], 3)
-        self.assertEqual(alice_ed["stats"]["articles_full_text_ok"], 3)
         self.assertEqual(bob_ed["stats"]["articles_total"], 2)
 
         alice_state = storage.load_user_state("alice")
@@ -464,8 +458,7 @@ class PodcastTest(NewsFetchCase):
         self.assertEqual(edition["stats"]["podcasts_pending"], 1)
         self.assertEqual(edition["stats"]["articles_total"], 1)
         state = storage.load_user_state("grace")
-        self.assertIn("pod_a1", state["seen_podcast_ids"])
-        self.assertIn(sid3, state["seen_podcast_ids"])
+        self.assertIn("last_fetch", state)
 
     def test_podcast_failure_isolation_and_missing_module(self):
         feed_url = "https://news.example/rss"
@@ -550,20 +543,11 @@ class ResilienceTest(NewsFetchCase):
         self.assertTrue(calls)
         self.assertGreaterEqual(len(calls), 5)
 
-    def test_cli_main_legacy_fallback_without_users(self):
-        settings_path = config.NEWS_DIR / "settings.json"
-        settings_path.write_text(json.dumps({"sections": [
-            {"id": "world", "title": "World", "kind": "news", "cap": 5, "feeds": [
-                {"name": "Wire", "url": "https://ok.example/rss", "max_age_hours": 48}]},
-        ]}), "utf-8")
-        xml = rss_xml([("Legacy", "https://news.example/legacy", recent(1), "legacy summary long enough for the test")])
-        with mock.patch.object(nf, "fetch", side_effect=FakeFeedFetcher({"https://ok.example/rss": xml})), \
-                contextlib.redirect_stdout(io.StringIO()):
+    def test_cli_main_without_users_is_a_noop(self):
+        with contextlib.redirect_stdout(io.StringIO()):
             rc = nf.main([])
         self.assertEqual(rc, 0)
-        ed = json.loads((config.NEWS_DIR / "edition.json").read_text("utf-8"))
-        self.assertEqual(ed["sections"][0]["items"][0]["title"], "Legacy")
-        self.assertNotIn("schema_version", ed)
+        self.assertFalse((config.NEWS_DIR / "edition.json").exists())
 
     def test_cli_main_user_flag_writes_user_edition(self):
         feed_url = "https://ok.example/rss"

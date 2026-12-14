@@ -43,6 +43,8 @@ _ORIG: dict[str, Any] = {}
 def setUpModule():
     global SERVER, PORT, NEWS_DIR
     _ORIG.update(
+        PBKDF2_ITERATIONS=auth.PBKDF2_ITERATIONS,
+        VAULT_ITERATIONS=auth._VAULT_ITERATIONS,
         NEWS_DIR=config.NEWS_DIR,
         STATIC_DIR=config.STATIC_DIR,
         MARROW_SECRET_KEY=config.MARROW_SECRET_KEY,
@@ -53,6 +55,8 @@ def setUpModule():
         ABS_ALLOW_SHARED_DEFAULT_TOKEN=config.ABS_ALLOW_SHARED_DEFAULT_TOKEN,
         TRUSTED=os.environ.get("NEWS_TRUSTED_PROXIES"),
     )
+    auth.PBKDF2_ITERATIONS = 10_000
+    auth._VAULT_ITERATIONS = 10_000
     NEWS_DIR = Path(tempfile.mkdtemp(prefix="dm-server-test-"))
     config.NEWS_DIR = NEWS_DIR
     config.STATIC_DIR = REPO
@@ -74,6 +78,8 @@ def tearDownModule():
         SERVER.server_close()
     if NEWS_DIR is not None:
         shutil.rmtree(NEWS_DIR, ignore_errors=True)
+    auth.PBKDF2_ITERATIONS = _ORIG["PBKDF2_ITERATIONS"]
+    auth._VAULT_ITERATIONS = _ORIG["VAULT_ITERATIONS"]
     config.NEWS_DIR = _ORIG["NEWS_DIR"]
     config.STATIC_DIR = _ORIG["STATIC_DIR"]
     config.MARROW_SECRET_KEY = _ORIG["MARROW_SECRET_KEY"]
@@ -883,7 +889,7 @@ class RefreshTests(ServerTestCase):
             deadline = 0
             import time as _time
 
-            while news_server._refresh_state["running"] and deadline < 50:
+            while news_server._refresh_snapshot(ADMIN)["running"] and deadline < 50:
                 _time.sleep(0.05)
                 deadline += 1
             r2 = self.request(
@@ -900,6 +906,49 @@ class RefreshTests(ServerTestCase):
             self.assertFalse(r3.json["running"])
             self.assertEqual(r3.json["last_rc"], 0)
         self.assertEqual(called, [ADMIN])
+
+    def test_healthz_and_per_user_refresh_status(self):
+        r = self.request("GET", "/healthz")
+        self.assertEqual(r.status, 200)
+        self.assertEqual(r.json, {"ok": True})
+        r = self.request("GET", "/refresh-status")
+        self.assertEqual(r.status, 401)
+
+        cookie_a, _ = self.login(ADMIN, ADMIN_PW)
+        cookie_b, _ = self.login(USER, USER_PW)
+        with news_server._refresh_lock:
+            state = news_server._refresh_state_for(ADMIN)
+            state["running"] = True
+            state["last_error"] = "boom"
+
+        r = self.request("GET", "/refresh-status", cookie=cookie_b)
+        self.assertEqual(r.status, 200)
+        self.assertFalse(r.json["running"])
+        self.assertIsNone(r.json["last_error"])
+        self.assertNotIn("user_id", r.json)
+
+        r = self.request("GET", "/api/refresh-status", cookie=cookie_a)
+        self.assertEqual(r.status, 200)
+        self.assertTrue(r.json["running"])
+        self.assertEqual(r.json["last_error"], "boom")
+
+
+class WeatherCacheTests(ServerTestCase):
+    def test_weather_cache_is_keyed_by_location(self):
+        calls = []
+
+        def fake_forecast(loc):
+            calls.append((loc["latitude"], loc["longitude"]))
+            return {"enabled": True, "place": loc["name"]}
+
+        a = {"weather": {"name": "A", "latitude": 1.0, "longitude": 2.0, "unit": "celsius"}}
+        b = {"weather": {"name": "B", "latitude": 3.0, "longitude": 4.0, "unit": "celsius"}}
+        with mock.patch.object(news_server, "_fetch_forecast", side_effect=fake_forecast):
+            self.assertEqual(news_server._weather(a)["place"], "A")
+            self.assertEqual(news_server._weather(b)["place"], "B")
+            self.assertEqual(news_server._weather(a)["place"], "A")
+            self.assertEqual(news_server._weather(b)["place"], "B")
+        self.assertEqual(calls, [(1.0, 2.0), (3.0, 4.0)])
 
 
 class StaticAndHeadersTests(ServerTestCase):

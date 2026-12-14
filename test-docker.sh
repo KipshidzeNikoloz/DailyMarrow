@@ -66,8 +66,10 @@ esac
 code=$(curl -s -o /dev/null -w "%{http_code}" "$BASE/api/settings")
 [ "$code" = "401" ] && pass "Settings API locked without session" || fail "Settings API returned $code, expected 401"
 
-curl -fs "$BASE/refresh-status" | python3 -c "import json,sys; assert 'running' in json.load(sys.stdin)" \
-    && pass "Refresh status is JSON" || fail "Refresh status invalid"
+curl -fs "$BASE/healthz" | python3 -c "import json,sys; assert json.load(sys.stdin).get('ok') is True" \
+    && pass "Health endpoint is JSON" || fail "Health endpoint invalid"
+code=$(curl -s -o /dev/null -w "%{http_code}" "$BASE/refresh-status")
+[ "$code" = "401" ] && pass "Refresh status requires authentication" || fail "Refresh status returned $code, expected 401"
 
 login_body=$(python3 -c 'import json,sys; print(json.dumps({"username": sys.argv[1], "password": sys.argv[2]}))' "$ADMIN_USER" "$ADMIN_PASS")
 login_resp=$(curl -fs -c "$COOKIE_JAR" -H "Content-Type: application/json" -d "$login_body" "$BASE/login" || true)

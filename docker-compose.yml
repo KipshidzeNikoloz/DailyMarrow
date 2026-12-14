@@ -16,7 +16,7 @@ services:
     environment:
       NEWS_DIR: /data
       PORT: 8080
-      NEWS_HOST: 0.0.0.0
+      HOST: 0.0.0.0
       MARROW_SECRET_KEY: ${MARROW_SECRET_KEY:?set MARROW_SECRET_KEY in .env}
       BOOTSTRAP_ADMIN_USER: ${BOOTSTRAP_ADMIN_USER:-admin}
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}

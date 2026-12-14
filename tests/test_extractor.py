@@ -185,9 +185,7 @@ class PaywallHandling(TestBase):
     def test_dom_paywall_marker_with_short_text_degrades(self):
         feed = "RSS lede survives the paywall."
         html_text = fixture("paywall_dom.html")
-        self.assertTrue(extractor._detect_paywall(html_text, 200, "short teaser"))
-        self.assertFalse(extractor._detect_paywall(html_text, 200, "word " * 200))
-        self.assertTrue(extractor._detect_paywall("<html></html>", 402, ""))
+        self.assertTrue(extractor._has_paywall_marker(html_text))
 
         fetcher = FakeFetcher(FakeResult(html_text, url=STORY_URL))
         sidecar = extractor.extract_article(STORY_URL, feed, fetcher=fetcher)

@@ -12,3 +12,5 @@ empty_podcasts/
 __pycache__/
 *.pyc
 *.pyo
+.ruff_cache/
+.pytest_cache/

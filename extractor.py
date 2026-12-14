@@ -13,10 +13,10 @@ from __future__ import annotations
 
 import html as html_lib
 import html.parser
-import ipaddress
 import json
 import logging
 import re
+import threading
 import time
 import urllib.parse
 
@@ -25,6 +25,23 @@ import security
 import storage
 
 log = logging.getLogger(__name__)
+
+_ROBOTS_CACHES: dict[tuple[bool, bool], security.RobotsCache] = {}
+_ROBOTS_LOCK = threading.Lock()
+
+
+def _default_robots_cache(allow_loopback: bool) -> security.RobotsCache:
+    """Return the shared robots cache for this loopback/respect policy."""
+    key = (bool(allow_loopback), bool(config.RESPECT_ROBOTS_TXT))
+    with _ROBOTS_LOCK:
+        cache = _ROBOTS_CACHES.get(key)
+        if cache is None:
+            cache = security.RobotsCache(
+                allow_loopback=bool(allow_loopback),
+                respect=bool(config.RESPECT_ROBOTS_TXT),
+            )
+            _ROBOTS_CACHES[key] = cache
+        return cache
 
 # --------------------------------------------------------------------------
 # General helpers
@@ -205,41 +222,56 @@ ARTICLE_TYPE_NAMES = {
 }
 
 
-class _ScriptCollector(html.parser.HTMLParser):
+class _DocumentScanner(html.parser.HTMLParser):
+    """Single pass over the HTML collecting meta, title/h1 and JSON-LD."""
+
     def __init__(self) -> None:
         super().__init__(convert_charrefs=False)
+        self.meta: list[tuple[str, str]] = []
+        self.title_parts: list[str] = []
+        self.h1_parts: list[str] = []
         self.blocks: list[str] = []
+        self._in_title = 0
+        self._in_h1 = 0
         self._in_ld = False
         self._buf: list[str] = []
 
     def handle_starttag(self, tag, attrs) -> None:
-        if tag.lower() != "script":
-            return
+        tag = tag.lower()
         ad = {str(k).lower(): (v or "") for k, v in attrs}
-        ctype = (ad.get("type") or "").strip().lower()
-        if "ld+json" in ctype:
-            self._in_ld = True
-            self._buf = []
+        if tag == "meta":
+            key = (ad.get("property") or ad.get("name") or ad.get("itemprop") or "").strip().lower()
+            content = (ad.get("content") or "").strip()
+            if key and content:
+                self.meta.append((key, content))
+        elif tag == "title":
+            self._in_title += 1
+        elif tag == "h1":
+            self._in_h1 += 1
+        elif tag == "script":
+            ctype = (ad.get("type") or "").strip().lower()
+            if "ld+json" in ctype:
+                self._in_ld = True
+                self._buf = []
 
     def handle_endtag(self, tag) -> None:
-        if tag.lower() == "script" and self._in_ld:
+        tag = tag.lower()
+        if tag == "title" and self._in_title:
+            self._in_title -= 1
+        elif tag == "h1" and self._in_h1:
+            self._in_h1 -= 1
+        elif tag == "script" and self._in_ld:
             self.blocks.append("".join(self._buf))
             self._in_ld = False
             self._buf = []
 
     def handle_data(self, data) -> None:
+        if self._in_title:
+            self.title_parts.append(data)
+        if self._in_h1:
+            self.h1_parts.append(data)
         if self._in_ld:
             self._buf.append(data)
-
-
-def _raw_jsonld_blocks(html_text: str) -> list[str]:
-    parser = _ScriptCollector()
-    try:
-        parser.feed(html_text or "")
-        parser.close()
-    except Exception as exc:  # pragma: no cover
-        log.debug("JSON-LD script scan failed: %s", exc)
-    return parser.blocks
 
 
 def _loads_jsonld(raw: str):
@@ -277,8 +309,9 @@ def _loads_jsonld(raw: str):
     return None
 
 
-def _iter_jsonld_objects(html_text: str):
-    for block in _raw_jsonld_blocks(html_text):
+def _flatten_jsonld_objects(blocks: list[str]) -> list[dict]:
+    objects: list[dict] = []
+    for block in blocks:
         parsed = _loads_jsonld(block)
         if parsed is None:
             continue
@@ -286,7 +319,7 @@ def _iter_jsonld_objects(html_text: str):
         while stack:
             current = stack.pop()
             if isinstance(current, dict):
-                yield current
+                objects.append(current)
                 for value in current.values():
                     if isinstance(value, (dict, list)):
                         stack.append(value)
@@ -294,6 +327,24 @@ def _iter_jsonld_objects(html_text: str):
                 for item in reversed(current):
                     if isinstance(item, (dict, list)):
                         stack.append(item)
+    return objects
+
+
+def _iter_jsonld_objects(html_text: str, doc: dict | None = None):
+    objects = doc.get("jsonld_objects") if isinstance(doc, dict) else None
+    if not isinstance(objects, list):
+        objects = _flatten_jsonld_objects(_scan_blocks(html_text))
+    yield from objects
+
+
+def _scan_blocks(html_text: str) -> list[str]:
+    parser = _DocumentScanner()
+    try:
+        parser.feed(html_text or "")
+        parser.close()
+    except Exception as exc:  # pragma: no cover
+        log.debug("document scan failed: %s", exc)
+    return list(parser.blocks)
 
 
 def _is_article_object(obj: dict) -> bool:
@@ -336,8 +387,8 @@ def _jsonld_author(value) -> str:
     return ""
 
 
-def _jsonld_not_free(html_text: str) -> bool:
-    for obj in _iter_jsonld_objects(html_text):
+def _jsonld_not_free(html_text: str, doc: dict | None = None) -> bool:
+    for obj in _iter_jsonld_objects(html_text, doc):
         if "isAccessibleForFree" not in obj:
             continue
         value = obj.get("isAccessibleForFree")
@@ -350,10 +401,10 @@ def _jsonld_not_free(html_text: str) -> bool:
     return False
 
 
-def _extract_jsonld(html_text: str) -> dict | None:
+def _extract_jsonld(html_text: str, doc: dict | None = None) -> dict | None:
     best: dict | None = None
     best_len = 0
-    for obj in _iter_jsonld_objects(html_text):
+    for obj in _iter_jsonld_objects(html_text, doc):
         if not _is_article_object(obj):
             continue
         body = obj.get("articleBody")
@@ -384,42 +435,6 @@ def _extract_jsonld(html_text: str) -> dict | None:
 # --------------------------------------------------------------------------
 
 
-class _MetaCollector(html.parser.HTMLParser):
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self.meta: list[tuple[str, str]] = []
-        self.title_parts: list[str] = []
-        self.h1_parts: list[str] = []
-        self._in_title = 0
-        self._in_h1 = 0
-
-    def handle_starttag(self, tag, attrs) -> None:
-        tag = tag.lower()
-        ad = {str(k).lower(): (v or "") for k, v in attrs}
-        if tag == "meta":
-            key = (ad.get("property") or ad.get("name") or ad.get("itemprop") or "").strip().lower()
-            content = (ad.get("content") or "").strip()
-            if key and content:
-                self.meta.append((key, content))
-        elif tag == "title":
-            self._in_title += 1
-        elif tag == "h1":
-            self._in_h1 += 1
-
-    def handle_endtag(self, tag) -> None:
-        tag = tag.lower()
-        if tag == "title" and self._in_title:
-            self._in_title -= 1
-        elif tag == "h1" and self._in_h1:
-            self._in_h1 -= 1
-
-    def handle_data(self, data) -> None:
-        if self._in_title:
-            self.title_parts.append(data)
-        if self._in_h1:
-            self.h1_parts.append(data)
-
-
 def _clean_title(raw: str, *, strip_suffix: bool = False) -> str:
     value = _clean_inline_text(html_lib.unescape(raw or ""))
     if not value:
@@ -429,17 +444,17 @@ def _clean_title(raw: str, *, strip_suffix: bool = False) -> str:
     return value[:300]
 
 
-def _extract_document_meta(html_text: str) -> dict:
-    parser = _MetaCollector()
+def _scan_document(html_text: str) -> dict:
+    parser = _DocumentScanner()
     try:
         parser.feed(html_text or "")
         parser.close()
     except Exception as exc:  # pragma: no cover
-        log.debug("HTML metadata scan failed: %s", exc)
+        log.debug("HTML document scan failed: %s", exc)
     meta_by_key: dict[str, str] = {}
     for key, value in parser.meta:
         meta_by_key.setdefault(key, value)
-
+    jsonld_objects = _flatten_jsonld_objects(parser.blocks)
     title = ""
     for key in ("og:title", "twitter:title"):
         if meta_by_key.get(key):
@@ -447,7 +462,7 @@ def _extract_document_meta(html_text: str) -> dict:
             if title:
                 break
     if not title:
-        for obj in _iter_jsonld_objects(html_text):
+        for obj in jsonld_objects:
             if not _is_article_object(obj):
                 continue
             candidate = obj.get("headline") or obj.get("name")
@@ -458,7 +473,6 @@ def _extract_document_meta(html_text: str) -> dict:
         title = _clean_title("".join(parser.h1_parts))
     if not title and parser.title_parts:
         title = _clean_title("".join(parser.title_parts), strip_suffix=True)
-
     byline = ""
     for key in (
         "article:author",
@@ -474,13 +488,24 @@ def _extract_document_meta(html_text: str) -> dict:
             if byline:
                 break
     if not byline:
-        for obj in _iter_jsonld_objects(html_text):
+        for obj in jsonld_objects:
             if not _is_article_object(obj):
                 continue
             byline = _jsonld_author(obj.get("author"))[:200]
             if byline:
                 break
-    return {"title": title, "byline": byline}
+    return {
+        "meta": meta_by_key,
+        "jsonld_objects": jsonld_objects,
+        "title": title,
+        "byline": byline,
+    }
+
+
+def _extract_document_meta(html_text: str, doc: dict | None = None) -> dict:
+    if not isinstance(doc, dict):
+        doc = _scan_document(html_text)
+    return {"title": doc.get("title", ""), "byline": doc.get("byline", "")}
 
 
 # --------------------------------------------------------------------------
@@ -870,7 +895,7 @@ def _render_list(node: _Node, base: str) -> tuple[str, str]:
     return f"<{tag}>{''.join(items_html)}</{tag}>", "\n\n".join(texts)
 
 
-def _serialize_readability(node: _Node, base: str) -> tuple[str, str, str]:
+def _serialize_readability(node: _Node, base: str) -> tuple[str, str]:
     blocks: list[tuple[str, str]] = []
 
     def add(text: str, html_out: str) -> None:
@@ -981,7 +1006,7 @@ def _serialize_readability(node: _Node, base: str) -> tuple[str, str, str]:
     body_text_parts = [text for text, _ in blocks if text]
     body_text = _normalize_body_text("\n\n".join(body_text_parts))
     body_html_raw = "".join(html_out for _, html_out in blocks if html_out)
-    return body_text, body_html_raw, "".join(html_out for _, html_out in blocks if html_out)
+    return body_text, body_html_raw
 
 
 def _choose_content_node(root: _Node) -> _Node | None:
@@ -1040,7 +1065,7 @@ def _choose_content_node(root: _Node) -> _Node | None:
     return best
 
 
-def _extract_readability_stdlib(html_text: str, url: str = "") -> dict | None:
+def _parse_html_tree(html_text: str) -> _Node | None:
     parser = _ReadabilityParser()
     try:
         parser.feed(html_text or "")
@@ -1048,11 +1073,24 @@ def _extract_readability_stdlib(html_text: str, url: str = "") -> dict | None:
     except Exception as exc:
         log.debug("readability parse failed: %s", exc)
         return None
+    return parser.root
+
+
+def _extract_readability_stdlib(
+    html_text: str,
+    url: str = "",
+    doc: dict | None = None,
+    root: _Node | None = None,
+) -> dict | None:
+    if root is None:
+        root = _parse_html_tree(html_text)
+    if root is None:
+        return None
     try:
-        content_node = _choose_content_node(parser.root)
+        content_node = _choose_content_node(root)
         if content_node is None:
             return None
-        body_text, body_html_raw, _ = _serialize_readability(content_node, url or "")
+        body_text, body_html_raw = _serialize_readability(content_node, url or "")
     except RecursionError:
         return None
     except Exception as exc:
@@ -1064,7 +1102,7 @@ def _extract_readability_stdlib(html_text: str, url: str = "") -> dict | None:
     body_html = security.sanitize_article_html(body_html_raw)
     if not body_html:
         body_html = _text_to_html(body_text)
-    meta = _extract_document_meta(html_text)
+    meta = _extract_document_meta(html_text, doc)
     return {
         "title": meta.get("title", ""),
         "byline": meta.get("byline", ""),
@@ -1078,33 +1116,6 @@ def _extract_readability_stdlib(html_text: str, url: str = "") -> dict | None:
 # DailyMarrow legacy extractor (ported from the original /read parser)
 # --------------------------------------------------------------------------
 
-_LEGACY_DROP_TAGS = {
-    "script",
-    "style",
-    "noscript",
-    "iframe",
-    "svg",
-    "canvas",
-    "form",
-    "input",
-    "button",
-    "select",
-    "textarea",
-    "nav",
-    "header",
-    "footer",
-    "aside",
-    "video",
-    "audio",
-}
-
-_LEGACY_DROP_CLASS = re.compile(
-    r"(paywall|pay-wall|regwall|metering|subscri|newslett|advert|promo|"
-    r"related|most-pop|comments|cookie|gdpr|consent|registration|"
-    r"unlock|interstitial|overlay|modal|popup|outbrain|taboola)",
-    re.I,
-)
-
 _LEGACY_CAND_CLASS = re.compile(
     r"(article-?body|articlebody|article__body|story-?body|story[-_]?text|"
     r"entry-?content|post-?content|article[-_]?content|text__article|"
@@ -1112,317 +1123,76 @@ _LEGACY_CAND_CLASS = re.compile(
     re.I,
 )
 
-_LEGACY_JUNK_LINE = re.compile(
-    r"(subscribe|sign (up|in)|log ?in|register|newslett|follow us|"
-    r"share this|read more:|this article (is|has been)|your browser)",
-    re.I,
-)
+
+def _legacy_text_len(node: _Node) -> int:
+    return len(_node_text(node))
 
 
-class _LegacyNode:
-    __slots__ = ("tag", "attrs", "children", "dropped")
-
-    def __init__(self, tag: str, attrs: dict | None = None, dropped: bool = False):
-        self.tag = tag
-        self.attrs = attrs or {}
-        self.children: list = []
-        self.dropped = dropped
+def _legacy_link_ratio(node: _Node) -> float:
+    total = len(_node_text(node))
+    linked = _link_text_len(node)
+    return linked / max(1, total)
 
 
-class _LegacyTreeBuilder(html.parser.HTMLParser):
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self.root = _LegacyNode("root")
-        self.stack: list[_LegacyNode] = [self.root]
-        self.skip_depth = 0
-
-    def handle_starttag(self, tag, attrs) -> None:
-        tag = tag.lower()
-        ad = {str(k).lower(): (v or "") for k, v in attrs}
-        cls = f"{ad.get('class', '')} {ad.get('id', '')}"
-        if tag in _LEGACY_DROP_TAGS or _LEGACY_DROP_CLASS.search(cls):
-            if tag in VOID_TAGS:
-                return
-            node = _LegacyNode(tag, ad, dropped=True)
-            self.stack[-1].children.append(node)
-            self.stack.append(node)
-            self.skip_depth += 1
-            return
-        node = _LegacyNode(tag, ad)
-        self.stack[-1].children.append(node)
-        if tag not in VOID_TAGS:
-            self.stack.append(node)
-
-    def handle_startendtag(self, tag, attrs) -> None:
-        tag = tag.lower()
-        if self.skip_depth > 0 or tag in _LEGACY_DROP_TAGS:
-            return
-        self.stack[-1].children.append(
-            _LegacyNode(tag, {str(k).lower(): (v or "") for k, v in attrs})
-        )
-
-    def handle_endtag(self, tag) -> None:
-        tag = tag.lower()
-        for index in range(len(self.stack) - 1, 0, -1):
-            if self.stack[index].tag == tag:
-                for item in self.stack[index:]:
-                    if item.dropped:
-                        self.skip_depth = max(0, self.skip_depth - 1)
-                del self.stack[index:]
-                return
-
-    def handle_data(self, data) -> None:
-        if self.skip_depth == 0 and data and data.strip(" \t\r\n"):
-            self.stack[-1].children.append(data)
-
-
-def _legacy_text_len(node: _LegacyNode, depth: int = 0) -> int:
-    if isinstance(node, str):
-        return len(node)
-    if depth > 200:
-        return 0
-    return sum(_legacy_text_len(child, depth + 1) for child in node.children)
-
-
-def _legacy_link_ratio(node: _LegacyNode) -> float:
-    total = [0]
-    linked = [0]
-
-    def walk(current, depth: int = 0) -> None:
-        if depth > 200:
-            return
-        if isinstance(current, str):
-            total[0] += len(current)
-            return
-        if current.tag == "a":
-            linked[0] += _legacy_text_len(current)
-        for child in current.children:
-            walk(child, depth + 1)
-
-    walk(node)
-    return linked[0] / max(1, total[0])
-
-
-def _legacy_find_content(root: _LegacyNode):
-    all_nodes: list[_LegacyNode] = []
-
-    def scan(node: _LegacyNode, depth: int = 0) -> None:
-        if depth > 200:
-            return
-        for child in node.children:
-            if isinstance(child, str):
-                continue
-            all_nodes.append(child)
-            scan(child, depth + 1)
-
-    scan(root)
-    candidates = [
-        node
-        for node in all_nodes
-        if node.tag in ("article", "section", "div", "main")
-        and (
-            _LEGACY_CAND_CLASS.search(f"{node.attrs.get('class', '')} {node.attrs.get('id', '')}")
-            or node.attrs.get("itemprop") == "articleBody"
-        )
-    ]
-    scored: list[tuple[int, _LegacyNode]] = []
-    for node in candidates:
+def _legacy_find_content(root: _Node) -> _Node | None:
+    all_nodes = list(_iter_kept_nodes(root))
+    candidates: list[tuple[int, _Node]] = []
+    for node in all_nodes:
+        if node.tag not in ("article", "section", "div", "main"):
+            continue
+        hint = f"{node.attrs.get('class', '')} {node.attrs.get('id', '')}"
+        if not (_LEGACY_CAND_CLASS.search(hint) or node.attrs.get("itemprop") == "articleBody"):
+            continue
         text_len = _legacy_text_len(node)
         if text_len > 150:
-            scored.append((text_len, node))
-    if not scored:
-        parents: dict[tuple[int, ...], list] = {}
-
-        def collect_paragraph_parents(node: _LegacyNode, ancestors: list, depth: int = 0) -> None:
-            if depth > 200:
-                return
-            if node.tag == "p":
-                key = tuple(id(p) for p in ancestors[-2:])
-                host = ancestors[-1] if ancestors else node
-                entry = parents.setdefault(key, [host, 0])
-                entry[1] += _legacy_text_len(node)
-            for child in node.children:
-                if isinstance(child, str):
-                    continue
-                collect_paragraph_parents(child, [*ancestors, node], depth + 1)
-
-        collect_paragraph_parents(root, [])
-        for host, chars in parents.values():
-            if chars > 400 and host is not None:
-                scored.append((int(chars * (1 - _legacy_link_ratio(host))), host))
-    if not scored:
+            candidates.append((text_len, node))
+    if not candidates:
+        groups: dict[int, tuple[_Node, int]] = {}
+        for node in all_nodes:
+            if node.tag != "p" or node.parent is None:
+                continue
+            host = node.parent
+            chars = len(_node_text(node))
+            current = groups.get(id(host))
+            if current is None:
+                groups[id(host)] = (host, chars)
+            else:
+                groups[id(host)] = (host, current[1] + chars)
+        for host, chars in groups.values():
+            if chars > 400:
+                candidates.append((int(chars * (1 - _legacy_link_ratio(host))), host))
+    if not candidates:
         return None
-    _, best = max(scored, key=lambda item: item[0])
-    return best
+    return max(candidates, key=lambda item: item[0])[1]
 
 
-def _legacy_gather(node: _LegacyNode, base: str) -> tuple[list[tuple], int]:
-    blocks: list[tuple] = []
-    word_chars = [0]
-
-    def inline(node_value) -> tuple[str, list[str]]:
-        out: list[str] = []
-        images: list[str] = []
-
-        def walk(current) -> None:
-            if isinstance(current, str):
-                out.append(current)
-                return
-            if current.dropped:
-                return
-            if current.tag == "img":
-                url_value = _legacy_image_url(current, base)
-                if url_value:
-                    images.append(url_value)
-                return
-            if current.tag == "br":
-                out.append(" ")
-                return
-            for child in current.children:
-                walk(child)
-
-        for child in node_value.children:
-            walk(child)
-        return re.sub(r"\s+", " ", "".join(out)).strip(), images
-
-    def find_img(current, depth: int = 0) -> str:
-        if isinstance(current, str) or depth > 200:
-            return ""
-        if current.dropped:
-            return ""
-        if current.tag == "img":
-            return _legacy_image_url(current, base)
-        if current.tag == "source":
-            return _best_srcset(current.attrs.get("srcset", ""))
-        for child in current.children:
-            found = find_img(child, depth + 1)
-            if found:
-                return found
-        return ""
-
-    def find_cap(current, depth: int = 0) -> str:
-        if isinstance(current, str) or depth > 200:
-            return ""
-        if current.dropped:
-            return ""
-        if current.tag == "figcaption":
-            return inline(current)[0]
-        for child in current.children:
-            found = find_cap(child, depth + 1)
-            if found:
-                return found
-        return ""
-
-    def emit(current, depth: int = 0) -> None:
-        if isinstance(current, str) or depth > 80 or len(blocks) > 260 or word_chars[0] > 90000:
-            return
-        if current.dropped:
-            return
-        if current.tag == "img":
-            url_value = _legacy_image_url(current, base)
-            if url_value:
-                blocks.append(("i", url_value, ""))
-            return
-        if current.tag in ("picture", "figure"):
-            image_url = find_img(current)
-            caption = find_cap(current) if current.tag == "figure" else ""
-            if image_url:
-                blocks.append(("i", image_url, caption))
-            elif caption:
-                blocks.append(("p", caption))
-            return
-        if current.tag in ("p", "h2", "h3", "h4", "h5", "blockquote", "li", "pre"):
-            text, images = inline(current)
-            if text and len(text) > 2 and not (len(text) < 45 and _LEGACY_JUNK_LINE.search(text)):
-                kind = "h" if current.tag in ("h2", "h3", "h4", "h5") else ("q" if current.tag == "blockquote" else "p")
-                blocks.append((kind, text))
-                word_chars[0] += len(text)
-            for image_url in images:
-                blocks.append(("i", image_url, ""))
-            return
-        for child in current.children:
-            if not isinstance(child, str):
-                emit(child, depth + 1)
-
-    emit(node)
-    return blocks, word_chars[0]
-
-
-def _legacy_image_url(node: _LegacyNode, base: str) -> str:
-    candidate = ""
-    for key in (
-        "data-src",
-        "data-original-src",
-        "data-lazy-src",
-        "data-original",
-        "data-srcset",
-        "srcset",
-        "src",
-    ):
-        value = (node.attrs.get(key) or "").strip()
-        if not value or value.lower().startswith("data:"):
-            continue
-        candidate = _best_srcset(value) if "set" in key else value
-        break
-    if not candidate:
-        return ""
-    if candidate.lower().startswith(("javascript:", "data:", "vbscript:")):
-        return ""
-    if base:
-        candidate = urllib.parse.urljoin(base, candidate)
-    return candidate.strip()
-
-
-def _extract_dailymarrow_legacy(html_text: str, base_url: str = "") -> dict | None:
-    builder = _LegacyTreeBuilder()
-    try:
-        builder.feed(html_text or "")
-        builder.close()
-    except Exception as exc:
-        log.debug("legacy parse failed: %s", exc)
+def _extract_dailymarrow_legacy(
+    html_text: str,
+    base_url: str = "",
+    doc: dict | None = None,
+    root: _Node | None = None,
+) -> dict | None:
+    if root is None:
+        root = _parse_html_tree(html_text)
+    if root is None:
         return None
     try:
-        node = _legacy_find_content(builder.root)
+        node = _legacy_find_content(root)
         if node is None:
             return None
-        blocks, _char_count = _legacy_gather(node, base_url or "")
+        body_text, body_html_raw = _serialize_readability(node, base_url or "")
     except RecursionError:
         return None
     except Exception as exc:
         log.debug("legacy extraction failed: %s", exc)
         return None
-    text_parts: list[str] = []
-    html_parts: list[str] = []
-    for block in blocks:
-        kind = block[0]
-        if kind == "i":
-            image_url = str(block[1])
-            caption = str(block[2]) if len(block) > 2 and block[2] else ""
-            caption_html = (
-                f"<figcaption>{html_lib.escape(caption)}</figcaption>" if caption else ""
-            )
-            html_parts.append(
-                f'<figure><img loading="lazy" src="{html_lib.escape(image_url, quote=True)}" '
-                f'alt="">{caption_html}</figure>'
-            )
-            if caption:
-                text_parts.append(caption)
-        elif kind == "h":
-            text_parts.append(str(block[1]))
-            html_parts.append(f"<h3>{html_lib.escape(str(block[1]))}</h3>")
-        elif kind == "q":
-            text_parts.append(str(block[1]))
-            html_parts.append(f"<blockquote>{html_lib.escape(str(block[1]))}</blockquote>")
-        else:
-            text_parts.append(str(block[1]))
-            html_parts.append(f"<p>{html_lib.escape(str(block[1]))}</p>")
-    body_text = _normalize_body_text("\n\n".join(text_parts))
+    body_text = _normalize_body_text(body_text)
     if not body_text:
         return None
-    body_html = security.sanitize_article_html("".join(html_parts))
+    body_html = security.sanitize_article_html(body_html_raw)
     if not body_html:
         body_html = _text_to_html(body_text)
-    meta = _extract_document_meta(html_text)
+    meta = _extract_document_meta(html_text, doc)
     return {
         "title": meta.get("title", ""),
         "byline": meta.get("byline", ""),
@@ -1437,7 +1207,7 @@ def _extract_dailymarrow_legacy(html_text: str, base_url: str = "") -> dict | No
 # --------------------------------------------------------------------------
 
 
-def _extract_trafilatura(html_text: str, url: str = "") -> dict | None:
+def _extract_trafilatura(html_text: str, url: str = "", doc: dict | None = None) -> dict | None:
     try:
         import trafilatura  # type: ignore
     except ImportError:
@@ -1471,7 +1241,7 @@ def _extract_trafilatura(html_text: str, url: str = "") -> dict | None:
         body_html = _text_to_html(body_text)
     if not body_text:
         return None
-    meta = _extract_document_meta(html_text)
+    meta = _extract_document_meta(html_text, doc)
     title = meta.get("title", "")
     byline = meta.get("byline", "")
     extractor_meta = getattr(trafilatura, "extract_metadata", None)
@@ -1534,17 +1304,6 @@ def _has_paywall_marker(html_text: str | None) -> bool:
     return any(phrase in lower for phrase in _PAYWALL_PHRASES)
 
 
-def _detect_paywall(html_text: str | None, http_status: int | None, text: str | None) -> bool:
-    if http_status in (402, 403):
-        return True
-    if html_text and _jsonld_not_free(html_text):
-        return True
-    if not _has_paywall_marker(html_text):
-        return False
-    min_words = int(getattr(config, "ARTICLE_MIN_WORDS", 120) or 0)
-    return len((text or "").split()) < min_words
-
-
 # --------------------------------------------------------------------------
 # Fetch / policy helpers and response construction
 # --------------------------------------------------------------------------
@@ -1596,43 +1355,6 @@ def _result_text(result, content_type: str) -> str:
         return bytes(body).decode("utf-8", errors="replace")
 
 
-def _validate_url_policy(url: str, allow_loopback: bool, fetcher) -> None:
-    try:
-        parts = urllib.parse.urlsplit(url)
-    except ValueError as exc:
-        raise security.UnsafeURLError(f"malformed URL: {exc}") from exc
-    if parts.scheme.lower() not in ("http", "https"):
-        raise security.UnsafeURLError(f"unsupported scheme: {parts.scheme!r}")
-    if parts.username is not None or parts.password is not None:
-        raise security.UnsafeURLError("credentials in URL are not allowed")
-    host = parts.hostname
-    if not host:
-        raise security.UnsafeURLError("URL has no host")
-    try:
-        port = parts.port
-    except ValueError as exc:
-        raise security.UnsafeURLError(f"invalid port: {exc}") from exc
-    if port is not None and not (0 < port < 65536):
-        raise security.UnsafeURLError("invalid port")
-    if fetcher is None:
-        security.validate_public_url(url, allow_loopback=allow_loopback)
-        return
-    # Injected fetchers are trusted test doubles, but literal IPs and
-    # obvious loopback names still go through the same SSRF policy.
-    try:
-        ipaddress.ip_address(host.strip("[]"))
-        is_literal = True
-    except ValueError:
-        is_literal = False
-    if is_literal:
-        security.validate_public_url(url, allow_loopback=allow_loopback)
-        return
-    host_lower = host.lower()
-    if (
-        host_lower in ("localhost", "localhost.localdomain")
-        or host_lower.endswith(".localhost")
-    ) and not allow_loopback:
-        raise security.UnsafeURLError(f"{host} is not a public address")
 
 
 def _normalize_chain(chain) -> list[str]:
@@ -1743,7 +1465,7 @@ def _run_extract(
     robots,
 ) -> dict:
     try:
-        _validate_url_policy(url, allow_loopback, fetcher)
+        security.validate_public_url(url, allow_loopback=allow_loopback, resolve_dns=fetcher is None)
     except security.UnsafeURLError as exc:
         return _finish(
             sidecar,
@@ -1777,7 +1499,7 @@ def _run_extract(
             allow_loopback=allow_loopback,
         )
     else:
-        robots_cache = security.RobotsCache(allow_loopback=allow_loopback)
+        robots_cache = _default_robots_cache(allow_loopback)
     try:
         robots_allowed = bool(robots_cache.can_fetch(url))
     except Exception as exc:
@@ -1946,10 +1668,11 @@ def _run_extract(
             last_error=f"unsupported content type: {content_type}",
         )
 
-    meta = _extract_document_meta(html_text)
+    doc = _scan_document(html_text)
+    meta = _extract_document_meta(html_text, doc)
     base_url = str(final_url or url)
 
-    if _jsonld_not_free(html_text):
+    if _jsonld_not_free(html_text, doc):
         return _finish(
             sidecar,
             _summary_result(feed_summary),
@@ -1965,6 +1688,10 @@ def _run_extract(
     tried: list[str] = []
     candidates: list[tuple[str, dict]] = []
     accepted: tuple[str, dict] | None = None
+    needs_tree = any(
+        name in ("readability_stdlib", "dailymarrow_legacy") for name in chain_names
+    )
+    root = _parse_html_tree(html_text) if needs_tree else None
 
     for name in chain_names:
         if name == "rss_summary":
@@ -1972,13 +1699,13 @@ def _run_extract(
         tried.append(name)
         try:
             if name == "jsonld":
-                extracted = _extract_jsonld(html_text)
+                extracted = _extract_jsonld(html_text, doc)
             elif name == "readability_stdlib":
-                extracted = _extract_readability_stdlib(html_text, base_url)
+                extracted = _extract_readability_stdlib(html_text, base_url, doc, root)
             elif name == "dailymarrow_legacy":
-                extracted = _extract_dailymarrow_legacy(html_text, base_url)
+                extracted = _extract_dailymarrow_legacy(html_text, base_url, doc, root)
             elif name == "trafilatura":
-                extracted = _extract_trafilatura(html_text, base_url)
+                extracted = _extract_trafilatura(html_text, base_url, doc)
             else:
                 extracted = None
         except Exception as exc:

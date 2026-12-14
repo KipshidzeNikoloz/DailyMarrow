@@ -4,26 +4,28 @@
 Claims due tasks from ``queue/backlog.json`` (see ``storage.py``), processes
 article extraction and podcast ASR with independent concurrency caps, writes
 sidecars, and patches every referencing user's ``edition.json`` atomically.
-Pure Python stdlib; ``extractor`` and ``asr_client`` are imported lazily at
-call time so failures in either module degrade cleanly.
 """
 
 from __future__ import annotations
 
 import argparse
-import contextlib
-import importlib
 import json
 import sys
 import threading
 import time
+import urllib.parse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 import config
+import extractor
+import news_fetch
+import podcast_ingest
+import security
 import storage
 
 _EDITION_PATCH_LOCK = threading.Lock()
+BACKLOG_RETENTION_HOURS = 48.0
 
 
 # --------------------------------------------------------------------------
@@ -31,55 +33,9 @@ _EDITION_PATCH_LOCK = threading.Lock()
 # --------------------------------------------------------------------------
 
 
-def _module(name: str):
-    try:
-        return importlib.import_module(name)
-    except Exception as exc:
-        raise RuntimeError(f"{name} unavailable: {exc}") from exc
-
-
-def _sidecar_prov(sidecar) -> dict:
-    if not isinstance(sidecar, dict):
-        return {}
-    prov = sidecar.get("provenance")
-    return prov if isinstance(prov, dict) else {}
-
-
-def _article_status(sidecar) -> str:
-    prov = _sidecar_prov(sidecar)
-    if isinstance(sidecar, dict):
-        return str(prov.get("status") or sidecar.get("status") or "pending")
-    return "pending"
-
-
-def _make_excerpt(text: str, summary: str = "", limit: int = 350) -> str:
-    import re
-
-    value = re.sub(r"\s+", " ", text or "").strip()
-    if not value:
-        value = re.sub(r"\s+", " ", summary or "").strip()
-    if len(value) > limit:
-        cut = value[:limit]
-        if " " in cut:
-            cut = cut.rsplit(" ", 1)[0]
-        value = cut.rstrip(" .,;:\u2013\u2014-") + "\u2026"
-    return value
-
-
-def _read_time(word_count, fallback_text: str = "") -> int:
-    try:
-        wc = int(word_count or 0)
-    except (TypeError, ValueError):
-        wc = 0
-    if wc <= 0:
-        wc = len(str(fallback_text or "").split())
-    if wc <= 0:
-        return 1
-    return max(1, round(wc / 220.0))
-
-
 def _task_user_ids(task: dict) -> list[str]:
-    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    raw_payload = task.get("payload")
+    payload = raw_payload if isinstance(raw_payload, dict) else {}
     out = []
     seen = set()
     for source in (task.get("user_ids"), payload.get("user_ids")):
@@ -159,117 +115,18 @@ def _patch_editions(
                     if _item_matches(item, sidecar_id, canonical_url, kind) and updater(item):
                         changed = True
             if changed:
-                _recompute_stats(edition)
+                edition["stats"] = news_fetch._compute_stats(
+                    edition.get("sections") or [],
+                    edition.get("feed_errors") or [],
+                )
                 storage.save_user_edition(uid, edition)
                 patched.append(uid)
     return patched
 
 
-def _recompute_stats(edition: dict) -> None:
-    stats_raw = edition.get("stats")
-    stats = dict(stats_raw) if isinstance(stats_raw, dict) else {}
-    articles_total = articles_ok = articles_degraded = articles_pending = 0
-    podcasts_total = podcasts_transcribed = podcasts_pending = 0
-    have_podcast_section = False
-    for section in edition.get("sections") or []:
-        if not isinstance(section, dict):
-            continue
-        is_podcast = section.get("kind") == "podcasts" or section.get("id") == "podcasts"
-        if is_podcast:
-            have_podcast_section = True
-        for item in section.get("items") or []:
-            if not isinstance(item, dict):
-                continue
-            sc_raw = item.get("sidecar")
-            sc = sc_raw if isinstance(sc_raw, dict) else {}
-            status = str(sc.get("status") or item.get("status") or "pending")
-            if is_podcast or item.get("kind") == "podcast":
-                podcasts_total += 1
-                if status == "ok":
-                    podcasts_transcribed += 1
-                elif status in ("pending", "error", "missing_audio", "too_large"):
-                    podcasts_pending += 1
-            else:
-                articles_total += 1
-                if status == "ok":
-                    articles_ok += 1
-                elif status in ("degraded", "paywalled", "blocked"):
-                    articles_degraded += 1
-                elif status in ("pending", "error"):
-                    articles_pending += 1
-    stats.update({
-        "articles_total": articles_total,
-        "articles_fulltext_ok": articles_ok,
-        "articles_full_text_ok": articles_ok,
-        "articles_degraded": articles_degraded,
-        "articles_pending": articles_pending,
-        "feeds_failed": int(
-            stats.get("feeds_failed")
-            if stats.get("feeds_failed") is not None
-            else len(edition.get("feed_errors") or [])
-        ),
-    })
-    if have_podcast_section or podcasts_total:
-        stats.update({
-            "podcasts_total": podcasts_total,
-            "podcasts_transcribed": podcasts_transcribed,
-            "podcasts_pending": podcasts_pending,
-        })
-    else:
-        stats.setdefault("podcasts_total", 0)
-        stats.setdefault("podcasts_transcribed", 0)
-        stats.setdefault("podcasts_pending", 0)
-    edition["stats"] = stats
-
-
 # --------------------------------------------------------------------------
 # Article extraction
 # --------------------------------------------------------------------------
-
-
-def _normalize_article_sidecar(sidecar_id: str, url: str, result: dict, feed_summary: str, title: str) -> dict:
-    res = dict(result) if isinstance(result, dict) else {}
-    prov_raw = res.get("provenance")
-    prov = dict(prov_raw) if isinstance(prov_raw, dict) else {}
-    status = str(prov.get("status") or res.get("status") or "error")
-    body_text = str(res.get("body_text") or "")
-    try:
-        word_count = int(prov.get("word_count") or 0)
-    except (TypeError, ValueError):
-        word_count = 0
-    if word_count <= 0:
-        word_count = len(body_text.split())
-    try:
-        char_count = int(prov.get("char_count") or len(body_text))
-    except (TypeError, ValueError):
-        char_count = len(body_text)
-    canonical = storage.canonicalize_url(url)
-    prov.update({
-        "status": status,
-        "extractor": str(prov.get("extractor") or res.get("extractor") or "unknown"),
-        "fallback_chain_tried": list(prov.get("fallback_chain_tried") or []),
-        "http_status": prov.get("http_status"),
-        "content_type": prov.get("content_type") or "",
-        "fetched_at": prov.get("fetched_at") or res.get("extracted_at") or storage.now_iso(),
-        "word_count": word_count,
-        "char_count": char_count,
-        "paywall_detected": bool(prov.get("paywall_detected", status == "paywalled")),
-        "robots_allowed": bool(prov.get("robots_allowed", status != "blocked")),
-        "attempts": int(prov.get("attempts") or 1),
-        "next_retry_at": prov.get("next_retry_at"),
-        "last_error": prov.get("last_error"),
-    })
-    res["schema_version"] = int(res.get("schema_version") or 1)
-    res["id"] = sidecar_id
-    res["canonical_url"] = res.get("canonical_url") or canonical
-    res["final_url"] = res.get("final_url") or res.get("canonical_url") or canonical
-    res["title"] = res.get("title") or title or ""
-    res.setdefault("byline", "")
-    res["feed_summary"] = res.get("feed_summary") or feed_summary or ""
-    res["body_text"] = body_text
-    res.setdefault("body_html", "")
-    res["provenance"] = prov
-    return res
 
 
 def _pending_article_sidecar(
@@ -278,95 +135,30 @@ def _pending_article_sidecar(
     title: str,
     feed_summary: str,
     last_error: str | None = None,
-    existing=None,
 ) -> dict:
-    if isinstance(existing, dict):
-        sidecar = dict(existing)
-        prov_raw = sidecar.get("provenance")
-        prov = dict(prov_raw) if isinstance(prov_raw, dict) else {}
-    else:
-        canonical = storage.canonicalize_url(url)
-        sidecar = {
-            "schema_version": 1,
-            "id": sidecar_id,
-            "canonical_url": canonical,
-            "final_url": canonical,
-            "title": title or "",
-            "byline": "",
-            "feed_summary": feed_summary or "",
-            "body_text": "",
-            "body_html": "",
-        }
-        prov = {}
-    canonical = sidecar.get("canonical_url") or storage.canonicalize_url(url)
-    sidecar.update({
-        "schema_version": int(sidecar.get("schema_version") or 1),
-        "id": sidecar_id,
-        "canonical_url": canonical,
-        "final_url": sidecar.get("final_url") or canonical,
-        "title": sidecar.get("title") or title or "",
-        "feed_summary": sidecar.get("feed_summary") or feed_summary or "",
-        "body_text": sidecar.get("body_text") or "",
-        "body_html": sidecar.get("body_html") or "",
-    })
-    prov.update({
-        "status": "pending",
-        "extractor": prov.get("extractor") or "pending",
-        "fallback_chain_tried": list(prov.get("fallback_chain_tried") or []),
-        "http_status": prov.get("http_status"),
-        "content_type": prov.get("content_type") or "",
-        "fetched_at": prov.get("fetched_at") or storage.now_iso(),
-        "word_count": int(prov.get("word_count") or 0),
-        "char_count": int(prov.get("char_count") or 0),
-        "paywall_detected": bool(prov.get("paywall_detected", False)),
-        "robots_allowed": bool(prov.get("robots_allowed", True)),
-        "attempts": int(prov.get("attempts") or 0),
-        "next_retry_at": None,
-        "last_error": last_error if last_error is not None else prov.get("last_error"),
-    })
-    sidecar["provenance"] = prov
-    return sidecar
+    item = {"title": title or "", "summary": feed_summary or ""}
+    return news_fetch._make_pending_sidecar(
+        sidecar_id, url, item, last_error=last_error
+    )
 
 
 def _patch_article_edition(sidecar_id: str, sidecar: dict, payload: dict, candidate_users) -> None:
-    prov = _sidecar_prov(sidecar)
-    status = _article_status(sidecar)
-    extractor_name = str(prov.get("extractor") or "")
-    extracted_at = prov.get("fetched_at") or prov.get("extracted_at") or storage.now_iso()
-    try:
-        word_count = int(prov.get("word_count") or 0)
-    except (TypeError, ValueError):
-        word_count = 0
-    body_text = str(sidecar.get("body_text") or "")
-    if word_count <= 0:
-        word_count = len(body_text.split())
-
     def updater(item: dict) -> bool:
-        item["sidecar"] = {
-            "type": "article",
-            "id": sidecar_id,
-            "status": status,
-            "extractor": extractor_name,
-            "extracted_at": extracted_at,
-            "word_count": word_count,
-        }
-        item["excerpt"] = _make_excerpt(
-            body_text, item.get("summary") or sidecar.get("feed_summary") or ""
-        )
-        item["read_time_minutes"] = _read_time(
-            word_count, body_text or item.get("summary") or ""
+        news_fetch._attach_article_sidecar(
+            item, sidecar_id, sidecar, storage.now_iso()
         )
         return True
 
     canonical_url = payload.get("canonical_url") or payload.get("url")
     _patch_editions(
         sidecar_id, updater, candidate_users=candidate_users,
-        canonical_url=canonical_url, kind="article",
+        canonical_url=str(canonical_url) if canonical_url else None, kind="article",
     )
 
 
 def _process_article_task(task: dict) -> dict:
-    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    raw_payload = task.get("payload")
+    payload: dict = raw_payload if isinstance(raw_payload, dict) else {}
     url = str(payload.get("url") or payload.get("link") or "")
     sidecar_id = str(payload.get("sidecar_id") or "")
     if not sidecar_id and url:
@@ -377,19 +169,15 @@ def _process_article_task(task: dict) -> dict:
     title = str(payload.get("title") or "")
     users = _task_user_ids(task)
 
-    try:
-        extractor_mod = _module("extractor")
-        extract_fn = extractor_mod.extract_article
-    except Exception as exc:
-        return {"outcome": "transient", "error": str(exc)}
+    if extractor is None:
+        return {"outcome": "transient", "error": "extractor unavailable"}
 
     try:
-        result = extract_fn(url, feed_summary)
+        result = extractor.extract_article(url, feed_summary)
     except Exception as exc:
         err = f"{type(exc).__name__}: {exc}"
-        existing = storage.read_article_sidecar(sidecar_id)
         sidecar = _pending_article_sidecar(
-            sidecar_id, url, title, feed_summary, last_error=err, existing=existing
+            sidecar_id, url, title, feed_summary, last_error=err
         )
         storage.write_article_sidecar(sidecar_id, sidecar)
         _patch_article_edition(sidecar_id, sidecar, payload, users)
@@ -397,9 +185,8 @@ def _process_article_task(task: dict) -> dict:
 
     if not isinstance(result, dict):
         err = "extractor returned non-dict"
-        existing = storage.read_article_sidecar(sidecar_id)
         sidecar = _pending_article_sidecar(
-            sidecar_id, url, title, feed_summary, last_error=err, existing=existing
+            sidecar_id, url, title, feed_summary, last_error=err
         )
         storage.write_article_sidecar(sidecar_id, sidecar)
         _patch_article_edition(sidecar_id, sidecar, payload, users)
@@ -408,23 +195,21 @@ def _process_article_task(task: dict) -> dict:
     prov_raw = result.get("provenance")
     prov = prov_raw if isinstance(prov_raw, dict) else {}
     status = str(prov.get("status") or result.get("status") or "error")
+    item = {"title": title, "summary": feed_summary, "author": ""}
 
-    if status in ("ok", "degraded"):
-        sidecar = _normalize_article_sidecar(sidecar_id, url, result, feed_summary, title)
+    if status in ("ok", "degraded", "paywalled", "blocked"):
+        sidecar = news_fetch._normalize_article_sidecar(
+            sidecar_id, url, item, result, status
+        )
         storage.write_article_sidecar(sidecar_id, sidecar)
         _patch_article_edition(sidecar_id, sidecar, payload, users)
+        if status in ("paywalled", "blocked"):
+            return {"outcome": "permanent", "error": status}
         return {"outcome": "success"}
 
-    if status in ("paywalled", "blocked"):
-        sidecar = _normalize_article_sidecar(sidecar_id, url, result, feed_summary, title)
-        storage.write_article_sidecar(sidecar_id, sidecar)
-        _patch_article_edition(sidecar_id, sidecar, payload, users)
-        return {"outcome": "permanent", "error": status}
-
     err = str(prov.get("last_error") or result.get("last_error") or f"extractor status {status}")
-    existing = storage.read_article_sidecar(sidecar_id)
     sidecar = _pending_article_sidecar(
-        sidecar_id, url, title, feed_summary, last_error=err, existing=existing
+        sidecar_id, url, title, feed_summary, last_error=err
     )
     storage.write_article_sidecar(sidecar_id, sidecar)
     _patch_article_edition(sidecar_id, sidecar, payload, users)
@@ -437,10 +222,13 @@ def _process_article_task(task: dict) -> dict:
 
 
 def _resolve_podcast_audio_path(payload: dict, existing=None) -> Path | None:
-    audio_payload = payload.get("audio") if isinstance(payload.get("audio"), dict) else {}
-    existing_audio = {}
-    if isinstance(existing, dict) and isinstance(existing.get("audio"), dict):
-        existing_audio = existing["audio"]
+    raw_audio = payload.get("audio")
+    audio_payload: dict = raw_audio if isinstance(raw_audio, dict) else {}
+    existing_audio: dict = {}
+    if isinstance(existing, dict):
+        raw_existing_audio = existing.get("audio")
+        if isinstance(raw_existing_audio, dict):
+            existing_audio = raw_existing_audio
 
     direct_candidates = []
     for key in ("audio_path", "local_path", "local_audio_path", "path"):
@@ -460,11 +248,12 @@ def _resolve_podcast_audio_path(payload: dict, existing=None) -> Path | None:
         if path.is_file():
             return path
         if not path.is_absolute():
-            joined = Path(config.ABS_LOCAL_MEDIA_DIR) / path
-            if joined.is_file():
+            joined = security.safe_join_under(config.ABS_LOCAL_MEDIA_DIR, candidate)
+            if joined is not None and joined.is_file():
                 return joined
 
-    meta_payload = payload.get("episode_meta") if isinstance(payload.get("episode_meta"), dict) else {}
+    raw_meta = payload.get("episode_meta")
+    meta_payload = raw_meta if isinstance(raw_meta, dict) else {}
     relative = (
         payload.get("relative_path")
         or payload.get("remote_path")
@@ -476,166 +265,23 @@ def _resolve_podcast_audio_path(payload: dict, existing=None) -> Path | None:
     )
     if not relative:
         return None
-    relative_s = str(relative)
-
-    with contextlib.suppress(Exception):
-        import podcast_ingest
-        resolver = getattr(podcast_ingest, "resolve_local_audio_path", None)
-        if callable(resolver):
-            try:
-                resolved = resolver(
-                    relative_s,
-                    remote_prefix=config.ABS_REMOTE_MEDIA_PREFIX,
-                    local_mount=config.ABS_LOCAL_MEDIA_DIR,
-                )
-            except TypeError:
-                try:
-                    resolved = resolver(relative_s)
-                except Exception:
-                    resolved = None
-            except Exception:
-                resolved = None
-            if resolved:
-                resolved_path = Path(resolved)
-                if resolved_path.is_file():
-                    return resolved_path
-
-    rel = relative_s
-    prefix = str(config.ABS_REMOTE_MEDIA_PREFIX).rstrip("/") + "/"
-    if rel.startswith(prefix):
-        rel = rel[len(prefix):]
-    elif rel.startswith(str(config.ABS_REMOTE_MEDIA_PREFIX)):
-        rel = rel[len(str(config.ABS_REMOTE_MEDIA_PREFIX)):].lstrip("/")
-    root = Path(config.ABS_LOCAL_MEDIA_DIR)
-    candidate = (root / rel.lstrip("/"))
-    try:
-        resolved_root = root.resolve()
-        resolved_candidate = candidate.resolve()
-        if resolved_candidate != resolved_root and resolved_root not in resolved_candidate.parents:
-            return None
-    except OSError:
-        return None
-    if candidate.is_file():
-        return candidate
+    resolved = podcast_ingest.resolve_local_audio_path(
+        str(relative),
+        remote_prefix=config.ABS_REMOTE_MEDIA_PREFIX,
+        local_mount=config.ABS_LOCAL_MEDIA_DIR,
+    )
+    if resolved is not None and resolved.is_file():
+        return resolved
     return None
 
 
-def _fallback_digest(segments, full_text: str, meta: dict) -> dict:
-    text = str(full_text or "").strip()
-    if not text and isinstance(segments, list):
-        text = " ".join(
-            str(seg.get("text") or "") for seg in segments if isinstance(seg, dict)
-        ).strip()
-    summary = _make_excerpt(text, "", limit=400)
-    highlights = []
-    segs = [s for s in (segments or []) if isinstance(s, dict) and s.get("text")]
-    if segs:
-        idxs = sorted({0, len(segs) // 2, len(segs) - 1})
-        for idx in idxs[:3]:
-            seg = segs[idx]
-            try:
-                start = float(seg.get("start", 0) or 0)
-            except (TypeError, ValueError):
-                start = 0.0
-            try:
-                end = float(seg.get("end", start) or start)
-            except (TypeError, ValueError):
-                end = start
-            label = f"{int(start // 60):02d}:{int(start % 60):02d}"
-            text_seg = str(seg.get("text") or "")
-            highlights.append({
-                "start_sec": start,
-                "end_sec": end,
-                "title": f"Excerpt at {label}",
-                "summary": text_seg[:200],
-                "quote": text_seg[:200],
-            })
-    return {
-        "status": "degraded",
-        "model": "extractive_fallback",
-        "generated_at": storage.now_iso(),
-        "executive_summary": summary,
-        "takeaways": [],
-        "highlights": highlights,
-    }
-
-
-def _normalize_podcast_sidecar(
-    existing,
-    sidecar_id: str,
-    payload: dict,
-    audio_path: Path | None,
-    transcription: dict,
-    digest: dict,
-) -> dict:
-    sidecar = dict(existing) if isinstance(existing, dict) else {}
-    sidecar["schema_version"] = int(sidecar.get("schema_version") or 1)
-    sidecar["id"] = sidecar_id
-
-    abs_raw = sidecar.get("abs")
-    abs_info = dict(abs_raw) if isinstance(abs_raw, dict) else {}
-    payload_abs = payload.get("abs")
-    if isinstance(payload_abs, dict):
-        abs_info.update(payload_abs)
-    for key in (
-        "library_id", "library_item_id", "episode_id", "show_title",
-        "episode_title", "published_at", "duration_seconds", "description",
-    ):
-        if payload.get(key) is not None:
-            abs_info[key] = payload[key]
-    if not abs_info.get("episode_title") and payload.get("title"):
-        abs_info["episode_title"] = payload["title"]
-    if not abs_info.get("show_title") and payload.get("source"):
-        abs_info["show_title"] = payload["source"]
-    if not abs_info.get("duration_seconds") and payload.get("duration") is not None:
-        abs_info["duration_seconds"] = payload["duration"]
-    sidecar["abs"] = abs_info
-
-    audio_raw = sidecar.get("audio")
-    audio_info = dict(audio_raw) if isinstance(audio_raw, dict) else {}
-    payload_audio = payload.get("audio")
-    if isinstance(payload_audio, dict):
-        audio_info.update(payload_audio)
-    relative = (
-        payload.get("relative_path") or payload.get("remote_path")
-        or audio_info.get("relative_path")
-    )
-    if relative:
-        audio_info["relative_path"] = relative
-    if audio_path is not None:
-        with contextlib.suppress(OSError):
-            audio_info["size_bytes"] = Path(audio_path).stat().st_size
-    sha = payload.get("audio_sha256") or payload.get("sha256") or audio_info.get("sha256")
-    if sha:
-        audio_info["sha256"] = sha
-    sidecar["audio"] = audio_info
-
-    transcription_raw = sidecar.get("transcription")
-    tr = dict(transcription_raw) if isinstance(transcription_raw, dict) else {}
-    tr.update({
-        "status": transcription.get("status") or "ok",
-        "model": transcription.get("model") or config.ASR_MODEL or tr.get("model") or "",
-        "language": transcription.get("language") or tr.get("language") or "",
-        "transcribed_at": storage.now_iso(),
-        "attempts": int(transcription.get("attempts") or 1),
-        "last_error": transcription.get("last_error"),
-        "full_text": str(transcription.get("full_text") or ""),
-        "segments": list(transcription.get("segments") or []),
-    })
-    if transcription.get("timestamps_estimated") is not None:
-        tr["timestamps_estimated"] = bool(transcription.get("timestamps_estimated"))
-    sidecar["transcription"] = tr
-
-    dg_raw = digest if isinstance(digest, dict) else {}
-    sidecar["digest"] = {
-        "status": dg_raw.get("status") or "ok",
-        "model": dg_raw.get("model") or "",
-        "generated_at": dg_raw.get("generated_at") or storage.now_iso(),
-        "executive_summary": dg_raw.get("executive_summary") or "",
-        "takeaways": list(dg_raw.get("takeaways") or []),
-        "highlights": list(dg_raw.get("highlights") or []),
-    }
-    return sidecar
+def _origin_url(value) -> str:
+    if not isinstance(value, str) or not value:
+        return ""
+    parts = urllib.parse.urlsplit(value)
+    if not parts.scheme or not parts.netloc:
+        return ""
+    return f"{parts.scheme}://{parts.netloc}"
 
 
 def _patch_podcast_edition(
@@ -648,23 +294,22 @@ def _patch_podcast_edition(
 ) -> None:
     def updater(item: dict) -> bool:
         if sidecar is not None:
-            tr_raw = sidecar.get("transcription")
-            tr = tr_raw if isinstance(tr_raw, dict) else {}
-            dg_raw = sidecar.get("digest")
-            dg = dg_raw if isinstance(dg_raw, dict) else {}
-            status = status_override or "ok"
-            item["sidecar"] = {
-                "type": "podcast",
-                "id": sidecar_id,
-                "status": status,
-                "asr_model": tr.get("model") or "",
-                "summary_status": dg.get("status") or "ok",
-                "transcribed_at": tr.get("transcribed_at") or storage.now_iso(),
-                "segment_count": len(tr.get("segments") or []),
-            }
-            item["summary"] = dg.get("executive_summary") or item.get("summary") or ""
-            item["takeaways"] = list(dg.get("takeaways") or [])
-            item["highlights"] = list(dg.get("highlights") or [])
+            public_url = (
+                payload.get("abs_public_url")
+                or payload.get("abs_url")
+                or _origin_url(item.get("canonical_url"))
+            )
+            card = podcast_ingest.build_card(
+                sidecar, {"abs_public_url": public_url}
+            )
+            item["summary"] = card["summary"] or item.get("summary") or ""
+            item["takeaways"] = card["takeaways"]
+            item["highlights"] = card["highlights"]
+            item["read_time_minutes"] = card["read_time_minutes"]
+            sc = dict(card["sidecar"])
+            if status_override:
+                sc["status"] = status_override
+            item["sidecar"] = sc
         elif missing:
             sc_raw = item.get("sidecar")
             sc = dict(sc_raw) if isinstance(sc_raw, dict) else {}
@@ -683,14 +328,16 @@ def _patch_podcast_edition(
 
 
 def _process_podcast_task(task: dict) -> dict:
-    raw_payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    raw_task_payload = task.get("payload")
+    raw_payload: dict = raw_task_payload if isinstance(raw_task_payload, dict) else {}
     episode_meta = raw_payload.get("episode_meta")
-    payload = dict(episode_meta) if isinstance(episode_meta, dict) else {}
+    payload: dict = dict(episode_meta) if isinstance(episode_meta, dict) else {}
     payload.update(raw_payload)
     users = _task_user_ids(task)
     sidecar_id = str(payload.get("sidecar_id") or payload.get("episode_key") or "")
     if not sidecar_id:
-        audio_payload = payload.get("audio") if isinstance(payload.get("audio"), dict) else {}
+        raw_audio = payload.get("audio")
+        audio_payload = raw_audio if isinstance(raw_audio, dict) else {}
         sha = payload.get("audio_sha256") or audio_payload.get("sha256")
         if sha:
             sidecar_id = storage.podcast_sidecar_id(
@@ -701,86 +348,37 @@ def _process_podcast_task(task: dict) -> dict:
 
     existing = storage.read_podcast_sidecar(sidecar_id)
     audio_path = _resolve_podcast_audio_path(payload, existing)
-    if audio_path is None or not Path(audio_path).is_file():
+    if audio_path is None or not audio_path.is_file():
         _patch_podcast_edition(
             sidecar_id, payload, missing=True, candidate_users=users
         )
         return {"outcome": "permanent", "error": "missing_file"}
 
     try:
-        asr_mod = _module("asr_client")
-        transcribe = asr_mod.transcribe_audio
-        summarize = asr_mod.summarize_transcript
-    except Exception as exc:
-        return {"outcome": "transient", "error": str(exc)}
-
-    duration = (
-        payload.get("duration_seconds")
-        or (payload.get("abs") or {}).get("duration_seconds")
-        if isinstance(payload.get("abs"), dict)
-        else payload.get("duration_seconds")
-    )
-    if duration is None and isinstance(existing, dict):
-        abs_raw = existing.get("abs")
-        if isinstance(abs_raw, dict):
-            duration = abs_raw.get("duration_seconds")
-
-    try:
-        if duration is not None:
-            try:
-                transcription = transcribe(str(audio_path), duration_seconds=duration)
-            except TypeError:
-                transcription = transcribe(str(audio_path))
-        else:
-            transcription = transcribe(str(audio_path))
+        sidecar = podcast_ingest.transcribe_episode(
+            sidecar_id,
+            audio_path,
+            payload,
+            user_id=users[0] if users else None,
+        )
     except Exception as exc:
         return {"outcome": "transient", "error": f"{type(exc).__name__}: {exc}"}
 
-    if not isinstance(transcription, dict):
-        return {"outcome": "transient", "error": "transcribe_audio returned non-dict"}
-    tstatus = str(transcription.get("status") or "ok")
+    transcription = sidecar.get("transcription") if isinstance(sidecar, dict) else {}
+    transcription = transcription if isinstance(transcription, dict) else {}
+    tstatus = str(transcription.get("status") or "error")
+
     if tstatus == "too_large":
-        digest = {
-            "status": "degraded",
-            "model": "extractive_fallback",
-            "generated_at": storage.now_iso(),
-            "executive_summary": str(payload.get("description") or ""),
-            "takeaways": [],
-            "highlights": [],
-        }
-        sidecar = _normalize_podcast_sidecar(
-            existing, sidecar_id, payload, audio_path, transcription, digest
-        )
-        storage.write_podcast_sidecar(sidecar_id, sidecar)
         _patch_podcast_edition(
             sidecar_id, payload, sidecar=sidecar, status_override="too_large",
             candidate_users=users,
         )
         return {"outcome": "permanent", "error": "too_large"}
+
     if tstatus != "ok":
         err = str(transcription.get("last_error") or f"transcription status {tstatus}")
         return {"outcome": "transient", "error": err}
 
-    segments = transcription.get("segments") or []
-    full_text = str(transcription.get("full_text") or "")
-    meta = {
-        "duration_seconds": duration,
-        "title": payload.get("title") or payload.get("episode_title") or "",
-        "episode_title": payload.get("episode_title") or payload.get("title") or "",
-        "show_title": payload.get("show_title") or payload.get("source") or "",
-        "description": payload.get("description") or "",
-        "abs": payload.get("abs") if isinstance(payload.get("abs"), dict) else {},
-    }
-    try:
-        digest = summarize(segments, meta)
-        if not isinstance(digest, dict):
-            digest = _fallback_digest(segments, full_text, meta)
-    except Exception:
-        digest = _fallback_digest(segments, full_text, meta)
-
-    sidecar = _normalize_podcast_sidecar(
-        existing, sidecar_id, payload, audio_path, transcription, digest
-    )
     storage.write_podcast_sidecar(sidecar_id, sidecar)
     _patch_podcast_edition(sidecar_id, payload, sidecar=sidecar, candidate_users=users)
     return {"outcome": "success"}
@@ -833,6 +431,10 @@ def run_once(now=None) -> dict:
         "podcast_transcribe": {"claimed": 0, "completed": 0, "failed": 0},
         "errors": [],
     }
+    try:
+        storage.prune_backlog(max_age_hours=BACKLOG_RETENTION_HOURS)
+    except Exception as exc:
+        summary["errors"].append(str(exc))
     try:
         try:
             size = int(storage.queue_size())

@@ -13,7 +13,6 @@ import json
 import os
 import re
 import secrets
-import shutil
 import sys
 import time
 from pathlib import Path
@@ -43,7 +42,9 @@ def _b64d(text: str) -> bytes:
 # --------------------------------------------------------------------------
 
 
-def hash_password(password: str, salt: bytes | None = None, iterations: int = PBKDF2_ITERATIONS) -> str:
+def hash_password(password: str, salt: bytes | None = None, iterations: int | None = None) -> str:
+    if iterations is None:
+        iterations = PBKDF2_ITERATIONS
     if not isinstance(password, str):
         raise TypeError("password must be a string")
     salt = salt if salt is not None else secrets.token_bytes(16)
@@ -204,9 +205,23 @@ def delete_user(user_id: str) -> bool:
     target = storage.user_dir(uid)
     root = storage.users_root().resolve()
     if target.resolve() != root and root in target.resolve().parents:
-        with contextlib.suppress(OSError):
-            shutil.rmtree(target, ignore_errors=True)
+        _remove_tree(target)
     return True
+
+
+def _remove_tree(path: Path) -> None:
+    try:
+        entries = list(path.iterdir())
+    except OSError:
+        return
+    for entry in entries:
+        if entry.is_dir() and not entry.is_symlink():
+            _remove_tree(entry)
+        else:
+            with contextlib.suppress(OSError):
+                entry.unlink()
+    with contextlib.suppress(OSError):
+        path.rmdir()
 
 
 def ensure_bootstrap_admin() -> str | None:

@@ -24,16 +24,15 @@ RUN if [ "$INSTALL_TRAFILATURA" = "1" ]; then \
 COPY index.html settings.html login.html favicon.ico favicon.svg apple-touch-icon.png ./
 COPY fonts/ ./fonts/
 COPY news_server.py news_fetch.py diversions.py config.py storage.py security.py auth.py \
-     extractor.py asr_client.py podcast_ingest.py backlog_worker.py default_feeds.json ./
-COPY data/ ./data/
+     extractor.py asr_client.py podcast_ingest.py backlog_worker.py ./
+COPY assets/ ./assets/
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
 # NEWS_DIR holds accounts, per-user editions, sidecars and the backlog queue
 # (usually a volume in docker-compose), so rebuilding the image preserves data.
 ENV NEWS_DIR=/data
 ENV PORT=8080
-ENV NEWS_PORT=8080
-ENV NEWS_HOST=0.0.0.0
+ENV HOST=0.0.0.0
 ENV PYTHONUNBUFFERED=1
 
 RUN mkdir -p /data && chown marrow:marrow /data
@@ -41,7 +40,7 @@ RUN mkdir -p /data && chown marrow:marrow /data
 EXPOSE 8080
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-    CMD python3 -c "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/refresh-status' % os.environ.get('PORT', '8080'), timeout=4)" || exit 1
+    CMD python3 -c "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/healthz' % os.environ.get('PORT', '8080'), timeout=4)" || exit 1
 
 ENTRYPOINT ["docker-entrypoint.sh"]
 CMD ["python3", "news_server.py"]

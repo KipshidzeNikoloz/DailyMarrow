@@ -1,22 +1,22 @@
 """news_fetch.py: feed parsing, filtering and the edition it writes."""
 
-import contextlib
-import gzip
-import io
-import json
 import unittest
-from pathlib import Path
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime
+from pathlib import Path
 from unittest import mock
 
 import _support as T
+
+import config
+import security
+import storage
 
 nf = T.fetcher
 
 
 def rss_fixture():
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     text = (T.FIXTURES / "feed_rss.xml").read_text("utf-8")
     text = (text.replace("{RECENT}", format_datetime(now - timedelta(hours=2)))
                 .replace("{OLD}", format_datetime(now - timedelta(days=30)))
@@ -25,7 +25,7 @@ def rss_fixture():
 
 
 def atom_fixture():
-    recent = (datetime.now(timezone.utc) - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    recent = (datetime.now(UTC) - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
     return (T.FIXTURES / "feed_atom.xml").read_text("utf-8").replace("{RECENT}", recent).encode("utf-8")
 
 
@@ -55,43 +55,32 @@ class ParseFeed(unittest.TestCase):
         self.assertEqual(video["image"], "https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg")
 
 
-class FakeFeedResponse:
-    def __init__(self, body):
-        self.buf = io.BytesIO(body)
-
-    def read(self, n=-1):
-        return self.buf.read(n)
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
-
-
 class FetchLimits(unittest.TestCase):
-    def fetch(self, body):
-        with mock.patch.object(nf.urllib.request, "urlopen", return_value=FakeFeedResponse(body)):
-            return nf.fetch("https://feed.example/rss")
+    def test_fetch_goes_through_safe_fetch_url(self):
+        result = security.FetchResult(
+            url="https://feed.example/rss", status=200, body=b"<rss/>"
+        )
+        with mock.patch.object(nf.security, "safe_fetch_url", return_value=result) as fetch:
+            self.assertEqual(nf.fetch("https://feed.example/rss"), b"<rss/>")
+        fetch.assert_called_once()
+        self.assertEqual(fetch.call_args.kwargs["max_bytes"], nf.MAX_FEED_BYTES)
 
-    def test_normal_and_gzip(self):
-        feed = rss_fixture()
-        self.assertEqual(self.fetch(feed), feed)
-        self.assertEqual(self.fetch(gzip.compress(feed)), feed)
+    def test_too_large_is_reported_as_feed_error(self):
+        with mock.patch.object(
+            nf.security, "safe_fetch_url", side_effect=security.ContentTooLarge("too big")
+        ), self.assertRaisesRegex(ValueError, "larger than"):
+            nf.fetch("https://feed.example/rss")
 
-    def test_too_large(self):
-        with self.assertRaisesRegex(ValueError, "larger than"):
-            self.fetch(b"<rss>" + b" " * nf.MAX_FEED_BYTES)
+    def test_http_error_status_is_rejected(self):
+        result = security.FetchResult(url="https://feed.example/rss", status=404, body=b"")
+        with mock.patch.object(
+            nf.security, "safe_fetch_url", return_value=result
+        ), self.assertRaisesRegex(ValueError, "HTTP 404"):
+            nf.fetch("https://feed.example/rss")
 
-    def test_gzip_bomb(self):
-        bomb = gzip.compress(b"<rss>" + b"\0" * (nf.MAX_FEED_BYTES * 3))
-        self.assertLess(len(bomb), nf.MAX_FEED_BYTES)   # small on the wire
-        with self.assertRaisesRegex(ValueError, "unpacked"):
-            self.fetch(bomb)
-
-    def test_bad_gzip(self):
-        with self.assertRaisesRegex(ValueError, "bad gzip"):
-            self.fetch(b"\x1f\x8b" + b"not really gzip")
+    def test_private_address_is_blocked_before_fetch(self):
+        with self.assertRaises(ValueError):
+            nf.fetch("http://127.0.0.1/private.xml")
 
     def test_pull_reports_it_as_a_feed_error(self):
         with mock.patch.object(nf, "fetch", side_effect=ValueError("feed is larger than 10 MB")):
@@ -104,7 +93,7 @@ class Pull(unittest.TestCase):
             return nf.pull("Wire", "https://feed.example/rss", max_age)
 
     def test_filters(self):
-        source, items, err = self.pull(rss_fixture())
+        _source, items, err = self.pull(rss_fixture())
         self.assertIsNone(err)
         titles = [i["title"] for i in items]
         # old, future-dated, untitled and javascript: items are all dropped
@@ -115,13 +104,15 @@ class Pull(unittest.TestCase):
 
     def test_non_web_links_dropped(self):
         for link in ("javascript:alert(1)", "data:text/html,x", "JAVASCRIPT:x", "/relative/path"):
-            feed = ("<rss><channel><item><title>t</title><link>%s</link></item>"
-                    "</channel></rss>" % link).encode()
+            feed = (
+                f"<rss><channel><item><title>t</title><link>{link}</link></item>"
+                "</channel></rss>"
+            ).encode()
             self.assertEqual(self.pull(feed)[1], [], link)
 
     def test_error_is_reported_not_raised(self):
         with mock.patch.object(nf, "fetch", side_effect=ValueError("bad feed")):
-            source, items, err = nf.pull("Wire", "u", 48)
+            _source, items, err = nf.pull("Wire", "u", 48)
         self.assertEqual((items, err), ([], "bad feed"))
 
 
@@ -184,7 +175,7 @@ class Catalog(unittest.TestCase):
         self.assertTrue(all(u.startswith("https://") for u in urls))
 
     def test_settings_view_offers_catalog(self):
-        view = T.server._settings_view()
+        view = T.server._settings_view("nobody")
         self.assertEqual([c["id"] for c in view["catalog"]["countries"]], [c[0] for c in nf.COUNTRIES])
         self.assertEqual(view["catalog"]["sport_desk"]["id"], "sport")
 
@@ -220,84 +211,41 @@ class CleanSummary(unittest.TestCase):
         self.assertEqual(s, "A useful first sentence about the story itself.")
 
 
-class Main(unittest.TestCase):
-    """End to end: settings.json feeds in, edition.json out."""
-
+class FeedErrorView(unittest.TestCase):
     def setUp(self):
         T.clear_news_dir()
-        settings = {"sections": [
-            {"id": "world", "title": "World", "kind": "news", "cap": 5, "feeds": [
-                {"name": "Wire", "url": "https://ok.example/rss", "max_age_hours": 48},
-                {"name": "Mearsheimer: Offensive Realism", "url": "https://broken.example/rss",
-                 "max_age_hours": 48}]},
-            {"id": "watch", "title": "Watch", "kind": "curated", "cap": 5, "feeds": [
-                {"name": "Channel", "url": "https://yt.example/feed", "max_age_hours": 48}]},
-        ]}
-        (T.NEWS_DIR / "settings.json").write_text(json.dumps(settings), "utf-8")
 
-    def run_main(self):
-        feeds = {"https://ok.example/rss": rss_fixture(), "https://yt.example/feed": atom_fixture()}
+    def test_v2_feed_errors_map_to_section_and_feed_name(self):
+        storage.save_user_settings("erin", {
+            "sections": [{
+                "id": "world", "title": "World", "kind": "news", "cap": 5,
+                "feeds": [{
+                    "name": "Broken Wire",
+                    "url": "https://broken.example/rss",
+                    "max_age_hours": 48,
+                }],
+            }]
+        })
+        storage.save_user_edition("erin", {
+            "schema_version": 2,
+            "feed_errors": [{
+                "feed_url": "https://broken.example/rss",
+                "error": "HTTP Error 404: Not Found",
+            }],
+            "sections": [],
+        })
+        view = T.server._settings_view("erin")
+        self.assertEqual(
+            view["feed_errors"],
+            {"world/Broken Wire": "HTTP Error 404: Not Found"},
+        )
 
-        def fake_fetch(url, timeout=25):
-            if url not in feeds:
-                raise ValueError("HTTP Error 404: Not Found")
-            return feeds[url]
-
-        with mock.patch.object(nf, "fetch", side_effect=fake_fetch), \
-                contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(nf.main(), 0)
-        return json.loads((T.NEWS_DIR / "edition.json").read_text("utf-8"))
-
-    def test_tracking_variants_deduped_across_sections(self):
-        settings = json.loads((T.NEWS_DIR / "settings.json").read_text("utf-8"))
-        settings["sections"].append({"id": "more", "title": "More", "kind": "news", "cap": 5, "feeds": [
-            {"name": "Mirror", "url": "https://mirror.example/rss", "max_age_hours": 48}]})
-        (T.NEWS_DIR / "settings.json").write_text(json.dumps(settings), "utf-8")
-        mirror = (b"<rss><channel><item><title>Same story</title>"
-                  b"<link>https://news.example.com/recent?utm_campaign=x&amp;utm_source=y</link>"
-                  b"</item></channel></rss>")
-
-        def fake_fetch(url, timeout=25):
-            return {"https://ok.example/rss": rss_fixture(), "https://mirror.example/rss": mirror,
-                    "https://yt.example/feed": atom_fixture()}[url]
-
-        with mock.patch.object(nf, "fetch", side_effect=fake_fetch), \
-                contextlib.redirect_stdout(io.StringIO()):
-            nf.main()
-        ed = json.loads((T.NEWS_DIR / "edition.json").read_text("utf-8"))
-        # "More" only had the duplicate, so it is left out entirely
-        self.assertEqual([s["id"] for s in ed["sections"]], ["world"])
-
-    def test_edition_shape(self):
-        ed = self.run_main()
-        self.assertEqual([s["id"] for s in ed["sections"]], ["world"])
-        self.assertEqual(len(ed["sections"][0]["items"]), 2)
-        # curated desks are collected but kept out of the page sections
-        self.assertEqual(ed["curated"]["title"], "Watch")
-        self.assertEqual(len(ed["curated"]["items"]), 2)
-
-    def test_feed_errors_are_structured(self):
-        ed = self.run_main()
-        self.assertEqual(ed["feed_errors"], [{
-            "section": "world", "source": "Mearsheimer: Offensive Realism",
-            "error": "HTTP Error 404: Not Found"}])
-        # the settings page matches errors to feeds by "section/source"
-        view = T.server._settings_view()
-        self.assertEqual(view["feed_errors"],
-                         {"world/Mearsheimer: Offensive Realism": "HTTP Error 404: Not Found"})
-
-    def test_old_string_errors_still_read(self):
-        T.write_edition({"errors": ["world/Wire: timed out"]})
-        self.assertEqual(T.server._settings_view()["feed_errors"], {"world/Wire": "timed out"})
-
-    def test_invalid_settings_fall_back_to_defaults(self):
-        (T.NEWS_DIR / "settings.json").write_text('{"sections": [{"nope": 1}]}', "utf-8")
-        with contextlib.redirect_stdout(io.StringIO()):
-            self.assertIs(nf.load_sections(), nf.DEFAULT_SECTIONS)
-
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_string_errors_still_read(self):
+        storage.save_user_edition("erin", {"errors": ["world/Wire: timed out"]})
+        self.assertEqual(
+            T.server._settings_view("erin")["feed_errors"],
+            {"world/Wire": "timed out"},
+        )
 
 
 class DefaultNewsDir(unittest.TestCase):
@@ -310,13 +258,10 @@ class DefaultNewsDir(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_fresh_install_uses_daily_marrow(self):
-        self.assertEqual(nf.default_news_dir(self.home), self.home / ".daily-marrow")
-        self.assertEqual(T.server.default_news_dir(self.home), self.home / ".daily-marrow")
+        self.assertEqual(config._default_news_dir(self.home), self.home / ".daily-marrow")
 
     def _both(self):
-        a, b = nf.default_news_dir(self.home), T.server.default_news_dir(self.home)
-        self.assertEqual(a, b)
-        return a
+        return config._default_news_dir(self.home)
 
     def _put(self, folder, name="settings.json"):
         folder.mkdir(parents=True, exist_ok=True)
@@ -343,3 +288,7 @@ class DefaultNewsDir(unittest.TestCase):
         self._put(self.home / ".hermes" / "news")
         self._put(self.home / ".daily-marrow")
         self.assertEqual(self._both(), self.home / ".daily-marrow")
+
+
+if __name__ == "__main__":
+    unittest.main()

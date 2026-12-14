@@ -24,11 +24,12 @@ import time
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date as Date, datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
+from datetime import date as Date
 from pathlib import Path
 
 APP_DIR = Path(__file__).resolve().parent
-DATA_DIR = APP_DIR / "data"
+DATA_DIR = APP_DIR / "assets" / "words"
 
 UA = "DailyMarrow/1.0 (self-hosted news reader; python-urllib)"
 TIMEOUT = 15
@@ -45,7 +46,7 @@ PIECE_NAMES = {"comic": "Comic strip", "sudoku": "Sudoku", "words": "Five-letter
 COMICS = ("xkcd", "sandra", "mft", "vintage", "rotate")
 COMIC_NAMES = {"xkcd": "xkcd", "sandra": "Sandra and Woo", "mft": "Mini Fantasy Theater",
                "vintage": "Vintage funnies", "rotate": "A different one each day"}
-DEFAULT = {"comic": "xkcd", "show": {p: True for p in PIECES}}
+DEFAULT = {"comic": "xkcd", "show": dict.fromkeys(PIECES, True)}
 
 # images are only ever fetched from these hosts, over https
 IMAGE_HOSTS = ("imgs.xkcd.com", "www.sandraandwoo.com", "www.peppercarrot.com",
@@ -90,7 +91,7 @@ def pick_date(q, now=None):
     """The reader's own date (?date=YYYY-MM-DD), so puzzles turn over at their
     midnight. Only dates within a day of UTC's are taken: that covers every
     time zone, and nobody can ask for next week's answers."""
-    today = (now or datetime.now(timezone.utc)).date()
+    today = (now or datetime.now(UTC)).date()
     try:
         d = Date.fromisoformat(q)
     except (TypeError, ValueError):
@@ -103,7 +104,7 @@ def day_number(d):
 
 
 def _rng(kind, d):
-    return random.Random("%s:%s" % (kind, d.isoformat()))
+    return random.Random(f"{kind}:{d.isoformat()}")
 
 
 # -------------------------------------------------------------------- sudoku
@@ -132,7 +133,7 @@ def _solve(grid, limit=2, rng=None):
             if grid[i]:
                 continue
             m = ~(rows[i // 9] | cols[i % 9] | boxes[_BOX[i]]) & 0x3FE
-            n = bin(m).count("1")
+            n = (m).bit_count()
             if n < best_n:
                 best, best_m, best_n = i, m, n
                 if n <= 1:
@@ -308,7 +309,7 @@ def _next_moons(ts):
     """The next new and full moons after unix time ts (TT ~ UTC to a minute)."""
     k0 = math.floor((_jd(ts) - 2451550.09766) / SYNODIC) - 1
     out = {}
-    for i in range(0, 8):
+    for i in range(8):
         k = k0 + i * 0.5
         when = _ts(_moon_event(k))
         name = "full" if i % 2 else "new"
@@ -348,10 +349,10 @@ def sky(d, loc):
     """Sunset tonight, sunrise tomorrow and the moon, for the weather
     location (moon only without one). Times are unix seconds: the page
     shows them in the reader's own time zone."""
-    out = {"place": None}
+    out: dict = {"place": None}
     lon = loc["longitude"] if loc else 0.0
     # "tonight" is about 9 pm local mean time at the place
-    evening = datetime(d.year, d.month, d.day, 21, tzinfo=timezone.utc).timestamp() - lon / 15.0 * 3600
+    evening = datetime(d.year, d.month, d.day, 21, tzinfo=UTC).timestamp() - lon / 15.0 * 3600
     if loc:
         lat = loc["latitude"]
         rise, sset, polar = _sun(d, lat, lon)
@@ -372,8 +373,8 @@ def sky(d, loc):
 # ------------------------------------------------------------------- network
 
 def _get(url, limit):
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "*/*"})
-    with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "*/*"})  # noqa: S310
+    with urllib.request.urlopen(req, timeout=TIMEOUT) as r:  # noqa: S310
         data = r.read(limit + 1)
     if len(data) > limit:
         raise ValueError("response too large")
@@ -381,7 +382,10 @@ def _get(url, limit):
 
 
 def _get_json(url):
-    return json.loads(_get(url, MAX_JSON).decode("utf-8"))
+    try:
+        return json.loads(_get(url, MAX_JSON).decode("utf-8"))
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise ValueError(f"invalid JSON from {url}: {exc}") from exc
 
 
 def _get_page(url):
@@ -433,11 +437,11 @@ def save_image(url, img_dir):
     {"src", "w", "h"} for the page."""
     u = urllib.parse.urlparse(url)
     if u.scheme != "https" or u.hostname not in IMAGE_HOSTS:
-        raise ValueError("image host not allowed: %s" % u.hostname)
-    name = hashlib.sha1(url.encode()).hexdigest()
+        raise ValueError(f"image host not allowed: {u.hostname}")
+    name = hashlib.sha256(url.encode()).hexdigest()
     with _img_lock:
         for ext in ("png", "jpg", "gif", "webp"):
-            p = img_dir / ("%s.%s" % (name, ext))
+            p = img_dir / (f"{name}.{ext}")
             if p.is_file():
                 kind = _image_kind(p.read_bytes()[:65536])
                 return {"src": "/diversions/img/" + p.name,
@@ -445,9 +449,9 @@ def save_image(url, img_dir):
     data = _get(url, MAX_IMAGE)
     kind = _image_kind(data)
     if not kind:
-        raise ValueError("not a picture: %s" % url)
+        raise ValueError(f"not a picture: {url}")
     img_dir.mkdir(parents=True, exist_ok=True)
-    p = img_dir / ("%s.%s" % (name, kind[0]))
+    p = img_dir / (f"{name}.{kind[0]}")
     tmp = p.with_suffix(".part")
     tmp.write_bytes(data)
     tmp.replace(p)
@@ -481,7 +485,7 @@ def comic_xkcd(d, img_dir):
     num = int(info["num"])
     return {"title": _text(info.get("safe_title") or info.get("title"), 120),
             "note": _text(info.get("alt"), 600), "alt": _text(info.get("transcript"), 1500) or None,
-            "link": "https://xkcd.com/%d/" % num, "image": save_image(info["img"], img_dir),
+            "link": f"https://xkcd.com/{num}/", "image": save_image(info["img"], img_dir),
             "credit": _credit("Randall Munroe", "CC BY-NC 2.5",
                               "https://creativecommons.org/licenses/by-nc/2.5/", "https://xkcd.com/", "xkcd")}
 
@@ -508,9 +512,9 @@ def comic_sandra(d, img_dir):
         raise ValueError("no archive")
     url = strips[_rng("sandra", d).randrange(len(strips))]
     page = _get_page(url)
-    m = re.search(r'<div id="comic">.*?<img src="([^"]+)"[^>]*alt="([^"]*)"', page, re.S)
+    m = re.search(r'<div id="comic">.*?<img src="([^"]+)"[^>]*alt="([^"]*)"', page, re.DOTALL)
     if not m:
-        raise ValueError("no strip on %s" % url)
+        raise ValueError(f"no strip on {url}")
     title = re.sub(r"^\[\d+\]\s*", "", html.unescape(m.group(2))).strip()
     return {"title": title[:120], "note": None, "alt": None, "link": url,
             "image": save_image(urllib.parse.urljoin(url, m.group(1)), img_dir),
@@ -545,9 +549,9 @@ def comic_mft(d, img_dir):
     m = re.search(r'<img src="(https://www\.peppercarrot\.com/0_sources/miniFantasyTheater/low-res/'
                   r'en_\d{3}_miniFantasyTheater\.jpg)"[^>]*alt="([^"]*)"', page)
     if not m:
-        raise ValueError("no strip on episode %d" % num)
+        raise ValueError(f"no strip on episode {num}")
     t = re.search(r"<title>\s*([^<]+?)\s*</title>", page)
-    title = html.unescape(t.group(1)).split(" - ")[0].strip() if t else "Episode %d" % num
+    title = html.unescape(t.group(1)).split(" - ")[0].strip() if t else f"Episode {num}"
     return {"title": title[:120], "note": None, "alt": _text(m.group(2), 1500) or None,
             "link": MFT_PAGE % num, "image": save_image(m.group(1), img_dir),
             "credit": _credit("David Revoy", "CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/",
@@ -583,17 +587,14 @@ VINTAGE = [
     "Krazy Kat Spanish Flu 1918.jpg",
     "Gasoline Alley - Walt Isn't Sold On The Proposition (July 8, 1925).jpg",
     "Gasoline Alley 1921 Thanksgiving.png",
-] + ["Little Nemo 1906-%s.jpg" % md for md in (
-    "01-07 01-14 01-21 02-04 02-11 02-25 03-04 03-18 03-25 04-01 04-08 04-15 04-22 04-29 05-06 05-13 "
-    "05-20 05-27 06-03 06-10 06-24 07-01 07-08 07-15 07-22 07-29 08-05 08-12 08-19 08-26 09-02 09-09 "
-    "09-16 09-23 09-30 10-07 10-14 10-21 10-28 11-04 11-11 11-18 11-25 12-02 12-09 12-16 12-23 12-30").split()]
+] + [f"Little Nemo 1906-{md}.jpg" for md in ["01-07", "01-14", "01-21", "02-04", "02-11", "02-25", "03-04", "03-18", "03-25", "04-01", "04-08", "04-15", "04-22", "04-29", "05-06", "05-13", "05-20", "05-27", "06-03", "06-10", "06-24", "07-01", "07-08", "07-15", "07-22", "07-29", "08-05", "08-12", "08-19", "08-26", "09-02", "09-09", "09-16", "09-23", "09-30", "10-07", "10-14", "10-21", "10-28", "11-04", "11-11", "11-18", "11-25", "12-02", "12-09", "12-16", "12-23", "12-30"]]
 
 
 def _vintage_title(name):
-    t = re.sub(r"\.(jpe?g|png|gif)$", "", name, flags=re.I)
+    t = re.sub(r"\.(jpe?g|png|gif)$", "", name, flags=re.IGNORECASE)
     t = re.sub(r"^Little Nemo (\d{4})-(\d\d)-(\d\d)$",
-               lambda m: "Little Nemo in Slumberland, %s" % Date(int(m.group(1)), int(m.group(2)),
-                                                                 int(m.group(3))).strftime("%d %B %Y").lstrip("0"), t)
+               lambda m: "Little Nemo in Slumberland, {}".format(Date(int(m.group(1)), int(m.group(2)),
+                                                                 int(m.group(3))).strftime("%d %B %Y").lstrip("0")), t)
     return t.replace(" original", "").replace(" hand-colored", " (hand-coloured)")
 
 
@@ -632,7 +633,7 @@ def comic_source(choice, d):
 # ---------------------------------------------------- Wikipedia: day & picture
 
 def on_this_day(d):
-    raw = _get_json("https://en.wikipedia.org/api/rest_v1/feed/onthisday/selected/%02d/%02d" % (d.month, d.day))
+    raw = _get_json(f"https://en.wikipedia.org/api/rest_v1/feed/onthisday/selected/{d.month:02d}/{d.day:02d}")
     events = []
     for e in raw.get("selected") or []:
         if not isinstance(e, dict) or not isinstance(e.get("year"), int) or not e.get("text"):
@@ -658,7 +659,7 @@ def on_this_day(d):
 
 
 def picture(d, img_dir):
-    raw = _get_json("https://en.wikipedia.org/api/rest_v1/feed/featured/%d/%02d/%02d" % (d.year, d.month, d.day))
+    raw = _get_json(f"https://en.wikipedia.org/api/rest_v1/feed/featured/{d.year}/{d.month:02d}/{d.day:02d}")
     img = raw.get("image") or {}
     src = (img.get("thumbnail") or {}).get("source") or ""
     if not src:
@@ -696,8 +697,8 @@ def cached(key, fn, ttl=None):
             data = fn()
             _cache[key] = {"data": data, "at": now, "tried": now}
             return data
-        except Exception as exc:
-            sys.stderr.write("diversions: %s failed: %s\n" % (key[0], exc))
+        except Exception as exc:  # noqa: BLE001
+            sys.stderr.write(f"diversions: {key[0]} failed: {exc}\n")
             _cache[key] = {"data": e["data"] if e else None, "at": e["at"] if e else 0, "tried": now}
             return _cache[key]["data"]
 

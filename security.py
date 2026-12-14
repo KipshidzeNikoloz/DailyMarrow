@@ -131,13 +131,15 @@ def _resolve_public_infos(
 
 
 def validate_public_url(
-    url: str, allow_loopback: bool = False
+    url: str, allow_loopback: bool = False, resolve_dns: bool = True
 ) -> tuple[urllib.parse.SplitResult, str]:
     """Validate a URL for outbound fetching.
 
     Returns ``(parsed_url, resolved_ip)``.  Raises :class:`UnsafeURLError` if
     the scheme is not http(s), the URL embeds credentials, or any DNS answer
-    is not globally routable.
+    is not globally routable.  With ``resolve_dns=False`` (used for injected
+    test fetchers), syntax, literal IPs and localhost names are still checked
+    but hostnames are not resolved.
     """
     if not isinstance(url, str) or not url.strip():
         raise UnsafeURLError("empty URL")
@@ -158,8 +160,24 @@ def validate_public_url(
         raise UnsafeURLError(f"invalid port: {exc}") from exc
     if port is not None and not (0 < port < 65536):
         raise UnsafeURLError("invalid port")
-    _infos, ip = _resolve_public_infos(host, port, allow_loopback)
-    return parts, ip
+    if resolve_dns:
+        _infos, ip = _resolve_public_infos(host, port, allow_loopback)
+        return parts, ip
+    try:
+        literal = ipaddress.ip_address(host.strip("[]"))
+    except ValueError:
+        literal = None
+    if literal is not None:
+        if not _ip_is_public(literal, allow_loopback):
+            raise UnsafeURLError(f"{host} is not a public address")
+        return parts, str(literal)
+    host_lower = host.lower()
+    if (
+        host_lower in ("localhost", "localhost.localdomain")
+        or host_lower.endswith(".localhost")
+    ) and not allow_loopback:
+        raise UnsafeURLError(f"{host} is not a public address")
+    return parts, ""
 
 
 def _connect_pinned(host: str, port: int, timeout: float, allow_loopback: bool) -> socket.socket:
@@ -608,6 +626,20 @@ class TokenBucketRateLimiter:
                 for stale in [k for k, v in self._hits.items() if not v or now - v[-1] >= self.window]:
                     self._hits.pop(stale, None)
             return True
+
+    def exceeded(self, key: str) -> bool:
+        now = time.time()
+        with self._lock:
+            hits = [t for t in self._hits.get(key, []) if now - t < self.window]
+            self._hits[key] = hits
+            return len(hits) >= self.limit
+
+    def record(self, key: str) -> bool:
+        return self.allow(key)
+
+    def clear(self, key: str) -> None:
+        with self._lock:
+            self._hits.pop(key, None)
 
     def reset(self) -> None:
         with self._lock:

@@ -17,6 +17,10 @@ import auth
 import config
 import storage
 
+_PRODUCTION_PBKDF2_ITERATIONS = auth.PBKDF2_ITERATIONS
+_PRODUCTION_VAULT_ITERATIONS = auth._VAULT_ITERATIONS
+_TEST_ITERATIONS = 10_000
+
 _AUTH_ENV_KEYS = (
     "NEWS_DIR",
     "MARROW_SECRET_KEY",
@@ -40,8 +44,14 @@ class _AuthTestCase(unittest.TestCase):
                 os.environ.pop(key, None)
         os.environ["NEWS_DIR"] = str(self.news_dir)
         config.reload()
+        self._saved_pbkdf2 = auth.PBKDF2_ITERATIONS
+        self._saved_vault = auth._VAULT_ITERATIONS
+        auth.PBKDF2_ITERATIONS = _TEST_ITERATIONS
+        auth._VAULT_ITERATIONS = _TEST_ITERATIONS
 
     def tearDown(self):
+        auth.PBKDF2_ITERATIONS = self._saved_pbkdf2
+        auth._VAULT_ITERATIONS = self._saved_vault
         os.environ.clear()
         os.environ.update(self._saved_env)
         config.reload()
@@ -61,6 +71,12 @@ class _AuthTestCase(unittest.TestCase):
         data = storage.read_json(storage.users_db_path(), {"users": {}})
         assert isinstance(data, dict)
         return data
+
+
+class ProductionConstantsTest(unittest.TestCase):
+    def test_production_iteration_counts(self):
+        self.assertEqual(_PRODUCTION_PBKDF2_ITERATIONS, 600_000)
+        self.assertEqual(_PRODUCTION_VAULT_ITERATIONS, 200_000)
 
 
 class UsersTest(_AuthTestCase):

@@ -22,12 +22,12 @@ import shutil
 import ssl
 import subprocess
 import tempfile
-import time
 import urllib.parse
 import wave
 from pathlib import Path
 
 import config
+import storage
 
 _MAX_RESPONSE_BYTES = 64 * 1024 * 1024
 _COPY_CHUNK = 64 * 1024
@@ -36,10 +36,6 @@ _COPY_CHUNK = 64 * 1024
 # --------------------------------------------------------------------------
 # Small utilities
 # --------------------------------------------------------------------------
-
-
-def _now_iso() -> str:
-    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
 def _clean_text(value) -> str:
@@ -195,7 +191,10 @@ class _MultipartStream:
         self._chunk = b""
 
     def __enter__(self):
-        self._fh = open(self._file_path, "rb")
+        try:
+            self._fh = open(self._file_path, "rb")
+        except OSError as exc:
+            raise OSError(f"could not open {self._file_path}: {exc}") from exc
         return self
 
     def __exit__(self, exc_type, exc, tb):
@@ -440,10 +439,9 @@ def _extract_llama_chat_content(data: dict) -> tuple[str, dict | list | None]:
     start = text.find("{")
     end = text.rfind("}")
     if 0 <= start < end:
-        with contextlib.suppress(ValueError):
-            parsed = json.loads(text[start:end + 1])
-            if isinstance(parsed, (dict, list)):
-                return text, parsed
+        parsed = _load_json_or_none(text[start:end + 1])
+        if isinstance(parsed, (dict, list)):
+            return text, parsed
     return text, None
 
 
@@ -1126,6 +1124,13 @@ def _call_llm(messages: list[dict]) -> tuple[str, str]:
     return content.strip(), response_model
 
 
+def _load_json_or_none(text: str):
+    try:
+        return json.loads(text)
+    except ValueError:
+        return None
+
+
 def _extract_json_object(text: str) -> dict:
     stripped = _clean_text(text)
     if not stripped:
@@ -1142,7 +1147,7 @@ def _extract_json_object(text: str) -> dict:
     start = text.find("{")
     end = text.rfind("}")
     if 0 <= start < end:
-        parsed = json.loads(text[start:end + 1])
+        parsed = _load_json_or_none(text[start:end + 1])
         if isinstance(parsed, dict):
             return parsed
     raise ValueError("LLM response did not contain a JSON object")
@@ -1292,7 +1297,7 @@ def _extractive_digest(
     return {
         "status": "degraded",
         "model": "extractive",
-        "generated_at": _now_iso(),
+        "generated_at": storage.now_iso(),
         "executive_summary": executive_summary,
         "takeaways": takeaways,
         "highlights": highlights,
@@ -1400,7 +1405,7 @@ def summarize_transcript(segments, episode_meta) -> dict:
         return {
             "status": "ok",
             "model": response_model,
-            "generated_at": _now_iso(),
+            "generated_at": storage.now_iso(),
             **digest,
         }
     except Exception:  # noqa: BLE001 - any failure degrades safely

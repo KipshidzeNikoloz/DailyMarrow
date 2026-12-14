@@ -113,7 +113,7 @@ class MockServer:
 
         self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.httpd.daemon_threads = True
-        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread = threading.Thread(target=self.httpd.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
 
     @property
     def base_url(self) -> str:
@@ -530,6 +530,11 @@ class PodcastIngestTestCase(unittest.TestCase):
             self.assertEqual(card["sidecar"]["segment_count"], 0)
             self.assertIsNone(card["sidecar"]["transcribed_at"])
 
+            self.assertTrue(storage.podcast_index_path().is_file())
+            self.assertIn(
+                "path:Show/ep1.mp3",
+                storage.read_podcast_index()["entries"],
+            )
             sidecar = self.read_sidecar(expected_id)
             self.assertEqual(sidecar["schema_version"], 1)
             self.assertEqual(sidecar["id"], expected_id)

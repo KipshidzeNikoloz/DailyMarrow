@@ -207,6 +207,10 @@ def podcast_store_dir() -> Path:
     return news_dir() / "store" / "podcasts"
 
 
+def podcast_index_path() -> Path:
+    return podcast_store_dir() / "index.json"
+
+
 def queue_dir() -> Path:
     return news_dir() / "queue"
 
@@ -303,8 +307,108 @@ def read_podcast_sidecar(sidecar_id: str, default=None):
     return read_sidecar("podcast", sidecar_id, default)
 
 
+def _podcast_index_record(sidecar: dict) -> dict:
+    audio_raw = sidecar.get("audio")
+    audio = audio_raw if isinstance(audio_raw, dict) else {}
+    abs_raw = sidecar.get("abs")
+    abs_info = abs_raw if isinstance(abs_raw, dict) else {}
+    return {
+        "sidecar_id": str(sidecar.get("id") or "").lower(),
+        "relative_path": str(audio.get("relative_path") or ""),
+        "library_item_id": str(abs_info.get("library_item_id") or ""),
+        "episode_id": str(abs_info.get("episode_id") or ""),
+        "size": int(audio.get("size_bytes") or 0),
+        "mtime": audio.get("mtime"),
+        "sha256": str(audio.get("sha256") or ""),
+    }
+
+
+def _index_keys_for_record(record: dict) -> list[str]:
+    keys = []
+    if record.get("relative_path"):
+        keys.append("path:" + str(record["relative_path"]))
+    lib = record.get("library_item_id") or ""
+    ep = record.get("episode_id") or ""
+    if lib or ep:
+        keys.append(f"episode:{lib}:{ep}")
+    return keys
+
+
+def _save_podcast_index(index: dict) -> None:
+    path = podcast_index_path()
+    with FileLock(path.with_name(path.name + ".lock")):
+        atomic_write_json(path, index)
+
+
+def _update_podcast_index(sidecar: dict) -> None:
+    path = podcast_index_path()
+    with FileLock(path.with_name(path.name + ".lock")):
+        existing = read_json(path, None)
+        if not isinstance(existing, dict) or not isinstance(existing.get("entries"), dict):
+            existing = {"schema_version": 1, "entries": {}}
+        entries = dict(existing["entries"])
+        record = _podcast_index_record(sidecar)
+        sid = record["sidecar_id"]
+        if sid:
+            entries = {
+                k: v
+                for k, v in entries.items()
+                if not (isinstance(v, dict) and v.get("sidecar_id") == sid)
+            }
+            for key in _index_keys_for_record(record):
+                entries[key] = record
+        atomic_write_json(path, {"schema_version": 1, "entries": entries})
+
+
 def write_podcast_sidecar(sidecar_id: str, data: dict) -> None:
     write_sidecar("podcast", sidecar_id, data)
+    _update_podcast_index(data)
+
+
+def _rebuild_podcast_index() -> dict:
+    entries: dict[str, dict] = {}
+    directory = podcast_store_dir()
+    try:
+        files = sorted(directory.glob("*.json"))
+    except OSError:
+        files = []
+    for entry in files:
+        if entry.name == "index.json":
+            continue
+        sidecar = read_json(entry, None)
+        if not isinstance(sidecar, dict):
+            continue
+        record = _podcast_index_record(sidecar)
+        if not record["sidecar_id"]:
+            continue
+        for key in _index_keys_for_record(record):
+            entries[key] = record
+    index = {"schema_version": 1, "entries": entries}
+    _save_podcast_index(index)
+    return index
+
+
+def read_podcast_index() -> dict:
+    data = read_json(podcast_index_path(), None)
+    if isinstance(data, dict) and isinstance(data.get("entries"), dict):
+        return data
+    return _rebuild_podcast_index()
+
+
+def lookup_podcast_index(
+    *, relative_path: str = "", library_item_id: str = "", episode_id: str = ""
+) -> dict | None:
+    index = read_podcast_index()
+    entries = index.get("entries") or {}
+    for key in _index_keys_for_record({
+        "relative_path": relative_path,
+        "library_item_id": library_item_id,
+        "episode_id": episode_id,
+    }):
+        record = entries.get(key)
+        if isinstance(record, dict):
+            return dict(record)
+    return None
 
 
 def prune_old_sidecars(retention_days: float | None = None, keep_ids: set[str] | None = None) -> int:
@@ -326,7 +430,7 @@ def prune_old_sidecars(retention_days: float | None = None, keep_ids: set[str] |
         except OSError:
             continue
         for entry in entries:
-            if not entry.name.endswith(".json"):
+            if not entry.name.endswith(".json") or entry.name == "index.json":
                 continue
             sid = entry.name[:-5].lower()
             if sid in keep:
@@ -337,6 +441,15 @@ def prune_old_sidecars(retention_days: float | None = None, keep_ids: set[str] |
                     removed += 1
             except OSError:
                 pass
+    if removed:
+        index = read_podcast_index()
+        entries = {
+            k: v
+            for k, v in (index.get("entries") or {}).items()
+            if isinstance(v, dict)
+            and podcast_sidecar_path(str(v.get("sidecar_id") or "")).exists()
+        }
+        _save_podcast_index({"schema_version": 1, "entries": entries})
     return removed
 
 
@@ -567,3 +680,42 @@ def list_tasks(status: str | None = None) -> list[dict]:
 
 def queue_size() -> int:
     return len(_load_queue()["tasks"])
+
+
+def _parse_iso_epoch(value) -> float | None:
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        import datetime
+
+        return datetime.datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def prune_backlog(
+    max_age_hours: float = 48.0, keep_ids: set[str] | None = None
+) -> int:
+    """Drop terminal (done/failed) queue entries older than ``max_age_hours``."""
+    if max_age_hours <= 0:
+        return 0
+    cutoff = time.time() - float(max_age_hours) * 3600
+    keep = {str(x) for x in (keep_ids or set())}
+    removed = 0
+    with locked_json(backlog_path(), _empty_queue()) as (data, save):
+        kept = []
+        for task in data["tasks"]:
+            if task.get("status") in ("done", "failed") and task.get("id") not in keep:
+                age_ts = _parse_iso_epoch(task.get("updated_at")) or _parse_iso_epoch(
+                    task.get("created_at")
+                )
+                if age_ts is not None and age_ts < cutoff:
+                    removed += 1
+                    continue
+            kept.append(task)
+        if removed:
+            data["tasks"] = kept
+            save()
+    return removed
