@@ -1,0 +1,18 @@
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+extend-exclude = [
+    ".git",
+    "__pycache__",
+    "data",
+    "empty_podcasts",
+]
+
+[tool.ruff.lint]
+select = ["E", "F", "B", "I", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+# VINTAGE contains the hand-curated Wikimedia Commons strip list as data rows.
+"diversions.py" = ["E501"]
+# Test modules prepend the repo root to sys.path before importing project modules.
+"tests/*.py" = ["E402"]

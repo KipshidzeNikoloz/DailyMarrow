@@ -27,6 +27,12 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Lint with ruff
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install ruff
+          ruff check .
+
       - name: Run unit and server tests
         run: python -m unittest discover -s tests -v
 
@@ -36,6 +42,20 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Validate optional Docker build arguments
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          dockerfile = Path("Dockerfile").read_text(encoding="utf-8")
+          assert "ARG INSTALL_TRAFILATURA=0" in dockerfile
+          assert "ARG INSTALL_FFMPEG=0" in dockerfile
+          assert "if [ \"$INSTALL_FFMPEG\" = \"1\" ]" in dockerfile
+          assert "if [ \"$INSTALL_TRAFILATURA\" = \"1\" ]" in dockerfile
+          assert "trafilatura>=" in dockerfile
+          print("Optional Docker build arguments are wired correctly.")
+          PY
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
@@ -44,9 +64,10 @@ jobs:
         with:
           context: .
           load: true
+          # The local smoke-test image name is kept consistent with test-docker.sh.
           tags: daily-marrow-plus:test
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=smoke
+          cache-to: type=gha,mode=max,scope=smoke
 
       - name: Smoke-test the container
         env:
@@ -57,28 +78,16 @@ jobs:
   # Publish once to GHCR, and mirror to Docker Hub when secrets exist.
   #   push to main  -> :latest and :sha-<short>
   #   tag v1.2.3    -> :1.2.3, :1.2 and :latest
-  # Pull requests never publish.
-  dockerhub-check:
-    runs-on: ubuntu-latest
-    outputs:
-      enabled: ${{ steps.check.outputs.enabled }}
-    steps:
-      - name: Check Docker Hub secrets
-        id: check
-        env:
-          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        run: |
-          if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "Docker Hub secrets not configured; skipping mirror."
-          fi
-
+  # Manual workflow runs publish only from main or a version tag; pull
+  # requests and feature-branch manual runs never publish.
+  #
+  # Image names are kept consistent across the workflow:
+  #   local smoke test -> daily-marrow-plus:test
+  #   GHCR             -> ghcr.io/<owner>/<repo> (lower-cased repository)
+  #   Docker Hub       -> docker.io/<username>/daily-marrow
   publish:
-    needs: [unit-tests, docker-smoke, dockerhub-check]
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    needs: [unit-tests, docker-smoke]
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -89,20 +98,35 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Check Docker Hub secrets
+        id: dockerhub
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "Docker Hub mirror enabled."
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Docker Hub secrets not configured; skipping mirror."
+          fi
+
       - name: Work out image names
         id: image
         env:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-          DOCKERHUB_ENABLED: ${{ needs.dockerhub-check.outputs.enabled }}
+          DOCKERHUB_ENABLED: ${{ steps.dockerhub.outputs.enabled }}
         run: |
           ghcr="ghcr.io/${GITHUB_REPOSITORY,,}"
-          if [ "$DOCKERHUB_ENABLED" = "true" ]; then
-            printf 'images=%s\n' "$ghcr" >> "$GITHUB_OUTPUT"
-            printf 'docker.io/%s/daily-marrow\n' \
-              "$DOCKERHUB_USERNAME" >> "$GITHUB_OUTPUT"
-          else
-            printf 'images=%s\n' "$ghcr" >> "$GITHUB_OUTPUT"
-          fi
+          {
+            echo "images<<EOF"
+            echo "$ghcr"
+            if [ "$DOCKERHUB_ENABLED" = "true" ]; then
+              echo "docker.io/${DOCKERHUB_USERNAME,,}/daily-marrow"
+            fi
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
 
       # Emulates arm64 so one runner can build both architectures
       - name: Set up QEMU
@@ -119,7 +143,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Log in to Docker Hub
-        if: needs.dockerhub-check.outputs.enabled == 'true'
+        if: steps.dockerhub.outputs.enabled == 'true'
         uses: docker/login-action@v4
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -148,5 +172,5 @@ jobs:
           build-args: |
             INSTALL_TRAFILATURA=${{ vars.INSTALL_TRAFILATURA || '0' }}
             INSTALL_FFMPEG=${{ vars.INSTALL_FFMPEG || '0' }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=publish
+          cache-to: type=gha,mode=max,scope=publish

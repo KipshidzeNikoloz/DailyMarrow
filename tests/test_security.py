@@ -6,15 +6,24 @@ from __future__ import annotations
 import contextlib
 import gzip
 import http.server
+import ipaddress
 import socket
+import sys
 import tempfile
 import threading
 import unittest
 import urllib.parse
 import zlib
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 from unittest import mock
 
+import config
+import extractor
+import podcast_ingest
 import security
 
 PUBLIC_IP = "93.184.216.34"
@@ -162,6 +171,21 @@ class ValidatePublicUrlTest(unittest.TestCase):
             url = f"http://{display}/path"
             with self.subTest(host=host), self.assertRaises(security.UnsafeURLError):
                 security.validate_public_url(url)
+
+    def test_reserved_addresses_rejected_even_when_private_allowed(self):
+        for host in ("240.0.0.1", "255.255.255.255"):
+            with self.subTest(host=host):
+                ip = ipaddress.ip_address(host)
+                self.assertFalse(security._ip_is_public(ip, allow_private=True))
+                with self.assertRaises(security.UnsafeURLError):
+                    security.validate_public_url(
+                        f"http://{host}/", allow_private=True, resolve_dns=False
+                    )
+        self.assertTrue(
+            security._ip_is_public(
+                ipaddress.ip_address("192.168.1.10"), allow_private=True
+            )
+        )
 
     def test_loopback_allowed_only_when_explicitly_requested(self):
         for url, expected_ip in (
@@ -834,6 +858,88 @@ class SafeJoinUnderTest(unittest.TestCase):
         self.assertEqual(
             security.safe_join_under(self.root, "inside-link"),
             self.inside.resolve(),
+        )
+
+
+class AbsSecurityTests(unittest.TestCase):
+    def test_abs_client_blocks_metadata_link_local_and_bad_urls(self):
+        for base in (
+            "http://169.254.169.254",
+            "http://[fe80::1]",
+            "http://0.0.0.0",
+            "http://224.0.0.1",
+            "file:///etc/passwd",
+            "http://user:pass@127.0.0.1:8080",
+        ):
+            with self.subTest(base=base), mock.patch.object(
+                config, "ABS_ALLOW_PRIVATE_NETWORK", True
+            ):
+                client = podcast_ingest.AudiobookshelfClient(
+                    base, "secret-token", timeout=1
+                )
+                with self.assertRaises(podcast_ingest.AudiobookshelfError):
+                    client.list_podcast_libraries()
+
+    def test_abs_private_network_flag_controls_lan_and_loopback(self):
+        result = security.FetchResult(
+            url="http://192.168.1.10:8080/api/libraries",
+            status=200,
+            body=b'{"libraries": []}',
+        )
+        with mock.patch.object(
+            podcast_ingest.security, "safe_fetch_url", return_value=result
+        ) as fetch:
+            with mock.patch.object(config, "ABS_ALLOW_PRIVATE_NETWORK", True):
+                client = podcast_ingest.AudiobookshelfClient(
+                    "http://192.168.1.10:8080", "tok"
+                )
+                self.assertEqual(client.list_podcast_libraries(), [])
+                self.assertTrue(fetch.call_args.kwargs["allow_private"])
+            with mock.patch.object(config, "ABS_ALLOW_PRIVATE_NETWORK", False):
+                client = podcast_ingest.AudiobookshelfClient(
+                    "http://192.168.1.10:8080", "tok"
+                )
+                self.assertEqual(client.list_podcast_libraries(), [])
+                self.assertFalse(fetch.call_args.kwargs["allow_private"])
+
+        parts, ip = security.validate_public_url(
+            "http://192.168.1.10/", allow_private=True
+        )
+        self.assertEqual(parts.hostname, "192.168.1.10")
+        self.assertEqual(ip, "192.168.1.10")
+        with self.assertRaises(security.UnsafeURLError):
+            security.validate_public_url("http://192.168.1.10/", allow_private=False)
+        with self.assertRaises(security.UnsafeURLError):
+            security.validate_public_url(
+                "http://127.0.0.1/", allow_private=False, resolve_dns=False
+            )
+
+
+class SanitizerRegressionTests(unittest.TestCase):
+    def test_sanitizer_rejects_protocol_relative_urls(self):
+        raw = (
+            "<a href='//evil.example/x'>one</a>"
+            "<a href='/\\evil.example/y'>two</a>"
+            "<img src='//evil.example/pixel.png' alt='x'>"
+            "<a href='https://good.example/z'>three</a>"
+        )
+        out = security.sanitize_article_html(raw)
+        self.assertNotIn("//evil", out)
+        self.assertNotIn('href="/\\', out)
+        self.assertNotIn("<img", out)
+        self.assertIn('href="https://good.example/z"', out)
+
+    def test_paywall_marker_ignores_script_and_style_text(self):
+        raw = (
+            "<style>.subscribe-to-continue { color: red; }</style>"
+            "<script>var msg = 'subscribe to continue';</script>"
+            "<p>A normal article body.</p>"
+        )
+        self.assertFalse(extractor._has_paywall_marker(raw))
+        self.assertTrue(
+            extractor._has_paywall_marker(
+                "<div class='paywall'>Subscribe to continue</div>"
+            )
         )
 
 

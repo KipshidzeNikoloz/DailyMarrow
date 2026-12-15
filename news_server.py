@@ -15,11 +15,13 @@ import base64
 import contextlib
 import hashlib
 import http.server
+import importlib.util
 import ipaddress
 import json
 import mimetypes
 import os
 import re
+import shutil
 import signal
 import socket
 import socketserver
@@ -27,14 +29,18 @@ import sys
 import threading
 import time
 import urllib.parse
-import urllib.request
-import xml.etree.ElementTree as ET
 from pathlib import Path
+
+try:
+    import zoneinfo
+except ImportError:  # pragma: no cover
+    zoneinfo = None  # type: ignore[assignment]
 
 APP_DIR = Path(__file__).resolve().parent
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
+import asr_client  # noqa: E402
 import auth  # noqa: E402
 import backlog_worker  # noqa: E402
 import config  # noqa: E402
@@ -43,14 +49,11 @@ import extractor  # noqa: E402
 import news_fetch  # noqa: E402
 import podcast_ingest  # noqa: E402
 import security  # noqa: E402
+import settings_io  # noqa: E402
 import storage  # noqa: E402
+import weather  # noqa: E402
 
 SESSION_COOKIE = "marrow_session"
-
-
-def default_news_dir(home):
-    """Backwards-compatible alias for the shared data-folder convention."""
-    return config._default_news_dir(Path(home))
 
 mimetypes.add_type("font/woff2", ".woff2")
 mimetypes.add_type("application/json", ".json")
@@ -64,7 +67,9 @@ _HEX_ID_RE = re.compile(r"^[A-Fa-f0-9]{8,128}$")
 _ABS_ENV_RE = re.compile(r"^ABS_TOKEN_[A-Z0-9_]+$")
 _INLINE_SCRIPT_RE = re.compile(rb"<script>(.*?)</script>", re.DOTALL)
 _CSP_CACHE: dict[Path, tuple[int, str]] = {}
+_CSP_CACHE_LOCK = threading.Lock()
 _PROXY_CACHE: dict = {"spec": None, "nets": []}
+_PROXY_CACHE_LOCK = threading.Lock()
 
 
 # --------------------------------------------------------------------------
@@ -87,10 +92,11 @@ def _parse_proxies(spec: str):
 
 def _trusted_proxy_nets():
     spec = os.environ.get("NEWS_TRUSTED_PROXIES", "127.0.0.1,::1")
-    if _PROXY_CACHE.get("spec") != spec:
-        _PROXY_CACHE["spec"] = spec
-        _PROXY_CACHE["nets"] = _parse_proxies(spec)
-    nets = _PROXY_CACHE.get("nets")
+    with _PROXY_CACHE_LOCK:
+        if _PROXY_CACHE.get("spec") != spec:
+            _PROXY_CACHE["spec"] = spec
+            _PROXY_CACHE["nets"] = _parse_proxies(spec)
+        nets = _PROXY_CACHE.get("nets")
     return nets if isinstance(nets, list) else []
 
 
@@ -138,11 +144,13 @@ def _csp_for(target: Path, data: bytes) -> str:
         mtime = target.stat().st_mtime_ns
     except OSError:
         mtime = 0
-    hit = _CSP_CACHE.get(target)
-    if hit and hit[0] == mtime:
-        return hit[1]
+    with _CSP_CACHE_LOCK:
+        hit = _CSP_CACHE.get(target)
+        if hit and hit[0] == mtime:
+            return hit[1]
     header = _csp_from_bytes(data)
-    _CSP_CACHE[target] = (mtime, header)
+    with _CSP_CACHE_LOCK:
+        _CSP_CACHE[target] = (mtime, header)
     return header
 
 
@@ -191,8 +199,44 @@ def _refresh_limiter():
 
 _refresh_lock = threading.Lock()
 _refresh_states: dict[str, dict] = {}
-_revoked_sessions: set[str] = set()
+_revoked_sessions: dict[str, float] = {}
 _revoked_lock = threading.Lock()
+_REVOKED_MAX = 4096
+
+
+def _token_expiry(token: str, fallback: float) -> float:
+    body = token.partition(".")[0]
+    if not body:
+        return fallback
+    try:
+        payload = json.loads(auth._b64d(body).decode("utf-8"))
+        exp = float(payload.get("exp") or 0)
+        if exp > 0:
+            return exp
+    except (ValueError, TypeError, UnicodeDecodeError):
+        pass
+    return fallback
+
+
+def _prune_revoked_locked(now: float) -> None:
+    expired = [tok for tok, exp in _revoked_sessions.items() if exp <= now]
+    for tok in expired:
+        _revoked_sessions.pop(tok, None)
+
+
+def _revoke_session(token: str) -> None:
+    if not token:
+        return
+    now = time.time()
+    fallback = now + float(getattr(config, "COOKIE_TTL_SECONDS", 14 * 24 * 3600))
+    expiry = max(now, _token_expiry(token, fallback))
+    with _revoked_lock:
+        _prune_revoked_locked(now)
+        _revoked_sessions[token] = expiry
+        if len(_revoked_sessions) > _REVOKED_MAX:
+            oldest = sorted(_revoked_sessions, key=lambda k: _revoked_sessions[k])
+            for tok in oldest[: len(_revoked_sessions) - _REVOKED_MAX]:
+                _revoked_sessions.pop(tok, None)
 
 
 def _new_refresh_state() -> dict:
@@ -232,7 +276,8 @@ def reset_runtime_state() -> None:
         _weather_cache.clear()
     with _revoked_lock:
         _revoked_sessions.clear()
-    _CSP_CACHE.clear()
+    with _CSP_CACHE_LOCK:
+        _CSP_CACHE.clear()
 
 
 # --------------------------------------------------------------------------
@@ -263,7 +308,7 @@ def _empty_edition(user_id: str) -> dict:
         "generated_human": "",
         "masthead_date": "",
         "errors": [],
-        "curated": [],
+        "curated": {"title": "Watch & Listen", "items": []},
     }
 
 
@@ -327,6 +372,88 @@ def _edition_allowlist(edition: dict | None) -> dict[str, dict]:
     return mapping
 
 
+def _apply_read_patch(
+    edition: dict, item: dict, sidecar: dict, sidecar_id: str, status: str
+) -> bool:
+    prov = sidecar.get("provenance")
+    prov = prov if isinstance(prov, dict) else {}
+    old_sc = item.get("sidecar")
+    old_status = old_sc.get("status") if isinstance(old_sc, dict) else None
+    old_id = old_sc.get("id") if isinstance(old_sc, dict) else None
+    body_text = sidecar.get("body_text") or ""
+    try:
+        word_count = int(prov.get("word_count") or 0)
+    except (TypeError, ValueError):
+        word_count = 0
+    if word_count <= 0:
+        word_count = len(str(body_text).split())
+    item["sidecar"] = {
+        "type": "article",
+        "id": sidecar_id,
+        "status": status,
+        "extractor": str(prov.get("extractor") or sidecar.get("extractor") or ""),
+        "extracted_at": (
+            prov.get("fetched_at")
+            or prov.get("extracted_at")
+            or sidecar.get("extracted_at")
+            or storage.now_iso()
+        ),
+        "word_count": word_count,
+    }
+    try:
+        item["excerpt"] = news_fetch._make_excerpt(
+            body_text, item.get("summary") or item.get("excerpt") or ""
+        )
+        item["read_time_minutes"] = news_fetch._estimate_read_time(
+            word_count, body_text or item.get("summary") or ""
+        )
+    except Exception:
+        pass
+    try:
+        edition["stats"] = news_fetch._compute_stats(
+            edition.get("sections") or [], edition.get("feed_errors") or []
+        )
+    except Exception:
+        pass
+    return bool(
+        old_status != status or old_id != sidecar_id or not isinstance(old_sc, dict)
+    )
+
+
+def _patch_edition_after_read(
+    uid: str, edition: dict, item: dict, sidecar: dict, sidecar_id: str, status: str
+) -> None:
+    """Update the user's stored edition item after a live /read extraction."""
+    targets = set()
+    for key in ("canonical_url", "link"):
+        raw = item.get(key)
+        if isinstance(raw, str) and raw.strip():
+            targets.add(raw.strip().split("#", 1)[0])
+    path = storage.user_edition_path(uid)
+    try:
+        with storage.locked_json(path, {}) as (stored, save):
+            if not isinstance(stored, dict) or not stored:
+                return
+            changed = False
+            for candidate in _iter_edition_items(stored):
+                sc = candidate.get("sidecar")
+                urls = set()
+                for k in ("canonical_url", "link"):
+                    raw_url = candidate.get(k)
+                    if isinstance(raw_url, str) and raw_url.strip():
+                        urls.add(raw_url.strip().split("#", 1)[0])
+                sc_id = sc.get("id") if isinstance(sc, dict) else None
+                if (targets and urls & targets) or sc_id == sidecar_id:
+                    changed = _apply_read_patch(
+                        stored, candidate, sidecar, sidecar_id, status
+                    ) or changed
+                    break
+            if changed:
+                save()
+    except Exception as exc:  # noqa: BLE001
+        sys.stderr.write(f"could not patch edition after read: {exc}\n")
+
+
 def _article_payload(sidecar: dict, url: str, *, cached: bool) -> dict:
     prov = sidecar.get("provenance")
     if not isinstance(prov, dict):
@@ -359,230 +486,56 @@ def _article_payload(sidecar: dict, url: str, *, cached: bool) -> dict:
 
 
 # --------------------------------------------------------------------------
-# Weather (retained from original DailyMarrow)
+# Weather (Open-Meteo implementation lives in weather.py)
 # --------------------------------------------------------------------------
 
-WEATHER_URL = "https://api.open-meteo.com/v1/forecast"
-GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search"
-WEATHER_TTL = 30 * 60
-WEATHER_STALE_MAX = 3 * 3600
-WEATHER_RETRY = 5 * 60
-WEATHER_DAYS = 5
-WEATHER_TIMEOUT = 8
-WEATHER_MAX_BYTES = 256 * 1024
-WEATHER_UNITS = ("celsius", "fahrenheit")
-_weather_lock = threading.Lock()
-_weather_cache: dict[tuple, dict] = {}
-
-_WMO = {
-    0: "Clear",
-    1: "Mostly clear",
-    2: "Partly cloudy",
-    3: "Overcast",
-    45: "Fog",
-    48: "Fog",
-    51: "Drizzle",
-    53: "Drizzle",
-    55: "Drizzle",
-    56: "Freezing drizzle",
-    57: "Freezing drizzle",
-    61: "Light rain",
-    63: "Rain",
-    65: "Heavy rain",
-    66: "Freezing rain",
-    67: "Freezing rain",
-    71: "Light snow",
-    73: "Snow",
-    75: "Heavy snow",
-    77: "Snow grains",
-    80: "Showers",
-    81: "Showers",
-    82: "Heavy showers",
-    85: "Snow showers",
-    86: "Snow showers",
-    95: "Storms",
-    96: "Storms, hail",
-    99: "Storms, hail",
-}
+WEATHER_URL = weather.WEATHER_URL
+GEOCODE_URL = weather.GEOCODE_URL
+WEATHER_TTL = weather.WEATHER_TTL
+WEATHER_STALE_MAX = weather.WEATHER_STALE_MAX
+WEATHER_RETRY = weather.WEATHER_RETRY
+WEATHER_DAYS = weather.WEATHER_DAYS
+WEATHER_TIMEOUT = weather.WEATHER_TIMEOUT
+WEATHER_MAX_BYTES = weather.WEATHER_MAX_BYTES
+WEATHER_UNITS = weather.WEATHER_UNITS
+_weather_lock = weather.weather_lock
+_weather_cache = weather.weather_cache
 
 
 def _http_json(url, params):
-    if not str(url).startswith("https://"):
-        raise ValueError("only https JSON endpoints are allowed")
-    req = urllib.request.Request(  # noqa: S310
-        url + "?" + urllib.parse.urlencode(params),
-        headers={"User-Agent": "DailyMarrow/2.0", "Accept": "application/json"},
-    )
-    with urllib.request.urlopen(req, timeout=WEATHER_TIMEOUT) as r:  # noqa: S310
-        raw = r.read(WEATHER_MAX_BYTES + 1)
-    if len(raw) > WEATHER_MAX_BYTES:
-        raise ValueError("response too large")
-    try:
-        return json.loads(raw.decode("utf-8"))
-    except (ValueError, UnicodeDecodeError) as exc:
-        raise ValueError(f"invalid JSON response: {exc}") from exc
+    return weather.http_json(url, params)
 
 
 def _weather_location(data=None):
-    loc = (data if isinstance(data, dict) else {}).get("weather")
-    return loc if isinstance(loc, dict) and loc.get("name") else None
+    return weather.weather_location(data)
 
 
 def _num_in(val, lo, hi):
-    if isinstance(val, bool) or not isinstance(val, (int, float)):
-        return None
-    return val if lo <= val <= hi else None
+    return weather.num_in(val, lo, hi)
 
 
 def _int_in(val, lo, hi):
-    if isinstance(val, bool):
-        return None
-    if isinstance(val, float) and val.is_integer():
-        val = int(val)
-    if isinstance(val, int) and lo <= val <= hi:
-        return val
-    return None
+    return weather.int_in(val, lo, hi)
 
 
 def _validate_weather(raw):
-    if raw is None:
-        return None, []
-    if not isinstance(raw, dict):
-        return None, ["Weather location is not valid."]
-    errors = []
-    name = raw.get("name")
-    if not isinstance(name, str) or not name.strip() or len(name) > 120:
-        errors.append("Weather location needs a name of up to 120 characters.")
-    lat = _num_in(raw.get("latitude"), -90, 90)
-    lon = _num_in(raw.get("longitude"), -180, 180)
-    if lat is None or lon is None:
-        errors.append("Weather location needs a valid latitude and longitude.")
-    unit = raw.get("unit", "celsius")
-    if unit not in WEATHER_UNITS:
-        errors.append("Temperature unit must be Celsius or Fahrenheit.")
-    if errors:
-        return None, errors
-    assert isinstance(name, str) and lat is not None and lon is not None
-    return {
-        "name": name.strip(),
-        "latitude": round(float(lat), 4),
-        "longitude": round(float(lon), 4),
-        "unit": unit,
-    }, []
+    return weather.validate_weather(raw)
 
 
 def _shape_forecast(raw, loc):
-    daily = raw.get("daily") if isinstance(raw, dict) else None
-    if not isinstance(daily, dict):
-        raise ValueError("no daily forecast")
-    cols = [
-        daily.get(k)
-        for k in (
-            "time",
-            "weather_code",
-            "temperature_2m_max",
-            "temperature_2m_min",
-            "precipitation_probability_max",
-        )
-    ]
-    if not all(isinstance(c, list) for c in cols) or not cols[0]:
-        raise ValueError("daily forecast is incomplete")
-
-    def num(v):
-        return round(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
-
-    days = []
-    for date, code, hi, lo, rain in zip(*cols):
-        if not isinstance(date, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
-            raise ValueError("bad date in forecast")
-        days.append(
-            {
-                "date": date,
-                "sky": _WMO.get(code, ""),
-                "hi": num(hi),
-                "lo": num(lo),
-                "rain": num(rain),
-            }
-        )
-    raw_now = raw.get("current") if isinstance(raw.get("current"), dict) else {}
-    now: dict = raw_now if isinstance(raw_now, dict) else {}
-    code_now = now.get("weather_code")
-    return {
-        "enabled": True,
-        "place": loc["name"].split(",")[0].strip(),
-        "unit": "F" if loc["unit"] == "fahrenheit" else "C",
-        "now": {
-            "temp": num(now.get("temperature_2m")),
-            "sky": _WMO.get(code_now if isinstance(code_now, int) else -1, ""),
-        },
-        "days": days[:WEATHER_DAYS],
-        "as_of": storage.now_iso(),
-        "source": {"name": "Open-Meteo", "url": "https://open-meteo.com/"},
-    }
+    return weather.shape_forecast(raw, loc)
 
 
 def _fetch_forecast(loc):
-    raw = _http_json(
-        WEATHER_URL,
-        {
-            "latitude": loc["latitude"],
-            "longitude": loc["longitude"],
-            "current": "temperature_2m,weather_code",
-            "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",
-            "temperature_unit": loc["unit"],
-            "timezone": "auto",
-            "forecast_days": WEATHER_DAYS,
-        },
-    )
-    return _shape_forecast(raw, loc)
+    return weather.fetch_forecast(loc)
 
 
 def _weather(data=None):
-    loc = _weather_location(data if data is not None else {})
-    if loc is None:
-        return {"enabled": False}
-    key = (loc["latitude"], loc["longitude"], loc["unit"], loc["name"])
-    with _weather_lock:
-        c = _weather_cache.get(key)
-        if c is None:
-            c = {"data": None, "fetched": 0.0, "tried": 0.0}
-            _weather_cache[key] = c
-            if len(_weather_cache) > 64:
-                oldest = min(_weather_cache, key=lambda k: _weather_cache[k]["tried"])
-                if oldest != key:
-                    _weather_cache.pop(oldest, None)
-        now = time.time()
-        fresh = c["data"] is not None and now - float(c["fetched"]) < WEATHER_TTL
-        if not fresh and now - float(c["tried"]) >= WEATHER_RETRY:
-            c["tried"] = now
-            try:
-                c["data"] = _fetch_forecast(loc)
-                c["fetched"] = now
-            except Exception as exc:
-                sys.stderr.write(f"weather fetch failed: {exc}\n")
-        if c["data"] is not None and now - float(c["fetched"]) < WEATHER_STALE_MAX:
-            return c["data"]
-        return {"enabled": True, "unavailable": True}
+    return weather.weather(data, fetch_fn=_fetch_forecast)
 
 
 def _geocode(query):
-    raw = _http_json(
-        GEOCODE_URL, {"name": query, "count": 8, "language": "en", "format": "json"}
-    )
-    out = []
-    for r in (raw.get("results") or []) if isinstance(raw, dict) else []:
-        if not isinstance(r, dict):
-            continue
-        lat = _num_in(r.get("latitude"), -90, 90)
-        lon = _num_in(r.get("longitude"), -180, 180)
-        if lat is None or lon is None or not isinstance(r.get("name"), str):
-            continue
-        parts = [r.get("name"), r.get("admin1"), r.get("country")]
-        label = ", ".join(
-            p for i, p in enumerate(parts) if isinstance(p, str) and p and p not in parts[:i]
-        )
-        out.append({"name": label[:120], "latitude": lat, "longitude": lon})
-    return out
+    return weather.geocode(query)
 
 
 def _diversions_img_dir() -> Path:
@@ -590,307 +543,29 @@ def _diversions_img_dir() -> Path:
 
 
 # --------------------------------------------------------------------------
-# Settings validation / OPML
+# Settings validation / OPML (implementation lives in settings_io.py)
 # --------------------------------------------------------------------------
 
-DM_NS = "urn:daily-marrow:settings:1"
-SETTINGS_BODY_MAX = 4 * 1024 * 1024
-IMPORT_DEFAULT_CAP = 10
-IMPORT_DEFAULT_AGE = 48
-SECTION_KINDS = ("news", "podcast", "podcasts", "curated")
-MAX_SECTIONS = 100
-MAX_FEEDS = 1000
-ET.register_namespace("dm", DM_NS)
-
-
-def _dm(name):
-    return f"{{{DM_NS}}}{name}"
-
-
-def _load_default_sections():
-    try:
-        return news_fetch.sections_to_json(news_fetch.DEFAULT_SECTIONS)
-    except Exception as exc:
-        sys.stderr.write(f"default sections unavailable: {exc}\n")
-        return []
-
-
-def _default_sections():
-    return _load_default_sections()
-
-
-def _catalog():
-    try:
-        return news_fetch.catalog_json()
-    except Exception as exc:
-        sys.stderr.write(f"catalog unavailable: {exc}\n")
-        return {"countries": [], "sports": [], "sport_desk": None}
-
-
-def _prepare_sections_input(raw):
-    """Fill harmless defaults before strict validation."""
-    if not isinstance(raw, list):
-        return raw
-    out = []
-    for sec in raw:
-        if not isinstance(sec, dict):
-            out.append(sec)
-            continue
-        item = dict(sec)
-        if "cap" not in item or item.get("cap") is None:
-            item["cap"] = IMPORT_DEFAULT_CAP
-        feeds = item.get("feeds")
-        if isinstance(feeds, list):
-            new_feeds = []
-            for feed in feeds:
-                if not isinstance(feed, dict):
-                    new_feeds.append(feed)
-                    continue
-                f = dict(feed)
-                if "max_age_hours" not in f or f.get("max_age_hours") is None:
-                    f["max_age_hours"] = IMPORT_DEFAULT_AGE
-                if not f.get("name"):
-                    host = urllib.parse.urlparse(str(f.get("url") or "")).hostname
-                    if host:
-                        f["name"] = host[:80]
-                new_feeds.append(f)
-            item["feeds"] = new_feeds
-        out.append(item)
-    return out
-
-
-def _validate_sections(raw):
-    """Clean the feed list sent by the settings page. Returns (sections, errors)."""
-    errors = []
-    if not isinstance(raw, list) or not raw:
-        return None, ["Add at least one category."]
-    if len(raw) > MAX_SECTIONS:
-        return None, [f"At most {MAX_SECTIONS} categories."]
-    out, ids, n_feeds, live = [], set(), 0, False
-    for i, sec in enumerate(raw, 1):
-        if not isinstance(sec, dict):
-            errors.append(f"Section {i} is malformed.")
-            continue
-        title = str(sec.get("title", "")).strip()[:60]
-        label = title or f"Section {i}"
-        sid = str(sec.get("id", "")).strip().lower()
-        if not sid:
-            sid = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
-        if not title:
-            errors.append(f"{label} needs a title.")
-        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,31}", sid or ""):
-            errors.append(f"{label}: the id may only use a-z, 0-9 and hyphens.")
-        elif sid in ids:
-            errors.append(f"{label}: the id \u201c{sid}\u201d is used twice.")
-        ids.add(sid)
-        kind = sec.get("kind", "news")
-        if kind not in SECTION_KINDS:
-            errors.append(f"{label}: unknown kind.")
-        cap = _int_in(sec.get("cap"), 1, 60)
-        if cap is None:
-            errors.append(f"{label}: show between 1 and 60 stories.")
-        enabled = sec.get("enabled", True)
-        if not isinstance(enabled, bool):
-            errors.append(f"{label}: on/off must be true or false.")
-        feeds, names = [], set()
-        raw_feeds = sec.get("feeds", [])
-        if not isinstance(raw_feeds, list):
-            errors.append(f"{label}: the feed list is malformed.")
-            raw_feeds = []
-        for j, f in enumerate(raw_feeds, 1):
-            if not isinstance(f, dict):
-                errors.append(f"{label}, feed {j} is malformed.")
-                continue
-            name = str(f.get("name", "")).strip()[:80]
-            url = str(f.get("url", "")).strip()
-            age = _num_in(f.get("max_age_hours"), 1, 24 * 365)
-            flabel = f"{label}, {name or f'feed {j}'}"
-            if not name:
-                errors.append(f"{flabel} needs a name.")
-            elif name.lower() in names:
-                errors.append(f"{flabel}: two feeds in this section share that name.")
-            names.add(name.lower())
-            parsed = urllib.parse.urlparse(url)
-            if parsed.scheme not in ("http", "https") or not parsed.netloc or len(url) > 2000:
-                errors.append(f"{flabel}: the URL must start with http:// or https://.")
-            if age is None:
-                errors.append(f"{flabel}: max age must be 1 to 8760 hours.")
-            f_on = f.get("enabled", True)
-            if not isinstance(f_on, bool):
-                errors.append(f"{flabel}: on/off must be true or false.")
-            feeds.append(
-                {"name": name, "url": url, "max_age_hours": age, "enabled": f_on is not False}
-            )
-            live = live or (enabled is not False and f_on is not False)
-        n_feeds += len(feeds)
-        out.append(
-            {
-                "id": sid,
-                "title": title,
-                "kind": kind,
-                "cap": cap,
-                "enabled": enabled is not False,
-                "feeds": feeds,
-            }
-        )
-    if n_feeds > MAX_FEEDS:
-        errors.append(f"At most {MAX_FEEDS} feeds in total.")
-    if not errors and not live:
-        errors.append("Turn on at least one category that has a feed turned on.")
-    return (None if errors else out), errors
-
-
-def _feeds_to_sections(raw):
-    if not isinstance(raw, list):
-        return None, ["The feed list must be a list."]
-    if len(raw) > MAX_FEEDS:
-        return None, [f"At most {MAX_FEEDS} feeds in total."]
-    feeds = []
-    for i, item in enumerate(raw, 1):
-        if isinstance(item, str):
-            url = item.strip()
-            host = urllib.parse.urlparse(url).hostname or f"Feed {i}"
-            feeds.append(
-                {"name": host[:80], "url": url, "max_age_hours": 48, "enabled": True}
-            )
-        elif isinstance(item, dict):
-            f = dict(item)
-            url = str(f.get("url") or f.get("xmlUrl") or "").strip()
-            if not f.get("name"):
-                host = urllib.parse.urlparse(url).hostname
-                if host:
-                    f["name"] = host[:80]
-            f.setdefault("max_age_hours", IMPORT_DEFAULT_AGE)
-            f.setdefault("enabled", True)
-            feeds.append(f)
-        else:
-            feeds.append(item)
-    if not feeds:
-        return None, ["Add at least one feed."]
-    sections = [
-        {
-            "id": "feeds",
-            "title": "Feeds",
-            "kind": "news",
-            "cap": min(60, max(10, len(feeds))),
-            "enabled": True,
-            "feeds": feeds,
-        }
-    ]
-    return _validate_sections(_prepare_sections_input(sections))
-
-
-def _normalize_library_ids(value):
-    errors = []
-    if value is None:
-        return [], errors
-    if isinstance(value, str):
-        items = [x.strip() for x in re.split(r"[,\s]+", value) if x.strip()]
-    elif isinstance(value, list):
-        items = []
-        for v in value:
-            if not isinstance(v, str):
-                errors.append("Library ids must be strings.")
-                return [], errors
-            if v.strip():
-                items.append(v.strip())
-    else:
-        return [], errors + ["Library ids must be a list or comma-separated string."]
-    if len(items) > 200:
-        return [], errors + ["Too many library ids."]
-    out, seen = [], set()
-    for item in items:
-        if len(item) > 128 or any(ord(ch) < 32 for ch in item):
-            errors.append("Invalid library id.")
-            return [], errors
-        if item not in seen:
-            seen.add(item)
-            out.append(item)
-    return out, errors
-
-
-def _validate_http_url_or_empty(value, label):
-    if value is None:
-        return "", []
-    s = str(value).strip()
-    if not s:
-        return "", []
-    if len(s) > 2000 or any(ch.isspace() for ch in s):
-        return "", [f"{label} is not a valid URL."]
-    parts = urllib.parse.urlsplit(s)
-    if parts.scheme not in ("http", "https") or not parts.netloc:
-        return "", [f"{label} must start with http:// or https://."]
-    return s, []
-
-
-def _flatten_feeds(sections):
-    out = []
-    for sec in sections if isinstance(sections, list) else []:
-        if not isinstance(sec, dict):
-            continue
-        for feed in sec.get("feeds") or []:
-            if isinstance(feed, dict):
-                f = dict(feed)
-                f["section_id"] = sec.get("id", "")
-                out.append(f)
-    return out
-
-
-def _feed_error_key_map(uid: str, data: dict | None = None) -> dict[str, list[str]]:
-    if data is None:
-        data = storage.load_user_settings(uid)
-    if not isinstance(data, dict):
-        data = {}
-    raw_sections = data.get("sections")
-    sections: list = []
-    if isinstance(raw_sections, list):
-        sections = raw_sections
-    elif isinstance(data.get("feeds"), list):
-        converted, _ = _feeds_to_sections(data.get("feeds"))
-        sections = converted if isinstance(converted, list) else []
-    else:
-        defaulted = _default_sections()
-        sections = defaulted if isinstance(defaulted, list) else []
-    mapping: dict[str, list[str]] = {}
-    for sec in sections:
-        if not isinstance(sec, dict):
-            continue
-        sec_id = str(sec.get("id") or "")
-        for feed in sec.get("feeds") or []:
-            if not isinstance(feed, dict):
-                continue
-            url = str(feed.get("url") or "")
-            if not url:
-                continue
-            mapping.setdefault(url, []).append(
-                f"{sec_id}/{feed.get('name') or ''}"
-            )
-    return mapping
-
-
-def _edition_feed_errors(uid: str, data: dict | None = None) -> dict:
-    errors = {}
-    ed = storage.load_user_edition(uid)
-    if not isinstance(ed, dict):
-        return errors
-    url_map = _feed_error_key_map(uid, data)
-    structured = ed.get("feed_errors")
-    if isinstance(structured, list):
-        for e in structured:
-            if isinstance(e, dict):
-                err = str(e.get("error", ""))
-                feed_url = str(e.get("feed_url") or "")
-                if feed_url:
-                    keys = url_map.get(feed_url) or [feed_url]
-                    for key in keys:
-                        errors[key] = err
-                else:
-                    errors[f"{e.get('section', '')}/{e.get('source', '')}"] = err
-    else:
-        for line in ed.get("errors") or []:
-            key, _, msg = str(line).partition(": ")
-            errors[key] = msg
-    return errors
+DM_NS = settings_io.DM_NS
+SETTINGS_BODY_MAX = settings_io.SETTINGS_BODY_MAX
+IMPORT_DEFAULT_CAP = settings_io.IMPORT_DEFAULT_CAP
+IMPORT_DEFAULT_AGE = settings_io.IMPORT_DEFAULT_AGE
+SECTION_KINDS = settings_io.SECTION_KINDS
+MAX_SECTIONS = settings_io.MAX_SECTIONS
+MAX_FEEDS = settings_io.MAX_FEEDS
+_dm = settings_io._dm
+_load_default_sections = settings_io._load_default_sections
+_default_sections = settings_io._default_sections
+_catalog = settings_io._catalog
+_prepare_sections_input = settings_io._prepare_sections_input
+_validate_sections = settings_io._validate_sections
+_feeds_to_sections = settings_io._feeds_to_sections
+_normalize_library_ids = settings_io._normalize_library_ids
+_validate_timezone = settings_io._validate_timezone
+_validate_http_url_or_empty = settings_io._validate_http_url_or_empty
+_flatten_feeds = settings_io._flatten_feeds
+_feed_error_key_map = settings_io._feed_error_key_map
+_edition_feed_errors = settings_io._edition_feed_errors
 
 
 def _settings_view(
@@ -912,7 +587,7 @@ def _settings_view(
     if isinstance(data.get("feeds"), list) and not isinstance(raw_sections, list):
         feeds = data.get("feeds")
     ids, _ = _normalize_library_ids(data.get("abs_library_ids"))
-    token = auth.resolve_user_abs_token(uid, data)
+    token_configured = auth.has_abs_token_configured(uid, data)
     user = auth.get_user(uid) or {}
     role = user.get("role", "user")
     try:
@@ -928,6 +603,13 @@ def _settings_view(
         generated = str(ed.get("generated_human") or ed.get("generated_at") or "")
         generated_iso = str(ed.get("generated") or ed.get("generated_at") or "")
     feed_errors = _edition_feed_errors(uid, data)
+    raw_feed_errors = []
+    if isinstance(ed, dict) and isinstance(ed.get("feed_errors"), list):
+        raw_feed_errors = [e for e in ed.get("feed_errors") if isinstance(e, dict)]
+    try:
+        timezones = sorted(zoneinfo.available_timezones()) if zoneinfo else []
+    except Exception:
+        timezones = []
     return {
         "sections": sections,
         "feeds": feeds,
@@ -936,7 +618,7 @@ def _settings_view(
         "abs_public_url": str(data.get("abs_public_url") or ""),
         "abs_library_ids": ids,
         "abs_token_env": str(data.get("abs_token_env") or ""),
-        "abs_token_configured": bool(token),
+        "abs_token_configured": bool(token_configured),
         "refresh_cooldown_seconds": cooldown,
         "weather": _weather_location(data),
         "diversions": diversions.settings_from(data),
@@ -946,7 +628,9 @@ def _settings_view(
         },
         "podcast_filters": data.get("podcast_filters") or {},
         "timezone": str(data.get("timezone") or ""),
+        "timezones": timezones,
         "feed_errors": feed_errors,
+        "feed_error_list": raw_feed_errors,
         "edition_generated": generated,
         "edition_generated_iso": generated_iso,
         "refresh": _refresh_snapshot(uid),
@@ -970,280 +654,12 @@ def _settings_view(
     }
 
 
-def _effective_settings(data: dict) -> dict:
-    sections = data.get("sections")
-    if not isinstance(sections, list):
-        sections = _default_sections()
-    cd = data.get("refresh_cooldown_seconds")
-    if not isinstance(cd, int) or isinstance(cd, bool):
-        cd = int(config.REFRESH_COOLDOWN_SECONDS)
-    return {
-        "refresh_cooldown_seconds": cd,
-        "sections": sections,
-        "weather": _weather_location(data),
-        "diversions": diversions.settings_from(data),
-    }
-
-
-def _settings_xml(data: dict) -> bytes:
-    eff = _effective_settings(data)
-    root = ET.Element("opml", {"version": "2.0"})
-    head = ET.SubElement(root, "head")
-    ET.SubElement(head, "title").text = "Daily Marrow settings"
-    ET.SubElement(head, "dateCreated").text = time.strftime(
-        "%a, %d %b %Y %H:%M:%S GMT", time.gmtime()
-    )
-    ET.SubElement(
-        head,
-        _dm("settings"),
-        {
-            "refreshCooldownSeconds": str(eff["refresh_cooldown_seconds"]),
-        },
-    )
-    w = eff["weather"]
-    if w:
-        ET.SubElement(
-            head,
-            _dm("weather"),
-            {
-                "name": w["name"],
-                "latitude": str(w["latitude"]),
-                "longitude": str(w["longitude"]),
-                "unit": w.get("unit", "celsius"),
-            },
-        )
-    dv = eff["diversions"]
-    ET.SubElement(
-        head,
-        _dm("diversions"),
-        {"comic": dv["comic"], "show": " ".join(p for p in diversions.PIECES if dv["show"][p])},
-    )
-    abs_el_attrs = {}
-    if data.get("abs_url"):
-        abs_el_attrs["url"] = str(data["abs_url"])
-    if data.get("abs_public_url"):
-        abs_el_attrs["publicUrl"] = str(data["abs_public_url"])
-    ids, _ = _normalize_library_ids(data.get("abs_library_ids"))
-    if ids:
-        abs_el_attrs["libraryIds"] = ",".join(ids)
-    if data.get("abs_token_env"):
-        abs_el_attrs["tokenEnv"] = str(data["abs_token_env"])
-    if abs_el_attrs:
-        ET.SubElement(head, _dm("abs"), abs_el_attrs)
-    body = ET.SubElement(root, "body")
-    for sec in eff["sections"]:
-        cat = ET.SubElement(
-            body,
-            "outline",
-            {
-                "text": sec["title"],
-                "title": sec["title"],
-                _dm("id"): sec["id"],
-                _dm("kind"): sec.get("kind", "news"),
-                _dm("cap"): str(sec.get("cap", IMPORT_DEFAULT_CAP)),
-                _dm("enabled"): "true" if sec.get("enabled", True) else "false",
-            },
-        )
-        for f in sec.get("feeds") or []:
-            age = f.get("max_age_hours", IMPORT_DEFAULT_AGE)
-            ET.SubElement(
-                cat,
-                "outline",
-                {
-                    "type": "rss",
-                    "text": f["name"],
-                    "title": f["name"],
-                    "xmlUrl": f["url"],
-                    _dm("maxAgeHours"): str(int(age) if float(age).is_integer() else age),
-                    _dm("enabled"): "true" if f.get("enabled", True) else "false",
-                },
-            )
-    ET.indent(root)
-    return ET.tostring(root, encoding="utf-8", xml_declaration=True) + b"\n"
-
-
-class _ImportError(ValueError):
-    pass
-
-
-def _xml_number(val, cast=float):
-    try:
-        return cast(val) if val not in (None, "") else None
-    except ValueError:
-        return None
-
-
-def _parse_settings_xml(raw: bytes):
-    if len(raw) > SETTINGS_BODY_MAX:
-        raise _ImportError("The file is larger than 4 MB.")
-    if re.search(rb"<!(DOCTYPE|ENTITY)", raw, re.IGNORECASE):
-        raise _ImportError(
-            "The file declares a DOCTYPE or entities, which a settings file never needs."
-        )
-    try:
-        root = ET.fromstring(raw)
-    except ET.ParseError as exc:
-        raise _ImportError(f"The file is not valid XML ({exc}).") from exc
-    if root.tag != "opml" or root.find("body") is None:
-        raise _ImportError("The file is not an OPML or Daily Marrow backup.")
-
-    draft, notes = {}, []
-    head = root.find("head")
-    if head is not None:
-        st = head.find(_dm("settings"))
-        if st is not None:
-            cd = _xml_number(st.get("refreshCooldownSeconds"), int)
-            if cd is not None:
-                draft["refresh_cooldown_seconds"] = cd
-        w = head.find(_dm("weather"))
-        if w is None and st is not None:
-            draft["weather"] = None
-        elif w is not None:
-            draft["weather"] = {
-                "name": w.get("name", ""),
-                "unit": w.get("unit", "celsius"),
-                "latitude": _xml_number(w.get("latitude")),
-                "longitude": _xml_number(w.get("longitude")),
-            }
-        dv = head.find(_dm("diversions"))
-        if dv is not None:
-            on = (dv.get("show") or "").split()
-            draft["diversions"] = {
-                "comic": dv.get("comic", "xkcd"),
-                "show": {p: p in on for p in diversions.PIECES},
-            }
-
-    sections, by_key, ids = [], {}, set()
-    skipped = 0
-
-    def category(el):
-        title = (el.get("title") or el.get("text") or "").strip()[:60] if el is not None else ""
-        title = title or "Imported"
-        key = (el.get(_dm("id")) or title.lower()) if el is not None else "imported"
-        if key in by_key:
-            return by_key[key]
-        sid = (el.get(_dm("id")) or "") if el is not None else ""
-        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,31}", sid):
-            sid = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:28] or "desk"
-        base, n = sid, 2
-        while sid in ids:
-            sid = f"{base[:28]}-{n}"
-            n += 1
-        ids.add(sid)
-        cap = _xml_number(el.get(_dm("cap")), int) if el is not None else None
-        sec = {
-            "id": sid,
-            "title": title,
-            "kind": (el.get(_dm("kind")) if isinstance(el, ET.Element) else None) or "news",
-            "cap": cap if cap is not None else IMPORT_DEFAULT_CAP,
-            "enabled": (el.get(_dm("enabled")) if isinstance(el, ET.Element) else None) != "false",
-            "feeds": [],
-        }
-        by_key[key] = sec
-        sections.append(sec)
-        return sec
-
-    def walk(el, folder):
-        nonlocal skipped
-        for child in el.findall("outline"):
-            url = (child.get("xmlUrl") or "").strip()
-            if not url:
-                if folder is None:
-                    category(child)
-                walk(child, child if folder is None else folder)
-                continue
-            parsed = urllib.parse.urlparse(url)
-            if parsed.scheme not in ("http", "https") or not parsed.netloc:
-                skipped += 1
-                continue
-            sec = category(folder)
-            name = (
-                (child.get("title") or child.get("text") or parsed.netloc).strip()[:80]
-                or parsed.netloc
-            )
-            taken = {f["name"].lower() for f in sec["feeds"]}
-            if any(f["url"] == url for f in sec["feeds"]):
-                continue
-            base, n = name, 2
-            while name.lower() in taken:
-                name = f"{base[:74]} ({n})"
-                n += 1
-            age = _xml_number(child.get(_dm("maxAgeHours")))
-            if age is None:
-                age = IMPORT_DEFAULT_AGE
-            sec["feeds"].append(
-                {
-                    "name": name,
-                    "url": url,
-                    "max_age_hours": age,
-                    "enabled": child.get(_dm("enabled")) != "false",
-                }
-            )
-
-    walk(root.find("body"), None)
-    if not any(s["feeds"] for s in sections):
-        raise _ImportError("The file has no RSS or Atom feeds in it.")
-    draft["sections"] = sections
-    if skipped:
-        notes.append(
-            f"{skipped} {'entry' if skipped == 1 else 'entries'} without an http(s) address "
-            f"{'was' if skipped == 1 else 'were'} skipped."
-        )
-    if head is not None:
-        ab = head.find(_dm("abs"))
-        if ab is not None:
-            if ab.get("url"):
-                draft["abs_url"] = ab.get("url")
-            if ab.get("publicUrl"):
-                draft["abs_public_url"] = ab.get("publicUrl")
-            if ab.get("libraryIds"):
-                draft["abs_library_ids"] = ab.get("libraryIds")
-            if ab.get("tokenEnv"):
-                draft["abs_token_env"] = ab.get("tokenEnv")
-    return draft, notes
-
-
-def _check_import(draft):
-    errors = []
-    out = {}
-    sections, sec_errors = _validate_sections(
-        _prepare_sections_input(draft.get("sections"))
-    )
-    errors += sec_errors
-    out["sections"] = sections
-    if "refresh_cooldown_seconds" in draft:
-        cd = _int_in(draft["refresh_cooldown_seconds"], 60, 86400)
-        if cd is None:
-            errors.append("Refresh cooldown in the file must be between 1 minute and 24 hours.")
-        out["refresh_cooldown_seconds"] = cd
-    if "weather" in draft:
-        w, w_errors = _validate_weather(draft["weather"])
-        errors += w_errors
-        out["weather"] = w
-    if "diversions" in draft:
-        dv, dv_errors = diversions.validate(draft["diversions"])
-        errors += dv_errors
-        out["diversions"] = dv
-    if "abs_url" in draft:
-        val, errs = _validate_http_url_or_empty(draft.get("abs_url"), "ABS API URL")
-        errors += errs
-        out["abs_url"] = val
-    if "abs_public_url" in draft:
-        val, errs = _validate_http_url_or_empty(
-            draft.get("abs_public_url"), "ABS public URL"
-        )
-        errors += errs
-        out["abs_public_url"] = val
-    if "abs_library_ids" in draft:
-        val, errs = _normalize_library_ids(draft.get("abs_library_ids"))
-        errors += errs
-        out["abs_library_ids"] = val
-    if "abs_token_env" in draft:
-        val = str(draft.get("abs_token_env") or "").strip()
-        if val and not _ABS_ENV_RE.fullmatch(val):
-            errors.append("ABS token env name must match ABS_TOKEN_[A-Z0-9_]+.")
-        out["abs_token_env"] = val
-    return (None if errors else out), errors
+_effective_settings = settings_io._effective_settings
+_settings_xml = settings_io._settings_xml
+_ImportError = settings_io._ImportError
+_xml_number = settings_io._xml_number
+_parse_settings_xml = settings_io._parse_settings_xml
+_check_import = settings_io._check_import
 
 
 # --------------------------------------------------------------------------
@@ -1484,7 +900,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not _is_trusted_proxy(ip):
             return ip
         hops = [h.strip() for h in self.headers.get("X-Forwarded-For", "").split(",")]
-        for hop in reversed([h for h in hops if h]):
+        for raw_hop in reversed([h for h in hops if h]):
+            try:
+                addr = ipaddress.ip_address(raw_hop)
+            except ValueError:
+                # Ignore spoofed/non-IP tokens so they cannot bypass login
+                # rate limiting by inventing a fresh client key.
+                continue
+            hop = str(addr)
             if not _is_trusted_proxy(hop):
                 return hop
             ip = hop
@@ -1508,6 +931,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not token:
             return None
         with _revoked_lock:
+            if len(_revoked_sessions) > 256:
+                _prune_revoked_locked(time.time())
             if token in _revoked_sessions:
                 return None
         sess = auth.verify_session(token)
@@ -1531,6 +956,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             f"{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; "
             f"Max-Age={int(max_age)}{secure}"
         )
+
+    def _reissue_session(self, uid: str) -> tuple[dict[str, str], str]:
+        user = auth.get_user(uid) or {}
+        token = auth.create_session(uid, str(user.get("role") or "user"))
+        sess = auth.verify_session(token) or {}
+        csrf = str(sess.get("csrf") or "")
+        headers = {
+            "Set-Cookie": self._cookie_header(token, int(config.COOKIE_TTL_SECONDS))
+        }
+        return headers, csrf
 
     # ---- body parsing / CSRF -------------------------------------------
 
@@ -1763,6 +1198,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
             self._json({"ok": True, "users": auth.list_users()})
             return
+        if path == "/api/diagnostics":
+            self._json(self._diagnostics_payload(session))
+            return
+        if path == "/api/asr/test":
+            self._json(asr_client.probe_asr())
+            return
+        if path == "/api/llm/test":
+            self._json(asr_client.probe_llm())
+            return
 
         if path.startswith("/api/"):
             self._json({"ok": False, "error": "Not found."}, 404)
@@ -1804,8 +1248,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path in ("/logout", "/api/logout", "/api/settings/logout"):
             token = self._session_token()
             if token:
-                with _revoked_lock:
-                    _revoked_sessions.add(token)
+                _revoke_session(token)
             self._json(
                 {"ok": True},
                 headers={"Set-Cookie": self._cookie_header("", 0)},
@@ -1831,7 +1274,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._handle_change_password(session, payload)
             return
         if path == "/api/abs/test":
-            self._handle_abs_test(session)
+            self._handle_abs_test(session, payload)
+            return
+        if path == "/api/asr/test":
+            self._json(asr_client.probe_asr())
+            return
+        if path == "/api/llm/test":
+            self._json(asr_client.probe_llm())
             return
         if path == "/api/admin/users":
             if not self._require_admin(session):
@@ -1847,7 +1296,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if not target:
                     self._json({"ok": False, "error": "A user id or username is required."}, 400)
                     return
-                self._handle_admin_password(target, payload)
+                self._handle_admin_password(session, target, payload)
                 return
             self._handle_admin_create(session, payload)
             return
@@ -1858,10 +1307,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             parts = rest.split("/")
             uid_target = urllib.parse.unquote(parts[0])
             if len(parts) == 2 and parts[1] == "password":
-                self._handle_admin_password(uid_target, payload)
+                self._handle_admin_password(session, uid_target, payload)
                 return
             if len(parts) == 2 and parts[1] == "role":
-                self._handle_admin_role(uid_target, payload)
+                self._handle_admin_role(session, uid_target, payload)
                 return
             self._json({"ok": False, "error": "Not found."}, 404)
             return
@@ -2051,21 +1500,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if auto_sid and auto_sid not in sids:
             sids.append(auto_sid)
 
+        refresh = str(qs.get("refresh", [""])[0] or "").strip().lower() in (
+            "1", "true", "yes", "on"
+        )
         cached_sidecar = None
         cached_sid = sids[0] if sids else auto_sid
-        for cand in sids:
-            try:
-                found = storage.read_article_sidecar(cand)
-            except ValueError:
-                found = None
-            if isinstance(found, dict):
-                raw_prov = found.get("provenance")
-                prov = raw_prov if isinstance(raw_prov, dict) else {}
-                status = prov.get("status") or found.get("status")
-                if status == "ok":
-                    cached_sidecar = found
-                    cached_sid = cand
-                    break
+        if not refresh:
+            for cand in sids:
+                try:
+                    found = storage.read_article_sidecar(cand)
+                except ValueError:
+                    found = None
+                if isinstance(found, dict):
+                    raw_prov = found.get("provenance")
+                    prov = raw_prov if isinstance(raw_prov, dict) else {}
+                    status = prov.get("status") or found.get("status")
+                    if status in ("ok", "paywalled", "blocked", "degraded"):
+                        cached_sidecar = found
+                        cached_sid = cand
+                        break
         if cached_sidecar is not None:
             payload = _article_payload(cached_sidecar, url, cached=True)
             payload["sidecar_id"] = cached_sid
@@ -2112,7 +1565,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 sys.stderr.write(f"could not write article sidecar: {exc}\n")
             payload = _article_payload(sidecar, url, cached=False)
             payload["sidecar_id"] = write_id
-            status = payload.get("provenance", {}).get("status")
+            status = payload.get("provenance", {}).get("status") or "error"
+            try:
+                _patch_edition_after_read(uid, edition, item, sidecar, write_id, str(status))
+            except Exception as exc:  # noqa: BLE001
+                sys.stderr.write(f"could not update edition item after read: {exc}\n")
             if payload.get("ok") or status in ("degraded", "paywalled", "blocked"):
                 http_status = 200
             else:
@@ -2182,11 +1639,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             else:
                 clean["podcast_filters"] = pf if isinstance(pf, dict) else {}
         if "timezone" in payload:
-            tz = str(payload.get("timezone") or "").strip()
-            if len(tz) > 64:
-                errors.append("Timezone name is too long.")
-            else:
-                clean["timezone"] = tz
+            tz, tz_errors = _validate_timezone(payload.get("timezone"))
+            errors += tz_errors
+            clean["timezone"] = tz
 
         token_value = ""
         clear_token = bool(payload.get("clear_abs_token") or payload.get("abs_token_clear"))
@@ -2222,7 +1677,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     data[k] = v
             # Never write secret values into settings.json.
             data.pop("abs_token", None)
-            data.pop("abs_password", None)
             data["updated"] = storage.now_iso()
             save()
 
@@ -2260,7 +1714,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not auth.set_password(uid, new):
             self._json({"ok": False, "error": "Account not found."}, 404)
             return
-        self._json({"ok": True})
+        headers, fresh_csrf = self._reissue_session(uid)
+        self._json({"ok": True, "csrf": fresh_csrf}, headers=headers)
 
     def _handle_import(self, session: dict, parsed):
         qs = urllib.parse.parse_qs(parsed.query)
@@ -2346,12 +1801,98 @@ class Handler(http.server.BaseHTTPRequestHandler):
         }
         self._json(result)
 
-    # ---- ABS test ------------------------------------------------------
+    # ---- Integration diagnostics --------------------------------------
 
-    def _handle_abs_test(self, session: dict):
+    def _diagnostics_payload(self, session: dict) -> dict:
         uid = session["uid"]
         settings = storage.load_user_settings(uid)
-        token = auth.resolve_user_abs_token(uid, settings)
+        if not isinstance(settings, dict):
+            settings = {}
+        asr = asr_client.probe_asr()
+        llm = asr_client.probe_llm()
+        media = Path(config.ABS_LOCAL_MEDIA_DIR)
+        mount = {
+            "path": str(media),
+            "exists": False,
+            "is_dir": False,
+            "readable": False,
+            "error": None,
+        }
+        try:
+            mount["exists"] = media.exists()
+            mount["is_dir"] = media.is_dir()
+            if mount["is_dir"]:
+                try:
+                    next(iter(media.iterdir()), None)
+                    mount["readable"] = os.access(media, os.R_OK | os.X_OK)
+                except OSError as exc:
+                    mount["error"] = str(exc)
+            elif not mount["exists"]:
+                mount["error"] = "Directory does not exist."
+            else:
+                mount["error"] = "Path is not a directory."
+        except OSError as exc:
+            mount["error"] = str(exc)
+        backlog = {
+            "path": str(storage.backlog_path()),
+            "exists": storage.backlog_path().is_file(),
+            "total": 0,
+            "pending": 0,
+            "running": 0,
+            "done": 0,
+            "failed": 0,
+        }
+        try:
+            for task in storage.list_tasks():
+                backlog["total"] += 1
+                st = str(task.get("status") or "")
+                if st in backlog:
+                    backlog[st] += 1
+        except Exception as exc:  # noqa: BLE001
+            backlog["error"] = str(exc)
+        try:
+            trafilatura_ok = importlib.util.find_spec("trafilatura") is not None
+        except Exception:
+            trafilatura_ok = False
+        token_configured = auth.has_abs_token_configured(uid, settings)
+        return {
+            "ok": True,
+            "asr": asr,
+            "llm": llm,
+            "ffmpeg": bool(shutil.which("ffmpeg")),
+            "trafilatura": trafilatura_ok,
+            "audio_mount": mount,
+            "backlog": backlog,
+            "abs": {
+                "url": str(settings.get("abs_url") or ""),
+                "public_url": str(settings.get("abs_public_url") or ""),
+                "token_configured": bool(token_configured),
+            },
+            "extractor_chain": list(getattr(config, "EXTRACTOR_CHAIN", []) or []),
+        }
+
+    # ---- ABS test ------------------------------------------------------
+
+    def _handle_abs_test(self, session: dict, payload: dict | None = None):
+        uid = session["uid"]
+        saved = storage.load_user_settings(uid)
+        settings = dict(saved) if isinstance(saved, dict) else {}
+        override_token = ""
+        if isinstance(payload, dict):
+            for key in ("abs_url", "abs_public_url", "abs_token_env"):
+                if key in payload:
+                    settings[key] = str(payload.get(key) or "").strip()
+            if "abs_library_ids" in payload:
+                settings["abs_library_ids"] = payload.get("abs_library_ids")
+            override_token = str(payload.get("abs_token") or "").strip()
+            if settings.get("abs_token_env"):
+                if not _ABS_ENV_RE.fullmatch(str(settings.get("abs_token_env"))):
+                    self._json(
+                        {"ok": False, "error": "ABS token env name must match ABS_TOKEN_[A-Z0-9_]+"},
+                        400,
+                    )
+                    return
+        token = override_token or auth.resolve_user_abs_token(uid, settings)
         if not token:
             self._json(
                 {
@@ -2365,6 +1906,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not base:
             self._json(
                 {"ok": False, "error": "Set the Audiobookshelf API URL first."}, 400
+            )
+            return
+        parts = urllib.parse.urlsplit(base)
+        if parts.scheme not in ("http", "https") or not parts.netloc:
+            self._json(
+                {"ok": False, "error": "Audiobookshelf API URL must start with http:// or https://."},
+                400,
             )
             return
         cls = getattr(podcast_ingest, "AudiobookshelfClient", None)
@@ -2395,8 +1943,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "ok": True,
                 "message": "Connected to Audiobookshelf.",
                 "library_count": count,
-                "count": count,
-                "libraries": lib_list if lib_list else count,
                 "podcast_libraries": lib_list,
                 "public_url": public_url,
             }
@@ -2416,7 +1962,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         user = auth.get_user(uid) or {"user_id": uid, "username": username, "role": role}
         self._json({"ok": True, "user": user})
 
-    def _handle_admin_password(self, target_uid: str, payload: dict):
+    def _handle_admin_password(self, session: dict, target_uid: str, payload: dict):
         target = auth.get_user(target_uid)
         if not target:
             self._json({"ok": False, "error": "User not found."}, 404)
@@ -2435,9 +1981,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not ok:
             self._json({"ok": False, "error": "User not found."}, 404)
             return
+        if target["user_id"] == session.get("uid"):
+            headers, fresh_csrf = self._reissue_session(target["user_id"])
+            self._json({"ok": True, "csrf": fresh_csrf}, headers=headers)
+            return
         self._json({"ok": True})
 
-    def _handle_admin_role(self, target_uid: str, payload: dict):
+    def _handle_admin_role(self, session: dict, target_uid: str, payload: dict):
         target = auth.get_user(target_uid)
         if not target:
             self._json({"ok": False, "error": "User not found."}, 404)
@@ -2458,7 +2008,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except ValueError as exc:
             self._json({"ok": False, "error": str(exc)}, 400)
             return
-        self._json({"ok": bool(ok), "user": auth.get_user(target["user_id"])})
+        user = auth.get_user(target["user_id"])
+        if ok and target["user_id"] == session.get("uid"):
+            headers, fresh_csrf = self._reissue_session(target["user_id"])
+            self._json(
+                {"ok": True, "user": user, "csrf": fresh_csrf},
+                headers=headers,
+            )
+            return
+        self._json({"ok": bool(ok), "user": user})
 
 
 # --------------------------------------------------------------------------
@@ -2471,9 +2029,6 @@ class ThreadingServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
     allow_reuse_address = True
 
 
-ThreadingHTTPServer = ThreadingServer
-
-
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="DailyMarrow+ server")
     parser.add_argument("--host", default=None, help="bind address")
@@ -2484,6 +2039,7 @@ def main(argv=None) -> int:
     host = args.host if args.host is not None else str(config.HOST)
     port = int(args.port) if args.port is not None else int(config.PORT)
 
+    auth.warn_insecure_defaults()
     try:
         auth.ensure_bootstrap_admin()
     except Exception as exc:  # noqa: BLE001

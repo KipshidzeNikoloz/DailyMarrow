@@ -17,9 +17,15 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, as_completed
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 
+try:
+    from zoneinfo import ZoneInfo
+except ImportError:  # pragma: no cover
+    ZoneInfo = None  # type: ignore[assignment]
+
 import config
 import security
 import storage
+import text_utils
 
 UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
       "Chrome/124.0.0.0 Safari/537.36")
@@ -224,17 +230,38 @@ def sections_to_json(sections):
             for sid, title, kind, feeds, cap in sections]
 
 
+def _normalize_section_kind(kind):
+    return "podcasts" if str(kind or "").strip().lower() in ("podcast", "podcasts") else kind
+
+
+def _user_datetime(settings, now_utc=None):
+    """Return *now* in the user's configured timezone, falling back safely."""
+    now = now_utc or datetime.now(UTC)
+    tz_name = ""
+    if isinstance(settings, dict):
+        tz_name = str(settings.get("timezone") or "").strip()
+    if tz_name and ZoneInfo is not None:
+        try:
+            return now.astimezone(ZoneInfo(tz_name))
+        except Exception:
+            pass
+    return now.astimezone()
+
+
 def sections_from_json(data):
     """settings.json sections -> the tuple shape main() works with. Categories
     and feeds switched off on the settings page are left out, and so is a
-    category with no feeds left."""
+    category with no feeds left (except the Podcasts desk, which has no
+    feeds of its own)."""
     out = []
     for sec in data:
         # read every field first, so a damaged entry fails even when it is off
-        row = (sec["id"], sec["title"], sec.get("kind", "news"), int(sec["cap"]))
+        kind = _normalize_section_kind(sec.get("kind", "news"))
+        row = (sec["id"], sec["title"], kind, int(sec["cap"]))
         feeds = [(f["name"], f["url"], float(f["max_age_hours"])) for f in sec.get("feeds", [])
                  if f.get("enabled", True) is not False]
-        if feeds and sec.get("enabled", True) is not False:
+        is_podcasts = kind in ("podcast", "podcasts")
+        if (feeds or is_podcasts) and sec.get("enabled", True) is not False:
             out.append(row[:3] + (feeds, row[3]))
     if not out:
         raise ValueError("every category or feed is switched off")
@@ -284,14 +311,8 @@ def reader_ok(link):
 
 
 def dedupe_key(link):
-    """The same story under different tracking tags: drop every utm_*
-    parameter (wherever it sits in the query), the fragment and a trailing
-    slash, and lower-case the host."""
-    p = urllib.parse.urlsplit(link)
-    query = [(k, v) for k, v in urllib.parse.parse_qsl(p.query, keep_blank_values=True)
-             if not k.lower().startswith("utm_")]
-    return urllib.parse.urlunsplit((p.scheme.lower(), p.netloc.lower(), p.path.rstrip("/"),
-                                    urllib.parse.urlencode(query), ""))
+    """Backwards-compatible alias for the shared URL canonicaliser."""
+    return storage.canonicalize_url(link)
 
 
 TAG_RE = re.compile(r"<[^>]+>")
@@ -314,7 +335,7 @@ def fetch(url, timeout=25):
             url,
             timeout=timeout,
             max_bytes=MAX_FEED_BYTES,
-            headers={"User-Agent": UA, "Accept": "*/*"},
+            headers={"Accept": "*/*"},
         )
     except security.UnsafeURLError as exc:
         raise ValueError(str(exc)) from exc
@@ -637,17 +658,7 @@ def _estimate_read_time(word_count, fallback_text=""):
 
 
 def _parse_iso_epoch(value):
-    if isinstance(value, (int, float)):
-        return float(value)
-    if not value or not isinstance(value, str):
-        return None
-    try:
-        return datetime.fromisoformat(value.strip().replace("Z", "+00:00")).timestamp()
-    except Exception:
-        try:
-            return parsedate_to_datetime(value).timestamp()
-        except Exception:
-            return None
+    return text_utils.parse_iso_epoch(value)
 
 
 def _sidecar_prov(sidecar):
@@ -665,12 +676,15 @@ def _sidecar_status(sidecar):
 def _cache_hit(sidecar_id, sidecar, now_ts):
     if not isinstance(sidecar, dict):
         return False
-    if _sidecar_status(sidecar) not in ("ok", "paywalled", "blocked"):
+    status = _sidecar_status(sidecar)
+    if status not in ("ok", "paywalled", "blocked", "degraded"):
         return False
     try:
         ttl = float(config.ARTICLE_CACHE_TTL_HOURS) * 3600.0
     except (TypeError, ValueError):
         ttl = 168 * 3600.0
+    if status == "degraded" and ttl > 0:
+        ttl = min(ttl, 24 * 3600.0)
     if ttl <= 0:
         return False
     prov = _sidecar_prov(sidecar)
@@ -920,7 +934,7 @@ def _compute_stats(sections, feed_errors):
     articles_total = articles_ok = articles_degraded = articles_pending = 0
     podcasts_total = podcasts_transcribed = podcasts_pending = 0
     for sec in sections or []:
-        is_podcast = sec.get("kind") == "podcasts" or sec.get("id") == "podcasts"
+        is_podcast = sec.get("kind") in ("podcasts", "podcast") or sec.get("id") == "podcasts"
         for item in sec.get("items") or []:
             if not isinstance(item, dict):
                 continue
@@ -955,7 +969,7 @@ def _compute_stats(sections, feed_errors):
 
 def _lead_ref(sections):
     for si, sec in enumerate(sections or []):
-        if sec.get("kind") == "podcasts":
+        if sec.get("kind") in ("podcasts", "podcast"):
             continue
         for ii, item in enumerate(sec.get("items") or []):
             if isinstance(item, dict) and item.get("kind") == "article":
@@ -1005,6 +1019,8 @@ def _refresh_user_internal(user_id, sections=None, feed_cache=None):
     user_urls = []
     seen_urls = set()
     for _sec_id, _title, _kind, feeds, _cap in sections:
+        if _normalize_section_kind(_kind) in ("podcast", "podcasts"):
+            continue
         for _source, url, _age in feeds:
             if url not in seen_urls:
                 seen_urls.add(url)
@@ -1018,7 +1034,7 @@ def _refresh_user_internal(user_id, sections=None, feed_cache=None):
     health_updates = {}
     results = {}
     for sec_id, _title, kind, feeds, _cap in sections:
-        if kind == "podcasts":
+        if kind in ("podcast", "podcasts"):
             continue
         for source, url, age in feeds:
             entry = feed_cache.get(url) or {}
@@ -1040,12 +1056,16 @@ def _refresh_user_internal(user_id, sections=None, feed_cache=None):
 
     sections_out = []
     curated = {"title": "Watch & Listen", "items": []}
+    curated_items = []
     seen_global = set()
     for sec_id, title, kind, _feeds, cap in sections:
+        kind = _normalize_section_kind(kind)
+        if kind in ("podcast", "podcasts"):
+            continue
         items = results.get(sec_id, [])
         uniq = []
         for it in items:
-            key = dedupe_key(it["link"])
+            key = storage.canonicalize_url(it["link"])
             if key in seen_global:
                 continue
             seen_global.add(key)
@@ -1054,7 +1074,8 @@ def _refresh_user_internal(user_id, sections=None, feed_cache=None):
         if kind == "news":
             uniq = _fair_interleave(uniq, cap)
         if kind == "curated":
-            curated = {"title": title, "items": uniq[:cap]}
+            curated_items = [_make_article_item(it) for it in uniq[:cap]]
+            curated = {"title": title, "items": curated_items}
             continue
         if not uniq:
             continue
@@ -1069,17 +1090,24 @@ def _refresh_user_internal(user_id, sections=None, feed_cache=None):
     # Cache-check every article, then extract the remaining candidates by priority.
     positions = {}
     candidates = []
+
+    def _consider_article(item, si, ii):
+        if not isinstance(item, dict) or item.get("kind") != "article":
+            return
+        positions[id(item)] = (si, ii)
+        sid = storage.article_sidecar_id(item.get("canonical_url") or item.get("link") or "")
+        sidecar = storage.read_article_sidecar(sid)
+        if _cache_hit(sid, sidecar, now_ts):
+            _attach_article_sidecar(item, sid, sidecar, storage.now_iso())
+        else:
+            candidates.append(item)
+
     for si, sec in enumerate(sections_out):
         for ii, item in enumerate(sec.get("items") or []):
-            if item.get("kind") != "article":
-                continue
-            positions[id(item)] = (si, ii)
-            sid = storage.article_sidecar_id(item.get("canonical_url") or item.get("link") or "")
-            sidecar = storage.read_article_sidecar(sid)
-            if _cache_hit(sid, sidecar, now_ts):
-                _attach_article_sidecar(item, sid, sidecar, storage.now_iso())
-            else:
-                candidates.append(item)
+            _consider_article(item, si, ii)
+    curated_base = len(sections_out)
+    for ci, item in enumerate(curated_items):
+        _consider_article(item, curated_base + ci, 0)
 
     tops = []
     for sec in sections_out:
@@ -1091,6 +1119,8 @@ def _refresh_user_internal(user_id, sections=None, feed_cache=None):
 
     def priority(item):
         si, ii = positions.get(id(item), (999, 999))
+        if si >= curated_base:
+            return (3, si, ii)
         if id(item) == lead_id:
             return (0, 0, 0)
         if ii == 0:
@@ -1116,7 +1146,25 @@ def _refresh_user_internal(user_id, sections=None, feed_cache=None):
     for item in pending:
         url = item.get("link") or item.get("canonical_url") or ""
         sid = storage.article_sidecar_id(url)
-        sidecar = _make_pending_sidecar(sid, url, item)
+        existing_sidecar = storage.read_article_sidecar(sid)
+        existing_status = _sidecar_status(existing_sidecar)
+        if (_cache_hit(sid, existing_sidecar, now_ts)
+                or existing_status in ("ok", "paywalled", "blocked")):
+            if isinstance(existing_sidecar, dict):
+                _attach_article_sidecar(item, sid, existing_sidecar, storage.now_iso())
+            continue
+        attempts = 0
+        last_error = None
+        if existing_status == "error":
+            prev_prov = _sidecar_prov(existing_sidecar)
+            try:
+                attempts = int(prev_prov.get("attempts") or 0)
+            except (TypeError, ValueError):
+                attempts = 0
+            last_error = prev_prov.get("last_error") or existing_sidecar.get("last_error")
+        sidecar = _make_pending_sidecar(
+            sid, url, item, last_error=last_error, attempts=attempts
+        )
         storage.write_article_sidecar(sid, sidecar)
         _attach_article_sidecar(item, sid, sidecar, storage.now_iso())
         _enqueue_article(user_id, sid, url, item)
@@ -1141,6 +1189,25 @@ def _refresh_user_internal(user_id, sections=None, feed_cache=None):
                     user_id, settings, token,
                     budget=int(config.FETCH_ASR_BUDGET_EPISODES),
                 )
+                for disc_err in getattr(cards, "errors", None) or []:
+                    if isinstance(disc_err, dict):
+                        feed_errors.append(
+                            {
+                                "feed_url": disc_err.get("feed_url") or abs_url,
+                                "error": str(disc_err.get("error") or "Audiobookshelf error"),
+                                "source": disc_err.get("source") or "audiobookshelf",
+                                "at": disc_err.get("at") or storage.now_iso(),
+                            }
+                        )
+                    else:
+                        feed_errors.append(
+                            {
+                                "feed_url": abs_url,
+                                "error": str(disc_err),
+                                "source": "audiobookshelf",
+                                "at": storage.now_iso(),
+                            }
+                        )
                 clean_cards = _normalize_podcast_cards(cards if isinstance(cards, list) else [])
                 if clean_cards:
                     podcast_items = _fair_interleave(clean_cards, len(clean_cards))
@@ -1152,23 +1219,45 @@ def _refresh_user_internal(user_id, sections=None, feed_cache=None):
                 })
 
     if podcast_items:
+        pod_conf = None
+        pod_pos = None
+        for pi, (sec_id, title, kind, _feeds, cap) in enumerate(sections):
+            if _normalize_section_kind(kind) in ("podcast", "podcasts"):
+                pod_conf = {
+                    "id": sec_id or "podcasts",
+                    "title": title or "Podcasts",
+                    "cap": int(cap),
+                }
+                pod_pos = pi
+                break
+        if pod_conf is not None and pod_conf.get("cap", 0) > 0:
+            podcast_items = podcast_items[: pod_conf["cap"]]
         existing_idx = None
         for i, sec in enumerate(sections_out):
-            if sec.get("id") == "podcasts" or sec.get("kind") == "podcasts":
+            if sec.get("id") == "podcasts" or sec.get("kind") in ("podcasts", "podcast"):
                 existing_idx = i
                 break
         podcast_section = {
-            "id": "podcasts", "title": "Podcasts", "kind": "podcasts",
+            "id": pod_conf["id"] if pod_conf else "podcasts",
+            "title": pod_conf["title"] if pod_conf else "Podcasts",
+            "kind": "podcasts",
             "items": podcast_items,
         }
         if existing_idx is not None:
             sections_out[existing_idx] = podcast_section
+        elif pod_conf is not None and pod_pos is not None:
+            before_ids = {s[0] for s in sections[:pod_pos]}
+            insert_at = 0
+            for j, sec in enumerate(sections_out):
+                if sec.get("id") in before_ids:
+                    insert_at = j + 1
+            sections_out.insert(min(insert_at, len(sections_out)), podcast_section)
         else:
             sections_out.append(podcast_section)
 
     stats = _compute_stats(sections_out, feed_errors)
     lead_story = _lead_ref(sections_out)
-    finish_local = datetime.now().astimezone()
+    finish_local = _user_datetime(settings, now_utc)
     generated_at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     edition = {
         "schema_version": 2,
@@ -1185,7 +1274,11 @@ def _refresh_user_internal(user_id, sections=None, feed_cache=None):
         "errors": [f"{fe['feed_url']}: {fe['error']}" for fe in feed_errors],
         "curated": curated,
     }
-    storage.save_user_edition(user_id, edition)
+    edition_path = storage.user_edition_path(user_id)
+    with storage.locked_json(edition_path, {}) as (stored_edition, save_edition):
+        stored_edition.clear()
+        stored_edition.update(edition)
+        save_edition()
 
     state = storage.load_user_state(user_id)
     raw_health = state.get("feed_health")
@@ -1211,7 +1304,12 @@ def _refresh_user_internal(user_id, sections=None, feed_cache=None):
 
 
 def _minimal_edition(user_id, error):
-    now_local = datetime.now().astimezone()
+    settings = {}
+    try:
+        settings = storage.load_user_settings(user_id)
+    except Exception:
+        settings = {}
+    now_local = _user_datetime(settings)
     generated_at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     feed_errors = [{"feed_url": "refresh", "error": str(error), "at": generated_at}]
     stats = _compute_stats([], feed_errors)
@@ -1303,6 +1401,8 @@ def refresh_all_users(user_ids=None):
         secs = load_user_sections(uid)
         sections_by_user[uid] = secs
         for _sec_id, _title, _kind, feeds, _cap in secs:
+            if _normalize_section_kind(_kind) in ("podcast", "podcasts"):
+                continue
             for _source, url, _age in feeds:
                 if url not in seen_urls:
                     seen_urls.add(url)
@@ -1320,7 +1420,11 @@ def refresh_all_users(user_ids=None):
             errors[uid] = err
             try:
                 fallback = _minimal_edition(uid, err)
-                storage.save_user_edition(uid, fallback)
+                fallback_path = storage.user_edition_path(uid)
+                with storage.locked_json(fallback_path, {}) as (stored, save):
+                    stored.clear()
+                    stored.update(fallback)
+                    save()
                 editions[uid] = fallback
             except Exception as write_exc:
                 sys.stderr.write(f"could not write fallback edition for {uid}: {write_exc}\n")

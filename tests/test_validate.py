@@ -1,7 +1,13 @@
 """_validate_sections: what the settings page may save."""
 
 import copy
+import sys
 import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 import _support as T
 
@@ -55,11 +61,14 @@ class ValidateSections(unittest.TestCase):
     def test_whole_list(self):
         self.assertInvalid([], "at least one category")
         self.assertInvalid("nope", "at least one category")
-        self.assertInvalid([section(id="s%d" % i) for i in range(101)], "At most 100")
-        self.assertValid([section(id="s%d" % i) for i in range(100)])
-        many = [section(id="s%d" % i, feeds=[feed(name="f%d" % j) for j in range(101)]) for i in range(10)]
+        self.assertInvalid([section(id=f"s{i}") for i in range(101)], "At most 100")
+        self.assertValid([section(id=f"s{i}") for i in range(100)])
+        many = [
+            section(id=f"s{i}", feeds=[feed(name=f"f{j}") for j in range(101)])
+            for i in range(10)
+        ]
         self.assertInvalid(many, "At most 1000 feeds")
-        self.assertValid([section(id="s%d" % i, feeds=[feed(name="f%d" % j) for j in range(100)])
+        self.assertValid([section(id=f"s{i}", feeds=[feed(name=f"f{j}") for j in range(100)])
                           for i in range(10)])
 
     def test_section_fields(self):
@@ -73,7 +82,9 @@ class ValidateSections(unittest.TestCase):
 
     def test_on_and_off(self):
         # older settings have no flags: everything counts as on
-        old = section(); del old["enabled"]; del old["feeds"][0]["enabled"]
+        old = section()
+        del old["enabled"]
+        del old["feeds"][0]["enabled"]
         self.assertEqual(self.assertValid([old]), [GOOD])
         # empty and switched-off categories are kept, so long as something is on
         out = self.assertValid([section(), section(id="new", title="New", feeds=[]),

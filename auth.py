@@ -7,6 +7,7 @@ from __future__ import annotations
 import argparse
 import base64
 import contextlib
+import copy
 import hashlib
 import hmac
 import json
@@ -14,6 +15,7 @@ import os
 import re
 import secrets
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -26,6 +28,17 @@ _VAULT_ITERATIONS = 200_000
 _USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 _ENV_NAME_RE = re.compile(r"^ABS_TOKEN_[A-Z0-9_]+$")
 DEFAULT_TOKEN_FIELD = "abs" + "_token"
+_PLACEHOLDER_SECRET_KEY = "change-me-to-a-long-random-string"
+_PLACEHOLDER_ADMIN_PASSWORD = "change-me-at-least-8-chars"
+
+_USERS_CACHE_LOCK = threading.Lock()
+_USERS_CACHE: tuple[tuple[str, int, int], dict] | None = None
+_SESSION_SECRET_LOCK = threading.Lock()
+_SESSION_SECRET_CACHE: tuple[tuple[str, int, int], bytes] | None = None
+_SECRET_LOCKS_GUARD = threading.Lock()
+_SECRET_LOCKS: dict[str, threading.RLock] = {}
+_VAULT_ITERATIONS_MIN = 10_000
+_VAULT_ITERATIONS_MAX = 10_000_000
 
 
 def _b64e(data: bytes) -> str:
@@ -51,7 +64,9 @@ def hash_password(password: str, salt: bytes | None = None, iterations: int | No
     if len(salt) < 8:
         raise ValueError("salt must be at least 8 bytes")
     digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
-    return f"{HASH_ALGO}${iterations}${base64.b64encode(salt).decode('ascii')}${base64.b64encode(digest).decode('ascii')}"
+    salt_b64 = base64.b64encode(salt).decode("ascii")
+    digest_b64 = base64.b64encode(digest).decode("ascii")
+    return f"{HASH_ALGO}${iterations}${salt_b64}${digest_b64}"
 
 
 def verify_password(password: str, encoded: str) -> bool:
@@ -86,14 +101,55 @@ def _normalise_users(data) -> dict:
     return {"schema_version": 1, "users": users}
 
 
+def _invalidate_users_cache() -> None:
+    global _USERS_CACHE
+    with _USERS_CACHE_LOCK:
+        _USERS_CACHE = None
+
+
 def _load_users() -> dict:
-    return _normalise_users(storage.read_json(storage.users_db_path(), {"users": {}}))
+    global _USERS_CACHE
+    path = storage.users_db_path()
+    try:
+        st = path.stat()
+        key: tuple[str, int, int] | None = (str(path), st.st_mtime_ns, st.st_size)
+    except OSError:
+        key = None
+    if key is not None:
+        with _USERS_CACHE_LOCK:
+            cached = _USERS_CACHE
+            if cached is not None and cached[0] == key:
+                return copy.deepcopy(cached[1])
+    data = _normalise_users(storage.read_json(path, {"users": {}}))
+    if key is not None:
+        with _USERS_CACHE_LOCK:
+            _USERS_CACHE = (key, copy.deepcopy(data))
+    return data
 
 
 def _save_users(data: dict) -> None:
     path = storage.users_db_path()
     with storage.FileLock(path.with_name(path.name + ".lock")):
-        storage.atomic_write_json(path, data)
+        storage.atomic_write_json(path, _normalise_users(data))
+    _invalidate_users_cache()
+
+
+def _ensure_users_shape(data: dict) -> None:
+    if not isinstance(data.get("users"), dict):
+        data["users"] = {}
+    data["schema_version"] = 1
+
+
+def _tokens_valid_after(previous=None) -> int:
+    # One second ahead so a token issued in the same wall-clock second as the
+    # credential change is rejected, while create_session() adjusts new tokens.
+    # Keep it strictly monotonic across rapid changes within one second.
+    boundary = int(time.time()) + 1
+    try:
+        prev = int(previous or 0)
+    except (TypeError, ValueError):
+        prev = 0
+    return max(boundary, prev + 1)
 
 
 def _public(record_user_id: str, rec: dict) -> dict:
@@ -109,23 +165,30 @@ def create_user(username: str, password: str, role: str = "user") -> str:
     username = (username or "").strip()
     if not _USERNAME_RE.fullmatch(username):
         raise ValueError("username must be 1-64 letters, digits, '.', '_' or '-'")
+    if not storage.valid_user_id(username):
+        raise ValueError("username must not be '.' or '..'")
     if not isinstance(password, str) or not password:
         raise ValueError("password must not be empty")
     if role not in ("admin", "user"):
         raise ValueError("role must be 'admin' or 'user'")
-    data = _load_users()
-    for uid, rec in data["users"].items():
-        existing = (rec.get("username") or uid).lower()
-        if uid.lower() == username.lower() or existing == username.lower():
-            raise ValueError(f"user already exists: {username}")
-    record = {
-        "username": username,
-        "role": role,
-        "password_hash": hash_password(password),
-        "created_at": storage.now_iso(),
-    }
-    data["users"][username] = record
-    _save_users(data)
+    password_hash = hash_password(password)
+    with storage.locked_json(
+        storage.users_db_path(), {"schema_version": 1, "users": {}}
+    ) as (data, save):
+        _ensure_users_shape(data)
+        for uid, rec in data["users"].items():
+            existing = (rec.get("username") or uid).lower()
+            if uid.lower() == username.lower() or existing == username.lower():
+                raise ValueError(f"user already exists: {username}")
+        record = {
+            "username": username,
+            "role": role,
+            "password_hash": password_hash,
+            "created_at": storage.now_iso(),
+        }
+        data["users"][username] = record
+        save()
+    _invalidate_users_cache()
     storage.user_dir(username).mkdir(parents=True, exist_ok=True)
     return username
 
@@ -166,42 +229,133 @@ def verify_user(username: str, password: str) -> dict | None:
 def set_password(user_id: str, password: str) -> bool:
     if not isinstance(password, str) or not password:
         raise ValueError("password must not be empty")
-    data = _load_users()
-    found = _find_record(data, user_id)
-    if not found:
-        return False
-    uid, rec = found
-    rec["password_hash"] = hash_password(password)
-    rec["updated_at"] = storage.now_iso()
-    _save_users(data)
-    return True
+    password_hash = hash_password(password)
+    found_any = False
+    with storage.locked_json(
+        storage.users_db_path(), {"schema_version": 1, "users": {}}
+    ) as (data, save):
+        _ensure_users_shape(data)
+        found = _find_record(data, user_id)
+        if not found:
+            return False
+        found_any = True
+        _uid, rec = found
+        boundary = _tokens_valid_after(rec.get("tokens_valid_after"))
+        rec["password_hash"] = password_hash
+        rec["updated_at"] = storage.now_iso()
+        rec["tokens_valid_after"] = boundary
+        save()
+    if found_any:
+        _invalidate_users_cache()
+    return found_any
 
 
 def set_role(user_id: str, role: str) -> bool:
     if role not in ("admin", "user"):
         raise ValueError("role must be 'admin' or 'user'")
-    data = _load_users()
-    found = _find_record(data, user_id)
-    if not found:
-        return False
-    _uid, rec = found
-    rec["role"] = role
-    _save_users(data)
-    return True
+    found_any = False
+    with storage.locked_json(
+        storage.users_db_path(), {"schema_version": 1, "users": {}}
+    ) as (data, save):
+        _ensure_users_shape(data)
+        found = _find_record(data, user_id)
+        if not found:
+            return False
+        found_any = True
+        _uid, rec = found
+        boundary = _tokens_valid_after(rec.get("tokens_valid_after"))
+        rec["role"] = role
+        rec["updated_at"] = storage.now_iso()
+        rec["tokens_valid_after"] = boundary
+        save()
+    if found_any:
+        _invalidate_users_cache()
+    return found_any
+
+
+def _strip_user_from_backlog(uid: str) -> None:
+    try:
+        if not storage.backlog_path().is_file():
+            return
+        with storage.locked_json(
+            storage.backlog_path(), {"schema_version": 1, "tasks": []}
+        ) as (data, save):
+            tasks = data.get("tasks")
+            if not isinstance(tasks, list):
+                return
+            kept: list = []
+            changed = False
+            for task in tasks:
+                if not isinstance(task, dict):
+                    kept.append(task)
+                    continue
+                if task.get("status") not in ("pending", "running"):
+                    kept.append(task)
+                    continue
+                payload = task.get("payload")
+                payload = payload if isinstance(payload, dict) else {}
+                task_users = task.get("user_ids")
+                task_users = task_users if isinstance(task_users, list) else []
+                payload_users = payload.get("user_ids")
+                payload_users = payload_users if isinstance(payload_users, list) else []
+                referenced = (
+                    uid in task_users
+                    or uid in payload_users
+                    or payload.get("user_id") == uid
+                )
+                if not referenced:
+                    kept.append(task)
+                    continue
+                changed = True
+                remaining = [u for u in task_users if str(u) != uid] if task_users else []
+                p_remaining = (
+                    [u for u in payload_users if str(u) != uid] if payload_users else []
+                )
+                other_users = remaining or p_remaining
+                if task_users and not remaining and not other_users:
+                    # The task only belonged to the deleted user.
+                    continue
+                if payload_users and not p_remaining and not remaining:
+                    # The task only belonged to the deleted user.
+                    continue
+                if payload.get("user_id") == uid and not other_users:
+                    # The task only belonged to the deleted user.
+                    continue
+                if task_users:
+                    task["user_ids"] = remaining
+                if payload_users:
+                    if p_remaining:
+                        payload["user_ids"] = p_remaining
+                    else:
+                        payload.pop("user_ids", None)
+                if payload.get("user_id") == uid:
+                    payload["user_id"] = other_users[0]
+                kept.append(task)
+            if changed:
+                data["tasks"] = kept
+                save()
+    except Exception:  # noqa: BLE001 - never fail user deletion on queue cleanup
+        _ = None
 
 
 def delete_user(user_id: str) -> bool:
-    data = _load_users()
-    found = _find_record(data, user_id)
-    if not found:
-        return False
-    uid, _rec = found
-    if data["users"][uid].get("role") == "admin":
-        admins = [k for k, v in data["users"].items() if v.get("role") == "admin"]
-        if len(admins) <= 1:
-            raise ValueError("cannot delete the last admin account")
-    del data["users"][uid]
-    _save_users(data)
+    uid = ""
+    with storage.locked_json(
+        storage.users_db_path(), {"schema_version": 1, "users": {}}
+    ) as (data, save):
+        _ensure_users_shape(data)
+        found = _find_record(data, user_id)
+        if not found:
+            return False
+        uid, _rec = found
+        if data["users"][uid].get("role") == "admin":
+            admins = [k for k, v in data["users"].items() if v.get("role") == "admin"]
+            if len(admins) <= 1:
+                raise ValueError("cannot delete the last admin account")
+        del data["users"][uid]
+        save()
+    _invalidate_users_cache()
+    _strip_user_from_backlog(uid)
     target = storage.user_dir(uid)
     root = storage.users_root().resolve()
     if target.resolve() != root and root in target.resolve().parents:
@@ -224,13 +378,35 @@ def _remove_tree(path: Path) -> None:
         path.rmdir()
 
 
+def warn_insecure_defaults() -> list[str]:
+    """Warn loudly when .env.example placeholder secrets are still in use."""
+    warnings: list[str] = []
+    if config.MARROW_SECRET_KEY == _PLACEHOLDER_SECRET_KEY:
+        msg = (
+            "SECURITY WARNING: MARROW_SECRET_KEY is still set to the .env.example "
+            f"placeholder ({_PLACEHOLDER_SECRET_KEY!r}). Generate a unique random "
+            "secret before exposing this server to untrusted networks."
+        )
+        warnings.append(msg)
+        sys.stderr.write(msg + "\n")
+    if config.BOOTSTRAP_ADMIN_PASSWORD == _PLACEHOLDER_ADMIN_PASSWORD:
+        msg = (
+            "SECURITY WARNING: BOOTSTRAP_ADMIN_PASSWORD is still set to the "
+            f".env.example placeholder ({_PLACEHOLDER_ADMIN_PASSWORD!r}). "
+            "Set a strong unique password before first boot."
+        )
+        warnings.append(msg)
+        sys.stderr.write(msg + "\n")
+    return warnings
+
+
 def ensure_bootstrap_admin() -> str | None:
     """Create the initial admin from env vars when users.json is empty."""
-    data = _load_users()
-    if data["users"]:
-        return None
-    username = config.BOOTSTRAP_ADMIN_USER or "admin"
+    username = (config.BOOTSTRAP_ADMIN_USER or "admin").strip()
     password = config.BOOTSTRAP_ADMIN_PASSWORD
+    existing = _load_users()
+    if existing["users"]:
+        return None
     if not password:
         sys.stderr.write(
             "No accounts exist and BOOTSTRAP_ADMIN_PASSWORD is not set; "
@@ -240,11 +416,30 @@ def ensure_bootstrap_admin() -> str | None:
     if len(password) < 8:
         sys.stderr.write("BOOTSTRAP_ADMIN_PASSWORD must be at least 8 characters; admin not created.\n")
         return None
-    try:
-        return create_user(username, password, role="admin")
-    except ValueError as exc:
-        sys.stderr.write(f"could not create bootstrap admin: {exc}\n")
+    if not _USERNAME_RE.fullmatch(username) or not storage.valid_user_id(username):
+        sys.stderr.write("BOOTSTRAP_ADMIN_USER is not a valid username; admin not created.\n")
         return None
+    password_hash = hash_password(password)
+    created = False
+    with storage.locked_json(
+        storage.users_db_path(), {"schema_version": 1, "users": {}}
+    ) as (data, save):
+        _ensure_users_shape(data)
+        if data["users"]:
+            return None
+        data["users"][username] = {
+            "username": username,
+            "role": "admin",
+            "password_hash": password_hash,
+            "created_at": storage.now_iso(),
+        }
+        save()
+        created = True
+    if created:
+        _invalidate_users_cache()
+        storage.user_dir(username).mkdir(parents=True, exist_ok=True)
+        return username
+    return None
 
 
 # --------------------------------------------------------------------------
@@ -257,33 +452,70 @@ def _session_key_path() -> Path:
 
 
 def get_session_secret() -> bytes:
+    global _SESSION_SECRET_CACHE
     if config.MARROW_SECRET_KEY:
         return config.MARROW_SECRET_KEY.encode("utf-8")
     path = _session_key_path()
-    try:
-        raw = path.read_text("utf-8").strip()
-        if raw:
-            return raw.encode("utf-8")
-    except OSError:
-        pass
-    key = secrets.token_hex(32)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    try:
-        os.write(fd, key.encode("ascii"))
-    finally:
-        os.close(fd)
-    return key.encode("ascii")
+
+    def _cache_key() -> tuple[str, int, int] | None:
+        try:
+            st = path.stat()
+        except OSError:
+            return None
+        return (str(path), st.st_mtime_ns, st.st_size)
+
+    cache_key = _cache_key()
+    with _SESSION_SECRET_LOCK:
+        cached = _SESSION_SECRET_CACHE
+        if cache_key is not None and cached is not None and cached[0] == cache_key:
+            return cached[1]
+        try:
+            raw = path.read_text("utf-8").strip()
+            if raw:
+                secret = raw.encode("utf-8")
+                entry_key = _cache_key() or cache_key
+                if entry_key is not None:
+                    _SESSION_SECRET_CACHE = (entry_key, secret)
+                return secret
+        except OSError:
+            pass
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with storage.FileLock(path.with_name(path.name + ".lock")):
+            try:
+                raw = path.read_text("utf-8").strip()
+            except OSError:
+                raw = ""
+            if raw:
+                secret = raw.encode("utf-8")
+            else:
+                key = secrets.token_hex(32)
+                storage.atomic_write_text(path, key)
+                with contextlib.suppress(OSError):
+                    os.chmod(path, 0o600)
+                secret = key.encode("ascii")
+        entry_key = _cache_key()
+        if entry_key is not None:
+            _SESSION_SECRET_CACHE = (entry_key, secret)
+        return secret
 
 
 def create_session(user_id: str, role: str, ttl: int | None = None) -> str:
     ttl = int(config.COOKIE_TTL_SECONDS if ttl is None else ttl)
     now = int(time.time())
+    iat = now
+    found = _find_record(_load_users(), user_id)
+    if found:
+        try:
+            boundary = int(found[1].get("tokens_valid_after") or 0)
+        except (TypeError, ValueError):
+            boundary = 0
+        if boundary > iat:
+            iat = boundary
     payload = {
         "uid": user_id,
         "role": role,
-        "iat": now,
-        "exp": now + ttl,
+        "iat": iat,
+        "exp": iat + ttl,
         "csrf": secrets.token_urlsafe(24),
     }
     body = _b64e(json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8"))
@@ -318,9 +550,17 @@ def verify_session(token: str) -> dict | None:
     uid = payload.get("uid")
     if not isinstance(uid, str) or not storage.valid_user_id(uid):
         return None
-    rec = get_user(uid)
-    if rec is None:
+    found = _find_record(_load_users(), uid)
+    if not found:
         return None
+    rec = found[1]
+    boundary = rec.get("tokens_valid_after")
+    if boundary is not None:
+        try:
+            if int(payload.get("iat") or 0) < int(boundary):
+                return None
+        except (TypeError, ValueError):
+            return None
     payload["user_id"] = uid
     payload["role"] = rec.get("role", "user")
     return payload
@@ -388,11 +628,18 @@ def decrypt_vault(blob: dict, secret_text: str | None = None) -> dict:
         raise RuntimeError("MARROW_SECRET_KEY is not configured")
     if not isinstance(blob, dict) or blob.get("v") != 1:
         raise ValueError("unsupported vault format")
+    if blob.get("kdf") != "pbkdf2_sha256":
+        raise ValueError("unsupported vault KDF")
+    try:
+        iterations = int(blob.get("iterations"))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("invalid vault iterations") from exc
+    if not _VAULT_ITERATIONS_MIN <= iterations <= _VAULT_ITERATIONS_MAX:
+        raise ValueError("invalid vault iterations")
     salt = base64.b64decode(blob["salt"])
     nonce = base64.b64decode(blob["nonce"])
     ciphertext = base64.b64decode(blob["ciphertext"])
     tag = base64.b64decode(blob["tag"])
-    iterations = int(blob.get("iterations", _VAULT_ITERATIONS))
     enc_key, mac_key = _vault_keys(secret_text.encode("utf-8"), salt, iterations)
     expected = hmac.new(mac_key, b"\x01" + salt + nonce + ciphertext, hashlib.sha256).digest()
     if not hmac.compare_digest(expected, tag):
@@ -418,43 +665,75 @@ def load_user_secrets(user_id: str) -> dict:
         return {}
 
 
-def save_user_secrets(user_id: str, data: dict) -> None:
-    if not secrets_vault_enabled():
-        raise RuntimeError("MARROW_SECRET_KEY is not configured")
-    path = storage.user_secrets_path(user_id)
+def _user_secret_lock(user_id: str) -> threading.RLock:
+    with _SECRET_LOCKS_GUARD:
+        lock = _SECRET_LOCKS.get(user_id)
+        if lock is None:
+            lock = threading.RLock()
+            _SECRET_LOCKS[user_id] = lock
+        return lock
+
+
+def _decrypt_secret_blob(blob) -> dict:
+    if not isinstance(blob, dict) or not secrets_vault_enabled():
+        return {}
+    try:
+        return decrypt_vault(blob)
+    except (ValueError, KeyError, RuntimeError, TypeError):
+        return {}
+
+
+def _write_secret_vault(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     blob = encrypt_vault(dict(data))
-    with storage.FileLock(path.with_name(path.name + ".lock")):
-        storage.atomic_write_json(path, blob)
+    storage.atomic_write_json(path, blob)
     with contextlib.suppress(OSError):
         os.chmod(path, 0o600)
 
 
+def save_user_secrets(user_id: str, data: dict) -> None:
+    if not secrets_vault_enabled():
+        raise RuntimeError("MARROW_SECRET_KEY is not configured")
+    path = storage.user_secrets_path(user_id)
+    with _user_secret_lock(user_id):
+        with storage.FileLock(path.with_name(path.name + ".lock")):
+            _write_secret_vault(path, data)
+
+
 def save_user_secret(user_id: str, token: str, field: str = DEFAULT_TOKEN_FIELD) -> None:
-    data = load_user_secrets(user_id)
-    data[field] = token
-    save_user_secrets(user_id, data)
+    if not secrets_vault_enabled():
+        raise RuntimeError("MARROW_SECRET_KEY is not configured")
+    path = storage.user_secrets_path(user_id)
+    with _user_secret_lock(user_id):
+        with storage.FileLock(path.with_name(path.name + ".lock")):
+            data = _decrypt_secret_blob(storage.read_json(path))
+            data[field] = token
+            _write_secret_vault(path, data)
 
 
 def delete_user_secret(user_id: str, field: str | None = None) -> bool:
     path = storage.user_secrets_path(user_id)
-    if not path.exists():
-        return False
-    try:
-        if field is None:
-            path.unlink()
-            return True
-        data = load_user_secrets(user_id)
-        if field not in data:
+    with _user_secret_lock(user_id):
+        if not path.exists():
             return False
-        data.pop(field, None)
-        if data:
-            save_user_secrets(user_id, data)
-        else:
-            path.unlink()
-        return True
-    except OSError:
-        return False
+        try:
+            if field is None:
+                path.unlink()
+                return True
+            with storage.FileLock(path.with_name(path.name + ".lock")):
+                if not path.exists():
+                    return False
+                data = _decrypt_secret_blob(storage.read_json(path))
+                if field not in data:
+                    return False
+                data.pop(field, None)
+                if data:
+                    _write_secret_vault(path, data)
+                else:
+                    path.unlink()
+            return True
+        except OSError:
+            return False
 
 
 def load_user_secret(user_id: str, field: str = DEFAULT_TOKEN_FIELD) -> str | None:
@@ -464,6 +743,30 @@ def load_user_secret(user_id: str, field: str = DEFAULT_TOKEN_FIELD) -> str | No
 
 def has_user_secret(user_id: str, field: str = DEFAULT_TOKEN_FIELD) -> bool:
     return load_user_secret(user_id, field) is not None
+
+
+def has_abs_token_configured(user_id: str, settings: dict | None = None) -> bool:
+    """Cheap existence check used by settings views (never decrypts the vault)."""
+    if settings is None:
+        settings = storage.load_user_settings(user_id)
+    settings = settings if isinstance(settings, dict) else {}
+    env_name = str(settings.get("abs_token_env") or "").strip()
+    if env_name and _ENV_NAME_RE.fullmatch(env_name) and os.environ.get(env_name, ""):
+        return True
+    rec = get_user(user_id)
+    username = str(rec.get("username") if rec else user_id) or user_id
+    var_name = "ABS_TOKEN_" + re.sub(r"[^A-Za-z0-9_]", "_", username).upper()
+    if os.environ.get(var_name, ""):
+        return True
+    if config.ABS_ALLOW_SHARED_DEFAULT_TOKEN and config.ABS_TOKEN:
+        return True
+    if secrets_vault_enabled():
+        try:
+            if storage.user_secrets_path(user_id).is_file():
+                return True
+        except ValueError:
+            pass
+    return False
 
 
 # --------------------------------------------------------------------------

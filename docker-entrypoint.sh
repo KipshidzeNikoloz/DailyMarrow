@@ -8,9 +8,20 @@
 # (docker run --user ...), the server simply runs as that user.
 set -e
 
+NEWS_DIR="${NEWS_DIR:-/data}"
+export NEWS_DIR
+
 if [ "$(id -u)" = "0" ]; then
     mkdir -p "$NEWS_DIR"
-    chown -R marrow:marrow "$NEWS_DIR"
+    if [ "$(stat -c '%u:%g' "$NEWS_DIR" 2>/dev/null)" != "10001:10001" ]; then
+        chown -R marrow:marrow "$NEWS_DIR"
+    else
+        # Fast path: only touch direct children that still have the wrong
+        # owner, instead of recursively walking the whole data directory.
+        find "$NEWS_DIR" -mindepth 1 -maxdepth 1 \
+            \( ! -uid 10001 -o ! -gid 10001 \) \
+            -exec chown -R marrow:marrow {} + 2>/dev/null || true
+    fi
     exec setpriv --reuid=marrow --regid=marrow --init-groups "$@"
 fi
 exec "$@"

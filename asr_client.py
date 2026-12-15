@@ -28,6 +28,7 @@ from pathlib import Path
 
 import config
 import storage
+import text_utils
 
 _MAX_RESPONSE_BYTES = 64 * 1024 * 1024
 _COPY_CHUNK = 64 * 1024
@@ -39,9 +40,7 @@ _COPY_CHUNK = 64 * 1024
 
 
 def _clean_text(value) -> str:
-    if value is None:
-        return ""
-    return re.sub(r"\s+", " ", str(value)).strip()
+    return text_utils.clean_text(value)
 
 
 def _to_float(value) -> float | None:
@@ -425,24 +424,7 @@ def _extract_llama_chat_content(data: dict) -> tuple[str, dict | list | None]:
     if not isinstance(content, str):
         return "", None
     text = content.strip()
-    fenced = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
-    fenced = re.sub(r"\s*```$", "", fenced).strip()
-    for candidate in (fenced, text):
-        if not candidate:
-            continue
-        try:
-            parsed = json.loads(candidate)
-        except ValueError:
-            continue
-        if isinstance(parsed, (dict, list)):
-            return text, parsed
-    start = text.find("{")
-    end = text.rfind("}")
-    if 0 <= start < end:
-        parsed = _load_json_or_none(text[start:end + 1])
-        if isinstance(parsed, (dict, list)):
-            return text, parsed
-    return text, None
+    return text, _parse_json_response(text, allow_list=True)
 
 
 def _extract_transcript_from_json(
@@ -576,30 +558,19 @@ def _transcribe_file(
 ) -> dict:
     endpoint = ""
     try:
-        if mode == "openai":
-            endpoint = _api_url(base_url, "/v1/audio/transcriptions")
-            fields: list[tuple[str, str]] = [
-                ("response_format", "verbose_json"),
-                ("timestamp_granularities[]", "segment"),
-            ]
-            if model:
-                fields.append(("model", model))
-            return _post_multipart_transcription(
-                audio_path,
-                endpoint=endpoint,
-                mode=mode,
-                fields=fields,
-                timeout=timeout,
-                api_key=api_key,
-                duration_seconds=duration_seconds,
-                model=model,
-            )
-        if mode == "whisper_cpp":
-            endpoint = _api_url(base_url, "/inference")
-            fields = [
-                ("response_format", "verbose_json"),
-                ("temperature", "0.0"),
-            ]
+        if mode in ("openai", "whisper_cpp"):
+            if mode == "openai":
+                endpoint = _api_url(base_url, "/v1/audio/transcriptions")
+                fields: list[tuple[str, str]] = [
+                    ("response_format", "verbose_json"),
+                    ("timestamp_granularities[]", "segment"),
+                ]
+            else:
+                endpoint = _api_url(base_url, "/inference")
+                fields = [
+                    ("response_format", "verbose_json"),
+                    ("temperature", "0.0"),
+                ]
             if model:
                 fields.append(("model", model))
             return _post_multipart_transcription(
@@ -1075,6 +1046,95 @@ def _split_transcript_chunks(segments: list[dict], max_chars: int) -> list[list[
     return chunks
 
 
+def _probe_service(base_url: str, api_key: str, timeout: float, model: str = "") -> dict:
+    """Non-destructive reachability probe for an OpenAI-compatible service."""
+    base = str(base_url or "").strip().rstrip("/")
+    result = {
+        "ok": False,
+        "configured": bool(base),
+        "url": base,
+        "endpoint": "",
+        "status": None,
+        "reachable": False,
+        "model": model or "",
+        "api_key_configured": bool(api_key),
+        "error": None,
+    }
+    if not base:
+        result["error"] = "Base URL is not configured."
+        return result
+    errors = []
+    for path in ("/v1/models", "/health"):
+        try:
+            endpoint = _api_url(base, path)
+        except ValueError as exc:
+            result["error"] = str(exc)
+            return result
+        headers = {"Accept": "application/json"}
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
+        try:
+            status, reason, _headers, body = _http_request(
+                "GET", endpoint, headers=headers, timeout=timeout
+            )
+        except Exception as exc:  # noqa: BLE001 - probe reports failures
+            errors.append(f"{path}: {type(exc).__name__}: {exc}")
+            continue
+        result["endpoint"] = endpoint
+        result["status"] = status
+        result["reachable"] = True
+        if 200 <= status < 300:
+            result["ok"] = True
+            result["error"] = None
+            try:
+                data = json.loads(body.decode("utf-8", errors="replace"))
+            except (ValueError, UnicodeDecodeError):
+                data = None
+            if isinstance(data, dict):
+                models = data.get("data")
+                if isinstance(models, list) and models:
+                    first = models[0]
+                    if isinstance(first, dict) and isinstance(first.get("id"), str):
+                        result["served_model"] = first["id"]
+                elif isinstance(data.get("model"), str):
+                    result["served_model"] = data["model"]
+            return result
+        result["error"] = f"HTTP {status} {reason}".strip()
+        if status in (401, 403):
+            return result
+    result["error"] = "; ".join(errors) if errors else (result["error"] or "Unreachable")
+    return result
+
+
+def probe_asr() -> dict:
+    """Lightweight non-destructive ASR service probe."""
+    base = str(config.ASR_BASE_URL or "").strip().rstrip("/")
+    try:
+        timeout = max(0.5, min(float(config.ASR_TIMEOUT_SECONDS or 5), 5.0))
+    except (TypeError, ValueError):
+        timeout = 5.0
+    out = _probe_service(
+        base, str(config.ASR_API_KEY or ""), timeout, _clean_text(config.ASR_MODEL)
+    )
+    out["kind"] = "asr"
+    out["mode"] = str(config.ASR_API_MODE or "openai")
+    return out
+
+
+def probe_llm() -> dict:
+    """Lightweight non-destructive LLM service probe."""
+    base = str(config.LLM_BASE_URL or "").strip().rstrip("/")
+    try:
+        timeout = max(0.5, min(float(config.LLM_TIMEOUT_SECONDS or 5), 5.0))
+    except (TypeError, ValueError):
+        timeout = 5.0
+    out = _probe_service(
+        base, str(config.LLM_API_KEY or ""), timeout, _clean_text(config.LLM_MODEL)
+    )
+    out["kind"] = "llm"
+    return out
+
+
 def _call_llm(messages: list[dict]) -> tuple[str, str]:
     base_url = str(config.LLM_BASE_URL or "").strip().rstrip("/")
     if not base_url:
@@ -1131,25 +1191,38 @@ def _load_json_or_none(text: str):
         return None
 
 
+def _parse_json_response(text: str, *, allow_list: bool = False):
+    stripped = text.strip()
+    if not stripped:
+        return None
+    fenced = re.sub(r"^```(?:json)?\s*", "", stripped, flags=re.IGNORECASE)
+    fenced = re.sub(r"\s*```$", "", fenced).strip()
+    for candidate in (fenced, stripped):
+        parsed = _load_json_or_none(candidate)
+        if isinstance(parsed, dict) or (allow_list and isinstance(parsed, list)):
+            return parsed
+    starts = [i for i in (stripped.find("{"), stripped.find("[")) if i >= 0] if allow_list else [stripped.find("{")]
+    starts = [i for i in starts if i >= 0]
+    if starts:
+        start = min(starts)
+        ends = [stripped.rfind("}")]
+        if allow_list:
+            ends.append(stripped.rfind("]"))
+        end = max(ends)
+        if 0 <= start < end:
+            parsed = _load_json_or_none(stripped[start : end + 1])
+            if isinstance(parsed, dict) or (allow_list and isinstance(parsed, list)):
+                return parsed
+    return None
+
+
 def _extract_json_object(text: str) -> dict:
     stripped = _clean_text(text)
     if not stripped:
         raise ValueError("empty LLM response")
-    fenced = re.sub(r"^```(?:json)?\s*", "", text.strip(), flags=re.IGNORECASE)
-    fenced = re.sub(r"\s*```$", "", fenced).strip()
-    for candidate in (fenced, text.strip()):
-        try:
-            parsed = json.loads(candidate)
-        except ValueError:
-            continue
-        if isinstance(parsed, dict):
-            return parsed
-    start = text.find("{")
-    end = text.rfind("}")
-    if 0 <= start < end:
-        parsed = _load_json_or_none(text[start:end + 1])
-        if isinstance(parsed, dict):
-            return parsed
+    parsed = _parse_json_response(text, allow_list=False)
+    if isinstance(parsed, dict):
+        return parsed
     raise ValueError("LLM response did not contain a JSON object")
 
 

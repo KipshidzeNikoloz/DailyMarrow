@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
-<title>Settings · DailyMarrow+</title>
+<title>Settings · Daily Marrow+</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="alternate icon" href="/favicon.ico" sizes="any">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -109,10 +109,11 @@ section.block{padding-top:clamp(30px,4.5vw,52px)}
 label.f{display:block;min-width:0}
 label.f > span:first-child{display:block;font:500 .7rem/1.4 var(--sans);letter-spacing:.12em;text-transform:uppercase;
   color:var(--ink-2);margin-bottom:.3rem}
-input[type=text],input[type=password],input[type=url],input[type=number],select{
+input[type=text],input[type=password],input[type=url],input[type=number],input[type=search],textarea,select{
   width:100%;min-width:0;font:400 .95rem/1.3 var(--sans);color:var(--ink);background:var(--bg-2);
   border:1px solid var(--rule);border-radius:8px;padding:.55rem .65rem}
-input:focus,select:focus{outline:none;border-color:var(--ink)}
+textarea{resize:vertical;min-height:4.2rem;line-height:1.45}
+input:focus,textarea:focus,select:focus{outline:none;border-color:var(--ink)}
 input.bad{border-color:var(--bad)}
 .unit{display:flex;align-items:center;gap:.5rem}
 .unit input{max-width:8rem}
@@ -187,11 +188,12 @@ input.bad{border-color:var(--bad)}
 
 /* ── tabs ── */
 .sr-only{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-.tabs{display:flex;gap:4px;margin-top:clamp(18px,3vw,28px);border-bottom:1px solid var(--rule)}
-.tab{background:none;border:0;border-bottom:3px solid transparent;margin-bottom:-1px;padding:.7rem 1.1rem .6rem;
+.tabs{display:flex;gap:6px;margin-top:clamp(18px,3vw,28px);flex-wrap:wrap}
+.tab{background:none;border:1px solid transparent;border-radius:999px;padding:.55rem 1rem;
   font:600 .82rem/1 var(--sans);letter-spacing:.12em;text-transform:uppercase;color:var(--ink-2);cursor:pointer}
-.tab:hover{color:var(--ink)}
-.tab[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--accent)}
+@media (max-width:640px){.tabs{flex-wrap:wrap;overflow:visible;gap:4px}.tab{padding:.5rem .75rem;flex:0 1 auto}}
+.tab:hover{color:var(--ink);border-color:var(--rule)}
+.tab[aria-selected="true"]{color:var(--ink);border-color:var(--accent);background:var(--bg-2)}
 .linkish.inline{font:inherit;color:var(--ink);text-decoration:underline;text-decoration-color:var(--accent)}
 .sub-h{font:600 1.1rem/1.2 var(--serif);margin-bottom:.4rem}
 
@@ -243,9 +245,10 @@ input[type=file]{width:100%;min-width:0;font:400 .9rem/1.3 var(--sans);color:var
 .server td{overflow-wrap:anywhere}
 
 /* ── save bar ── */
-.savebar{position:sticky;bottom:0;z-index:20;margin-top:clamp(36px,5vw,56px);background:var(--bg);
+.savebar{position:static;margin-top:clamp(36px,5vw,56px);background:var(--bg);
   border-top:2px solid var(--ink);padding:14px 0 max(14px,env(safe-area-inset-bottom));
   display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center}
+@media (max-width:700px){.savebar{position:static;padding-bottom:18px}}
 .savebar .status{flex:1 1 14rem;font:italic .95rem/1.4 var(--serif);color:var(--ink-2)}
 .savebar .status.dirty{color:var(--accent)}
 .errors{margin:16px 0 0;padding:12px 16px;border-left:3px solid var(--bad);background:var(--bg-2);
@@ -255,7 +258,7 @@ input[type=file]{width:100%;min-width:0;font:400 .9rem/1.3 var(--sans);color:var
 footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,env(safe-area-inset-bottom));
   font-size:.88rem;color:var(--ink-2)}
 
-/* ── DailyMarrow+: account, Audiobookshelf, admin accounts ── */
+/* ── Daily Marrow+: account, Audiobookshelf, admin accounts ── */
 .acct{display:inline-flex;align-items:center;gap:7px;min-width:0;max-width:13rem;font:500 .86rem/1.1 var(--sans)}
 .acct-who{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .acct-role{font-size:.64rem;letter-spacing:.1em;text-transform:uppercase;color:var(--accent);border:1px solid var(--accent);border-radius:999px;padding:2px 7px}
@@ -268,6 +271,20 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
 .abs-token-state.configured{color:var(--accent)}
 .abs-actions{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin-top:18px}
 #absTestResult{margin-top:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.diag-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 18px;margin-top:14px}
+.diag-item{border:1px solid var(--rule);border-radius:8px;padding:10px 12px;background:var(--bg-2);min-width:0}
+.diag-item .diag-k{display:block;font:500 .66rem/1.4 var(--sans);letter-spacing:.12em;text-transform:uppercase;color:var(--ink-2);margin-bottom:.25rem}
+.diag-item .diag-v{font:400 .9rem/1.4 var(--sans);overflow-wrap:anywhere}
+.diag-item.ok{border-color:var(--accent)}
+.diag-item.bad{border-color:var(--bad)}
+.diag-item .diag-v.bad{color:var(--bad)}
+.diag-errors{margin:12px 0 0;padding-left:1.1rem;font:italic .88rem/1.45 var(--serif);color:var(--bad);overflow-wrap:anywhere}
+.pw-dialog{width:min(24rem,calc(100vw - 24px));border:1px solid var(--rule);border-top:3px solid var(--ink);
+  border-radius:8px;background:var(--bg-2);color:var(--ink);padding:20px 20px 18px;box-shadow:0 18px 40px -18px var(--shadow)}
+.pw-dialog::backdrop{background:rgba(20,18,14,.55)}
+.pw-dialog h2{font-size:1.25rem;margin-bottom:.3rem}
+.pw-dialog form{display:grid;gap:12px;margin-top:14px}
+@media (max-width:700px){.diag-grid{grid-template-columns:minmax(0,1fr)}}
 .admin-create{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1.2fr) minmax(0,.8fr) auto;gap:12px 14px;align-items:end}
 .user-table{width:100%;border-collapse:collapse;margin-top:18px;font-size:.92rem}
 .user-table th,.user-table td{text-align:left;padding:.55rem .6rem .55rem 0;border-bottom:1px solid var(--rule);vertical-align:middle}
@@ -284,10 +301,10 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
 <body>
 <div class="wrap">
   <header class="bar">
-    <a class="brand" href="/">Daily <span class="sub">Marrow</span></a>
+    <a class="brand" href="/" aria-label="Daily Marrow+">Daily <span class="sub">Marrow+</span></a>
     <div class="bar-right">
-      <a href="/">Front page</a>
       <span class="acct" id="acct" hidden><span class="acct-who" id="acctWho"></span><span class="acct-role" id="acctRole"></span></span>
+      <a href="/">Front page</a>
       <button class="linkish" id="logoutBtn" type="button" hidden>Logout</button>
       <button class="theme-toggle" id="themeBtn" type="button" aria-label="Switch between the day and night editions">
         <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
@@ -376,6 +393,12 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
             <span class="unit"><input type="number" id="cooldown" min="1" max="1440" step="1"><em>minutes</em></span></label>
           <p class="note">Stops visitors hammering the feeds through the Refresh button. Saving with &ldquo;re-print now&rdquo; skips it.</p>
         </div>
+        <div>
+          <label class="f"><span>Edition time zone</span>
+            <input type="text" id="timezone" list="tzList" placeholder="e.g. Australia/Brisbane (blank = server local)" spellcheck="false" autocomplete="off"></label>
+          <datalist id="tzList"></datalist>
+          <p class="note">Used for the dateline and &ldquo;last printed&rdquo; time on the edition. Leave blank to use the server&rsquo;s local time zone.</p>
+        </div>
       </div>
     </section>
 
@@ -416,7 +439,7 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
         </div>
         <div>
           <h3 class="sub-h">Import</h3>
-          <p class="note">Load a DailyMarrow+ backup, or an OPML file from another feed reader. Nothing is saved until you press Save, so you can look it over first.</p>
+          <p class="note">Load a Daily Marrow+ backup, or an OPML file from another feed reader. Nothing is saved until you press Save, so you can look it over first.</p>
           <label class="f"><span>File</span><input type="file" id="importFile" accept=".xml,.opml,application/xml,text/xml,text/x-opml"></label>
           <fieldset class="import-mode"><legend>What to do with it</legend>
             <div class="chips">
@@ -441,6 +464,19 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
           <button class="button ghost small" type="button" id="accountLogoutBtn">Logout</button>
         </div>
         <p class="note" style="margin-top:12px">You are signed in to this account. Password resets for other accounts are managed by an administrator under Accounts.</p>
+        <form id="changePwForm" autocomplete="off" style="margin-top:18px;max-width:32rem">
+          <h3 class="sub-h">Change password</h3>
+          <div class="row2" style="margin-top:10px">
+            <label class="f"><span>Current password</span>
+              <input type="password" id="currentPw" autocomplete="current-password" required></label>
+            <label class="f"><span>New password</span>
+              <input type="password" id="newPw" minlength="8" autocomplete="new-password" required placeholder="At least 8 characters"></label>
+            <label class="f"><span>Confirm new password</span>
+              <input type="password" id="confirmPw" minlength="8" autocomplete="new-password" required></label>
+          </div>
+          <p style="margin-top:12px"><button class="button small" type="submit" id="changePwBtn">Change password</button></p>
+          <p class="msg" id="pwMsg" role="status"></p>
+        </form>
       </section>
 
       <section class="block" aria-labelledby="hAbs">
@@ -459,14 +495,31 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
             <input type="password" id="absToken" placeholder="Paste a token to save or replace it" autocomplete="new-password" spellcheck="false"></label>
           <p class="note wide" id="absVaultNote"></p>
           <p class="abs-token-state wide" id="absTokenState"></p>
+          <label class="f wide"><span>Podcast show filters &mdash; only include these shows (optional)</span>
+            <textarea id="podAllow" rows="2" placeholder="One show name per line or comma-separated" spellcheck="false"></textarea></label>
+          <label class="f wide"><span>Podcast show filters &mdash; exclude these shows (optional)</span>
+            <textarea id="podDeny" rows="2" placeholder="One show name per line or comma-separated" spellcheck="false"></textarea></label>
         </div>
         <div class="abs-actions">
           <button class="button ghost small" type="button" id="absTestBtn">Test connection</button>
+          <button class="button ghost small" type="button" id="absClearBtn">Clear stored token</button>
           <span class="msg" id="absMsg" role="status"></span>
         </div>
-        <p class="note" style="margin-top:8px">Test uses the currently saved settings and token, so save your changes before testing.</p>
+        <p class="note" style="margin-top:8px">Test uses the form values above, falling back to the saved settings and token, so you can test before saving.</p>
         <p class="msg" id="absTestResult" role="status"></p>
         <p class="note" style="margin-top:12px">Leave the token field blank to keep the saved token.</p>
+      </section>
+
+      <section class="block" aria-labelledby="hSystem">
+        <div class="sec-head"><h2 id="hSystem">System &amp; Integrations Status</h2></div>
+        <p class="note">Live status from the server: Audiobookshelf, ASR, LLM, the local audio mount and the backlog queue.</p>
+        <div class="diag-grid" id="systemStatus"><p class="note">Loading status&hellip;</p></div>
+        <div class="abs-actions">
+          <button class="button ghost small" type="button" id="testAsrBtn">Test ASR</button>
+          <button class="button ghost small" type="button" id="testLlmBtn">Test LLM</button>
+          <button class="linkish" type="button" id="refreshDiagBtn">Refresh status</button>
+          <span class="msg" id="diagMsg" role="status"></span>
+        </div>
       </section>
     </div>
 
@@ -488,16 +541,31 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
       </section>
     </div>
 
-    <div class="savebar">
+    <div class="savebar" id="savebar">
       <span class="status" id="saveStatus">All changes saved.</span>
+      <a class="linkish" id="savedHome" href="/" hidden>Back to front page</a>
       <button class="button ghost" type="button" id="saveBtn">Save</button>
       <button class="button" type="button" id="saveRefreshBtn">Save &amp; re-print now</button>
     </div>
     <div class="errors" id="errors" role="alert" hidden></div>
   </main>
 
-  <footer>DailyMarrow+ &middot; settings are saved on the server, not in this browser.</footer>
+  <footer>Daily Marrow+ &middot; settings are saved on the server, not in this browser.</footer>
 </div>
+
+<dialog class="pw-dialog" id="resetPwDialog" aria-labelledby="resetPwTitle">
+  <h2 id="resetPwTitle">Reset password</h2>
+  <p class="note" id="resetPwWho"></p>
+  <form id="resetPwForm" autocomplete="off">
+    <label class="f"><span>New password</span>
+      <input type="password" id="resetPwInput" minlength="8" required autocomplete="new-password" placeholder="At least 8 characters"></label>
+    <div class="abs-actions" style="margin-top:4px">
+      <button class="button small" type="submit">Reset password</button>
+      <button class="button ghost small" type="button" id="resetPwCancel">Cancel</button>
+    </div>
+    <p class="msg" id="resetPwMsg" role="status"></p>
+  </form>
+</dialog>
 
 <script>
 (function(){
@@ -566,8 +634,11 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
 
   var state = null;      // what the page is editing
   var feedErrors = {};
+  var feedErrorList = [];
+  var availableTimezones = [];
   var catalog = {countries:[], sports:[], sport_desk:null};
   var dirty = false;
+  var resetPwTarget = null;
 
   function isAdmin(){ return !!(CURRENT_USER && CURRENT_USER.role === 'admin'); }
   function renderMe(user){
@@ -636,10 +707,15 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
       absLibraryIds: libText,
       absTokenEnv: ('abs_token_env' in d) ? (d.abs_token_env || '') : (prev.absTokenEnv || ''),
       absTokenConfigured: tokenConfigured,
-      vaultEnabled: ('vault_enabled' in d) ? !!d.vault_enabled : !!prev.vaultEnabled
+      vaultEnabled: ('vault_enabled' in d) ? !!d.vault_enabled : !!prev.vaultEnabled,
+      podcastFilters: d.podcast_filters ? JSON.parse(JSON.stringify(d.podcast_filters))
+        : (prev.podcastFilters ? JSON.parse(JSON.stringify(prev.podcastFilters)) : {}),
+      timezone: ('timezone' in d) ? (d.timezone || '') : (prev.timezone || '')
     };
     if (d.diversions_options) divOptions = d.diversions_options;
     feedErrors = d.feed_errors || {};
+    feedErrorList = Array.isArray(d.feed_error_list) ? d.feed_error_list : [];
+    if (Array.isArray(d.timezones)) availableTimezones = d.timezones;
     if (d.catalog) catalog = d.catalog;
     $('cooldown').value = state.cooldown;
     $('lastEdition').textContent = d.edition_generated ? 'Last printed ' + printedAt(d) : 'No edition yet';
@@ -647,8 +723,32 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     renderWeather();
     renderDiversions();
     renderAbs();
+    renderTimezone();
+    renderPodcastFilters();
     setDirty(false);
     $('errors').hidden = true;
+    loadDiagnostics();
+  }
+  function renderTimezone(){
+    var list = $('tzList');
+    if (!list) return;
+    if (list.options.length !== availableTimezones.length) {
+      list.innerHTML = '';
+      availableTimezones.forEach(function(tz){
+        list.appendChild(el('option', {value: tz}));
+      });
+    }
+    $('timezone').value = state.timezone || '';
+  }
+  function splitShows(text){
+    return String(text || '').split(/[,\n]/).map(function(s){ return s.trim(); }).filter(Boolean);
+  }
+  function renderPodcastFilters(){
+    var pf = state.podcastFilters || {};
+    var allow = pf.allow_shows || pf.allowed_shows || [];
+    var deny = pf.deny_shows || pf.denied_shows || [];
+    $('podAllow').value = Array.isArray(allow) ? allow.join('\n') : String(allow || '');
+    $('podDeny').value = Array.isArray(deny) ? deny.join('\n') : String(deny || '');
   }
   function renderAbs(){
     $('absUrl').value = state.absUrl || '';
@@ -701,10 +801,13 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
       if (self) nameCell.appendChild(el('span', {'class':'you', text:'you'}));
       var roleCell = el('td', {}, [el('span', {'class':'role-pill' + (u.role === 'admin' ? ' admin' : ''), text:u.role || 'user'})]);
       var createdCell = el('td', {text:fmtDate(u.created_at)});
+      var roleBtn = el('button', {'class':'button ghost small', type:'button',
+        text:u.role === 'admin' ? 'Make user' : 'Make admin',
+        on:{click:function(){ adminToggleRole(u); }}});
       var resetBtn = el('button', {'class':'button ghost small', type:'button', text:'Reset password', on:{click:function(){ adminResetPassword(u); }}});
       var delBtn = el('button', {'class':'button danger small', type:'button', text:'Delete', on:{click:function(){ adminDelete(u); }}});
       if (self) delBtn.disabled = true;
-      var actions = el('div', {'class':'user-actions'}, [resetBtn, delBtn]);
+      var actions = el('div', {'class':'user-actions'}, [roleBtn, resetBtn, delBtn]);
       tbody.appendChild(el('tr', {}, [nameCell, roleCell, createdCell, el('td', {}, [actions])]));
     });
     box.appendChild(el('table', {'class':'user-table'}, [thead, tbody]));
@@ -719,19 +822,66 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
       renderUsers(list);
     }).catch(function(){ adminMsg('Could not load accounts.', false); });
   }
-  function adminResetPassword(u){
-    var pw = window.prompt('New password for ' + (u.username || u.user_id) + ' (at least 8 characters):', '');
-    if (pw === null) return;
-    pw = String(pw);
-    if (pw.length < 8) { adminMsg('Password must be at least 8 characters.', false); return; }
-    adminMsg('Resetting password…', true);
+  function adminToggleRole(u){
+    if (!isAdmin()) return;
+    var nextRole = u.role === 'admin' ? 'user' : 'admin';
     var uid = encodeURIComponent(u.user_id || u.username || '');
+    adminMsg('Updating role…', true);
+    api('/api/admin/users/' + uid + '/role', {role: nextRole}).then(function(d){
+      if (d._status === 401) return;
+      if (d.csrf) CSRF = d.csrf;
+      if (d._status < 400 && d.ok !== false) {
+        adminMsg((u.username || u.user_id) + ' is now ' + nextRole + '.', true);
+        if (CURRENT_USER && (CURRENT_USER.user_id === u.user_id || CURRENT_USER.username === u.username)) {
+          CURRENT_USER.role = nextRole;
+          renderMe(CURRENT_USER);
+        }
+        loadAdminUsers();
+      } else adminMsg(errText(d, 'Could not change the role.'), false);
+    }).catch(function(){ adminMsg('Could not change the role.', false); });
+  }
+  function adminResetPassword(u){
+    resetPwTarget = u;
+    var dialog = $('resetPwDialog');
+    $('resetPwWho').textContent = 'Choose a new password for ' + (u.username || u.user_id) + ' (at least 8 characters).';
+    $('resetPwInput').value = '';
+    $('resetPwMsg').textContent = '';
+    $('resetPwMsg').className = 'msg';
+    if (dialog && typeof dialog.showModal === 'function') dialog.showModal();
+    else if (dialog) dialog.setAttribute('open', '');
+    if ($('resetPwInput')) $('resetPwInput').focus();
+  }
+  function closeResetPassword(){
+    var dialog = $('resetPwDialog');
+    if (!dialog) return;
+    if (typeof dialog.close === 'function') dialog.close();
+    else dialog.removeAttribute('open');
+    resetPwTarget = null;
+  }
+  $('resetPwForm').addEventListener('submit', function(e){
+    e.preventDefault();
+    if (!resetPwTarget) return;
+    var pw = $('resetPwInput').value;
+    var msg = $('resetPwMsg');
+    if (pw.length < 8) { msg.className = 'msg'; msg.textContent = 'Password must be at least 8 characters.'; return; }
+    var u = resetPwTarget;
+    var uid = encodeURIComponent(u.user_id || u.username || '');
+    msg.className = 'msg ok'; msg.textContent = 'Resetting password…';
     api('/api/admin/users/' + uid + '/password', {password:pw, new_password:pw}).then(function(d){
       if (d._status === 401) return;
-      if (d._status < 400 && d.ok !== false) adminMsg('Password reset for ' + (u.username || u.user_id) + '.', true);
-      else adminMsg(errText(d, 'Could not reset the password.'), false);
-    }).catch(function(){ adminMsg('Could not reset the password.', false); });
-  }
+      if (d.csrf) CSRF = d.csrf;
+      if (d._status < 400 && d.ok !== false) {
+        adminMsg('Password reset for ' + (u.username || u.user_id) + '.', true);
+        closeResetPassword();
+      } else {
+        msg.className = 'msg';
+        msg.textContent = errText(d, 'Could not reset the password.');
+      }
+    }).catch(function(){
+      msg.className = 'msg'; msg.textContent = 'Could not reset the password.';
+    });
+  });
+  $('resetPwCancel').addEventListener('click', closeResetPassword);
   function adminDelete(u){
     if (!window.confirm('Delete account "' + (u.username || u.user_id) + '"? Their settings and editions will also be removed.')) return;
     adminMsg('Deleting…', true);
@@ -876,8 +1026,12 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
   function deskNode(sec, i){
     var title = el('input', {type:'text', maxlength:'60', value:sec.title || '', 'aria-label':'Category title'});
     var idIn = el('input', {type:'text', maxlength:'32', value:sec.id || '', spellcheck:'false', 'class':'mono'});
-    var kind = el('select', {}, [el('option', {value:'news', text:'News'}), el('option', {value:'curated', text:'Curated (hidden)'})]);
-    kind.value = sec.kind || 'news';
+    var kind = el('select', {}, [
+      el('option', {value:'news', text:'News'}),
+      el('option', {value:'podcasts', text:'Podcasts'}),
+      el('option', {value:'curated', text:'Curated (Watch & Listen)'})
+    ]);
+    kind.value = (sec.kind === 'podcast') ? 'podcasts' : (sec.kind || 'news');
     var cap = el('input', {type:'number', min:'1', max:'60', value:sec.cap || 10});
     title.addEventListener('input', function(){
       var auto = !sec.id || sec.id === slug(sec.title);
@@ -963,7 +1117,7 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     var desks = $('desks').children; desks[desks.length - 1].querySelector('input').focus();
   });
   $('restoreBtn').addEventListener('click', function(){
-    if (!window.confirm('Replace your feed list with the built-in one? This happens when you save.')) return;
+    if (!window.confirm('Replace your feed list with the built-in one and save now?')) return;
     save(false, true);
   });
   $('cooldown').addEventListener('input', function(){ setDirty(true); });
@@ -1052,6 +1206,7 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
       $('panel' + t).hidden = !on;
     });
     $('tabAccounts').hidden = !isAdmin();
+    if ($('savebar')) $('savebar').hidden = (name === 'Accounts');
     if (focus) $('tab' + name).focus();
     if (state) renderDesks();
     var hash = (name === 'Basic') ? '' : ('#' + name.toLowerCase());
@@ -1329,6 +1484,13 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
         if ('refresh_cooldown_seconds' in dr) $('cooldown').value = Math.round(dr.refresh_cooldown_seconds / 60);
         if ('weather' in dr) { state.weather = dr.weather; if (dr.weather) state.wxUnit = dr.weather.unit; }
         if (dr.diversions) state.diversions = dr.diversions;
+        if ('abs_url' in dr) state.absUrl = dr.abs_url || '';
+        if ('abs_public_url' in dr) state.absPublicUrl = dr.abs_public_url || '';
+        if ('abs_library_ids' in dr) state.absLibraryIds = Array.isArray(dr.abs_library_ids)
+          ? dr.abs_library_ids.join(', ') : String(dr.abs_library_ids || '');
+        if ('abs_token_env' in dr) state.absTokenEnv = dr.abs_token_env || '';
+        if (dr.podcast_filters) state.podcastFilters = JSON.parse(JSON.stringify(dr.podcast_filters));
+        if ('timezone' in dr) state.timezone = dr.timezone || '';
         said = 'Loaded ' + d.summary.categories + ' categories and ' + d.summary.feeds + ' feeds from ' + file.name + '.';
       } else {
         var added = mergeSections(dr.sections);
@@ -1339,7 +1501,8 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
       }
       state.custom = true;
       openCats = [];
-      renderDesks(); renderWeather(); renderDiversions(); feedSourceNote(); setDirty(true);
+      renderDesks(); renderWeather(); renderDiversions(); renderAbs(); renderTimezone();
+      renderPodcastFilters(); feedSourceNote(); setDirty(true);
       importSays('ok', [said].concat(d.notes || [], ['Nothing is saved until you press Save.']));
       $('importFile').value = '';
     }).catch(function(){
@@ -1355,6 +1518,18 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     s.textContent = v ? 'Unsaved changes.' : 'All changes saved.';
     s.classList.toggle('dirty', v);
     $('backupDirty').hidden = !v;
+    $('savedHome').hidden = true;
+  }
+  function podcastFiltersPayload(){
+    var src = state.podcastFilters || {};
+    var out = {};
+    for (var k in src) {
+      if (['allow_shows','allowed_shows','deny_shows','denied_shows'].indexOf(k) >= 0) continue;
+      out[k] = src[k];
+    }
+    out.allow_shows = splitShows($('podAllow').value);
+    out.deny_shows = splitShows($('podDeny').value);
+    return out;
   }
   window.addEventListener('beforeunload', function(e){ if (dirty) { e.preventDefault(); e.returnValue = ''; } });
 
@@ -1367,9 +1542,26 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     box.scrollIntoView({block:'nearest', behavior:'smooth'});
   }
 
+  function absFieldsChanged(){
+    var st = state || {};
+    if ($('absUrl').value.trim() !== (st.absUrl || '')) return true;
+    if ($('absPublicUrl').value.trim() !== (st.absPublicUrl || '')) return true;
+    if ($('absTokenEnv').value.trim() !== (st.absTokenEnv || '')) return true;
+    var savedLib = String(st.absLibraryIds || '').split(/[,\n]/)
+      .map(function(s){ return s.trim(); }).filter(Boolean).join(',');
+    if (absLibraryList().join(',') !== savedLib) return true;
+    var pf = st.podcastFilters || {};
+    var savedAllow = (Array.isArray(pf.allow_shows) ? pf.allow_shows : splitShows(pf.allowed_shows)).join('\n');
+    var savedDeny = (Array.isArray(pf.deny_shows) ? pf.deny_shows : splitShows(pf.denied_shows)).join('\n');
+    if (splitShows($('podAllow').value).join('\n') !== savedAllow) return true;
+    if (splitShows($('podDeny').value).join('\n') !== savedDeny) return true;
+    return false;
+  }
   function save(reprint, restore){
     var tokenField = $('absToken');
     var newToken = tokenField && !tokenField.disabled ? tokenField.value.trim() : '';
+    var updateAbsMsg = !!(newToken || absFieldsChanged() ||
+      ($('tabAccount') && $('tabAccount').getAttribute('aria-selected') === 'true'));
     var body = {
       refresh_cooldown_seconds: Math.round(Number($('cooldown').value) * 60),
       sections: restore ? null : state.sections,
@@ -1379,6 +1571,8 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
       abs_public_url: $('absPublicUrl').value.trim(),
       abs_library_ids: absLibraryList(),
       abs_token_env: $('absTokenEnv').value.trim(),
+      podcast_filters: podcastFiltersPayload(),
+      timezone: $('timezone').value.trim(),
       refresh_now: !!reprint
     };
     if (newToken) body.abs_token = newToken;
@@ -1386,18 +1580,28 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     $('saveStatus').textContent = 'Saving…';
     api('/api/settings', body).then(function(d){
       $('saveBtn').disabled = $('saveRefreshBtn').disabled = false;
-      if (d._status === 401) { dirty = false; return; }
-      if (d._status >= 400 || d.ok === false) { setDirty(true); showErrors(d.errors || [d.error || 'Something went wrong.']); return; }
+      if (d._status === 401) { dirty = false; $('saveStatus').textContent = 'Session expired — sign in again.'; return; }
+      if (d._status >= 400 || d.ok === false) {
+        setDirty(true);
+        $('saveStatus').textContent = 'Not saved — fix the errors below.';
+        showErrors(d.errors || [d.error || 'Something went wrong.']);
+        return;
+      }
       apply(d, !!newToken);
-      $('absMsg').className = 'msg ok';
-      $('absMsg').textContent = 'Settings saved.';
+      if (updateAbsMsg) {
+        $('absMsg').className = 'msg ok';
+        $('absMsg').textContent = 'Settings saved.';
+      }
       if (reprint) {
         $('saveStatus').textContent = d.refresh_started ? 'Saved. Printing a new edition…' : 'Saved. A print is already running.';
+        $('savedHome').hidden = true;
         poll();
       }
     }).catch(function(){
       $('saveBtn').disabled = $('saveRefreshBtn').disabled = false;
-      setDirty(true); showErrors(['The server did not answer.']);
+      setDirty(true);
+      $('saveStatus').textContent = 'Not saved — the server did not answer.';
+      showErrors(['The server did not answer.']);
     });
   }
   function poll(){
@@ -1412,17 +1616,57 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
           if (d._status === 401 || dirty) return;
           if (d._status < 400 && d.ok !== false) apply(d);
           $('saveStatus').textContent = st.last_rc === 0 ? 'Saved and printed.' : 'Saved, but the print failed (exit ' + st.last_rc + ').';
+          $('savedHome').hidden = st.last_rc !== 0;
         });
-      }).catch(function(err){ if (err && err.message === 'auth') return; });
+      }).catch(function(err){
+        if (err && err.message === 'auth') return;
+        $('saveStatus').textContent = 'Saved, but could not check the print status \u2014 retrying\u2026';
+        poll();
+      });
     }, 4000);
   }
   $('saveBtn').addEventListener('click', function(){ save(false); });
   $('saveRefreshBtn').addEventListener('click', function(){ save(true); });
 
   /* ── Audiobookshelf settings ── */
-  ['absUrl', 'absPublicUrl', 'absLibIds', 'absTokenEnv', 'absToken'].forEach(function(id){
+  ['absUrl', 'absPublicUrl', 'absLibIds', 'absTokenEnv', 'absToken', 'podAllow', 'podDeny', 'timezone'].forEach(function(id){
     $(id).addEventListener('input', function(){ setDirty(true); });
     $(id).addEventListener('change', function(){ setDirty(true); });
+  });
+  $('changePwForm').addEventListener('submit', function(e){
+    e.preventDefault();
+    var cur = $('currentPw').value, nw = $('newPw').value, cf = $('confirmPw').value;
+    var m = $('pwMsg'); m.className = 'msg'; m.textContent = '';
+    if (nw.length < 8) { m.textContent = 'Choose a password of at least 8 characters.'; return; }
+    if (nw !== cf) { m.textContent = 'The new passwords do not match.'; return; }
+    var btn = $('changePwBtn'); btn.disabled = true; m.textContent = 'Changing password…';
+    api('/api/settings/password', {current_password: cur, new_password: nw}).then(function(d){
+      btn.disabled = false;
+      if (d._status === 401) return;
+      if (d.csrf) CSRF = d.csrf;
+      if (d._status < 400 && d.ok !== false) {
+        m.className = 'msg ok'; m.textContent = 'Password changed.';
+        $('currentPw').value = ''; $('newPw').value = ''; $('confirmPw').value = '';
+      } else {
+        m.className = 'msg'; m.textContent = errText(d, 'Could not change the password.');
+      }
+    }).catch(function(){ btn.disabled = false; m.className = 'msg'; m.textContent = 'Could not change the password.'; });
+  });
+  $('absClearBtn').addEventListener('click', function(){
+    if (!window.confirm('Clear the stored Audiobookshelf token for this account?')) return;
+    var btn = $('absClearBtn'), msg = $('absMsg');
+    btn.disabled = true; msg.className = 'msg'; msg.textContent = '';
+    api('/api/settings', {clear_abs_token: true}).then(function(d){
+      btn.disabled = false;
+      if (d._status === 401) return;
+      if (d._status < 400 && d.ok !== false) {
+        state.absTokenConfigured = false;
+        renderAbs();
+        msg.className = 'msg ok'; msg.textContent = 'Stored Audiobookshelf token cleared.';
+      } else {
+        msg.className = 'msg'; msg.textContent = errText(d, 'Could not clear the token.');
+      }
+    }).catch(function(){ btn.disabled = false; msg.className = 'msg'; msg.textContent = 'Could not clear the token.'; });
   });
   $('absTestBtn').addEventListener('click', function(){
     var result = $('absTestResult'), msg = $('absMsg'), btn = $('absTestBtn');
@@ -1459,13 +1703,101 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
       if (d.public_url) parts.push('Public URL: ' + d.public_url);
       if (d.user) parts.push('User: ' + (d.user.username || d.user.name || d.user));
       result.className = 'msg ok';
-      result.textContent = parts.join(' ') + (dirty ? ' (Tested saved settings; save your changes to test them.)' : '');
+      result.textContent = parts.join(' ');
     }).catch(function(){
       btn.disabled = false;
       result.className = 'msg';
       result.textContent = 'The server did not answer.';
     });
   });
+
+  /* ── System & Integration diagnostics ── */
+  function probeSummary(p, fallback){
+    if (!p) return fallback || 'Unknown';
+    if (!p.configured) return p.error || 'Not configured';
+    if (p.ok) {
+      var extra = p.served_model || p.model || '';
+      return 'Reachable' + (extra ? ' · ' + extra : '');
+    }
+    return (p.reachable ? 'Reachable, but error: ' : 'Unreachable: ') + (p.error || 'unknown error');
+  }
+  function diagItem(label, ok, text){
+    var cls = ok === false ? 'diag-item bad' : (ok === true ? 'diag-item ok' : 'diag-item');
+    var vcls = ok === false ? 'diag-v bad' : 'diag-v';
+    return el('div', {'class': cls}, [
+      el('span', {'class':'diag-k', text: label}),
+      el('span', {'class': vcls, text: text || ''})
+    ]);
+  }
+  function renderDiagnostics(d){
+    var box = $('systemStatus');
+    if (!box) return;
+    box.innerHTML = '';
+    var absInfo = d.abs || {};
+    box.appendChild(diagItem('Audiobookshelf',
+      absInfo.url && absInfo.token_configured ? true : (absInfo.url ? null : false),
+      !absInfo.url ? 'API URL not set' : (absInfo.token_configured
+        ? 'Configured: ' + absInfo.url
+        : 'URL set, token missing: ' + absInfo.url)));
+    box.appendChild(diagItem('ASR', (d.asr && d.asr.configured) ? !!d.asr.ok : null, probeSummary(d.asr)));
+    box.appendChild(diagItem('LLM', (d.llm && d.llm.configured) ? !!d.llm.ok : null, probeSummary(d.llm)));
+    var mount = d.audio_mount || {};
+    box.appendChild(diagItem('Audio mount', mount.readable ? true : (mount.exists ? false : null),
+      (mount.readable ? 'Readable: ' : (mount.exists ? 'Not readable: ' : 'Missing: ')) +
+      (mount.path || '') + (mount.error ? ' (' + mount.error + ')' : '')));
+    var bq = d.backlog || {};
+    box.appendChild(diagItem('Backlog queue', (bq.pending || bq.running) ? null : true,
+      'Pending ' + (bq.pending || 0) + ', running ' + (bq.running || 0) +
+      ', done ' + (bq.done || 0) + ', failed ' + (bq.failed || 0) +
+      ' (total ' + (bq.total || 0) + ')' + (bq.exists ? '' : ' — no backlog file yet')));
+    box.appendChild(diagItem('Tools', d.ffmpeg ? true : null,
+      'ffmpeg: ' + (d.ffmpeg ? 'available' : 'not found') +
+      ' · trafilatura: ' + (d.trafilatura ? 'available' : 'not found')));
+    if (feedErrorList.length) {
+      var ul = el('ul', {'class':'diag-errors'});
+      ul.style.gridColumn = '1 / -1';
+      ul.appendChild(el('li', {text:'Recent feed / connection errors:'}));
+      feedErrorList.forEach(function(er){
+        if (!er || typeof er !== 'object') return;
+        var label = er.source === 'audiobookshelf' ? 'Audiobookshelf' : (er.feed_url || er.feed || 'Feed');
+        ul.appendChild(el('li', {text: label + (er.error ? ': ' + er.error : '')}));
+      });
+      if (ul.children.length > 1) box.appendChild(ul);
+    }
+  }
+  function loadDiagnostics(){
+    api('/api/diagnostics').then(function(d){
+      if (d._status === 401) return;
+      if (d._status >= 400 || d.ok === false) {
+        $('diagMsg').className = 'msg';
+        $('diagMsg').textContent = errText(d, 'Could not load system status.');
+        return;
+      }
+      $('diagMsg').textContent = '';
+      renderDiagnostics(d);
+    }).catch(function(){
+      $('diagMsg').className = 'msg';
+      $('diagMsg').textContent = 'Could not load system status.';
+    });
+  }
+  function runProbe(path, label){
+    var msg = $('diagMsg');
+    msg.className = 'msg'; msg.textContent = 'Testing ' + label + '…';
+    api(path, {}).then(function(d){
+      if (d._status === 401) return;
+      if (d._status >= 400) {
+        msg.className = 'msg'; msg.textContent = errText(d, 'The ' + label + ' test failed.'); return;
+      }
+      msg.className = 'msg' + (d.ok ? ' ok' : '');
+      msg.textContent = label + ': ' + probeSummary(d);
+      loadDiagnostics();
+    }).catch(function(){
+      msg.className = 'msg'; msg.textContent = 'The server did not answer.';
+    });
+  }
+  $('testAsrBtn').addEventListener('click', function(){ runProbe('/api/asr/test', 'ASR'); });
+  $('testLlmBtn').addEventListener('click', function(){ runProbe('/api/llm/test', 'LLM'); });
+  $('refreshDiagBtn').addEventListener('click', loadDiagnostics);
 
   load();
 })();

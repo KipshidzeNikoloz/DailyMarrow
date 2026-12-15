@@ -75,25 +75,39 @@ class FetchResult:
 # --------------------------------------------------------------------------
 
 
-def _ip_is_public(ip: ipaddress.IPv4Address | ipaddress.IPv6Address, allow_loopback: bool = False) -> bool:
+def _ip_is_public(
+    ip: ipaddress.IPv4Address | ipaddress.IPv6Address,
+    allow_loopback: bool = False,
+    allow_private: bool = False,
+) -> bool:
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
         ip = ip.ipv4_mapped
+    # These are never acceptable, even when a private/self-hosted target is
+    # explicitly allowed (cloud metadata, multicast, unspecified).
+    if ip.is_link_local or ip.is_multicast or ip.is_unspecified:
+        return False
+    if allow_private:
+        if ip.is_loopback:
+            return True
+        # Reserved ranges (240.0.0.0/4, 255.255.255.255, ...) can also report
+        # is_private=True, so reject them before allowing private targets.
+        if ip.is_reserved:
+            return False
+        if ip.is_private:
+            return True
+        return bool(ip.is_global)
     if ip.is_loopback and allow_loopback:
         return True
-    if (
-        ip.is_private
-        or ip.is_loopback
-        or ip.is_link_local
-        or ip.is_multicast
-        or ip.is_reserved
-        or ip.is_unspecified
-    ):
+    if ip.is_private or ip.is_loopback or ip.is_reserved:
         return False
     return bool(ip.is_global)
 
 
 def _resolve_public_infos(
-    host: str, port: int | None, allow_loopback: bool = False
+    host: str,
+    port: int | None,
+    allow_loopback: bool = False,
+    allow_private: bool = False,
 ) -> tuple[list[tuple], str]:
     if not host:
         raise UnsafeURLError("URL has no host")
@@ -103,7 +117,7 @@ def _resolve_public_infos(
     except ValueError:
         literal = None
     if literal is not None:
-        if not _ip_is_public(literal, allow_loopback):
+        if not _ip_is_public(literal, allow_loopback, allow_private):
             raise UnsafeURLError(f"{host} is not a public address")
         family = socket.AF_INET6 if literal.version == 6 else socket.AF_INET
         sockaddr = (str(literal), port or 0)
@@ -123,24 +137,19 @@ def _resolve_public_infos(
             ip = ipaddress.ip_address(info[4][0])
         except ValueError as exc:
             raise UnsafeURLError(f"unparseable address for {host}") from exc
-        if not _ip_is_public(ip, allow_loopback):
+        if not _ip_is_public(ip, allow_loopback, allow_private):
             raise UnsafeURLError(f"{host} resolves to non-public address {ip}")
         if not first_ip:
             first_ip = str(ip)
     return infos, first_ip
 
 
-def validate_public_url(
-    url: str, allow_loopback: bool = False, resolve_dns: bool = True
-) -> tuple[urllib.parse.SplitResult, str]:
-    """Validate a URL for outbound fetching.
-
-    Returns ``(parsed_url, resolved_ip)``.  Raises :class:`UnsafeURLError` if
-    the scheme is not http(s), the URL embeds credentials, or any DNS answer
-    is not globally routable.  With ``resolve_dns=False`` (used for injected
-    test fetchers), syntax, literal IPs and localhost names are still checked
-    but hostnames are not resolved.
-    """
+def _validate_url(
+    url: str,
+    allow_loopback: bool = False,
+    resolve_dns: bool = True,
+    allow_private: bool = False,
+) -> tuple[urllib.parse.SplitResult, str, list[tuple] | None]:
     if not isinstance(url, str) or not url.strip():
         raise UnsafeURLError("empty URL")
     try:
@@ -161,33 +170,79 @@ def validate_public_url(
     if port is not None and not (0 < port < 65536):
         raise UnsafeURLError("invalid port")
     if resolve_dns:
-        _infos, ip = _resolve_public_infos(host, port, allow_loopback)
-        return parts, ip
+        infos, ip = _resolve_public_infos(host, port, allow_loopback, allow_private)
+        return parts, ip, infos
     try:
         literal = ipaddress.ip_address(host.strip("[]"))
     except ValueError:
         literal = None
     if literal is not None:
-        if not _ip_is_public(literal, allow_loopback):
+        if not _ip_is_public(literal, allow_loopback, allow_private):
             raise UnsafeURLError(f"{host} is not a public address")
-        return parts, str(literal)
+        return parts, str(literal), None
     host_lower = host.lower()
     if (
         host_lower in ("localhost", "localhost.localdomain")
         or host_lower.endswith(".localhost")
-    ) and not allow_loopback:
+    ) and not allow_loopback and not allow_private:
         raise UnsafeURLError(f"{host} is not a public address")
-    return parts, ""
+    return parts, "", None
 
 
-def _connect_pinned(host: str, port: int, timeout: float, allow_loopback: bool) -> socket.socket:
-    infos, _ip = _resolve_public_infos(host, port, allow_loopback)
+def validate_public_url(
+    url: str,
+    allow_loopback: bool = False,
+    resolve_dns: bool = True,
+    allow_private: bool = False,
+) -> tuple[urllib.parse.SplitResult, str]:
+    """Validate a URL for outbound fetching.
+
+    Returns ``(parsed_url, resolved_ip)``.  Raises :class:`UnsafeURLError` if
+    the scheme is not http(s), the URL embeds credentials, or any DNS answer
+    is not globally routable.  With ``resolve_dns=False`` (used for injected
+    test fetchers), syntax, literal IPs and localhost names are still checked
+    but hostnames are not resolved.  With ``allow_private=True`` LAN/loopback
+    addresses are permitted, but link-local metadata, multicast, reserved and
+    unspecified addresses are still rejected.
+    """
+    parts, ip, _infos = _validate_url(
+        url,
+        allow_loopback=allow_loopback,
+        resolve_dns=resolve_dns,
+        allow_private=allow_private,
+    )
+    return parts, ip
+
+
+def _sockaddr_with_port(sockaddr, port: int):
+    if not isinstance(sockaddr, tuple):
+        return sockaddr
+    if len(sockaddr) == 2:
+        return (sockaddr[0], port)
+    if len(sockaddr) >= 4:
+        return (sockaddr[0], port, sockaddr[2], sockaddr[3])
+    return (sockaddr[0], port, *sockaddr[2:])
+
+
+def _connect_pinned(
+    host: str,
+    port: int,
+    timeout: float,
+    allow_loopback: bool,
+    *,
+    infos: list[tuple] | None = None,
+    allow_private: bool = False,
+) -> socket.socket:
+    if infos is None:
+        infos, _ip = _resolve_public_infos(
+            host, port, allow_loopback, allow_private
+        )
     last_error: OSError | None = None
     for family, socktype, proto, _canon, sockaddr in infos:
         sock = socket.socket(family, socktype, proto)
         try:
             sock.settimeout(timeout)
-            sock.connect(sockaddr)
+            sock.connect(_sockaddr_with_port(sockaddr, port))
             return sock
         except OSError as exc:
             last_error = exc
@@ -197,18 +252,36 @@ def _connect_pinned(host: str, port: int, timeout: float, allow_loopback: bool) 
 
 class _PinnedHTTPConnection(http.client.HTTPConnection):
     allow_loopback = False
+    allow_private = False
+    resolved_infos: list[tuple] | None = None
 
     def connect(self) -> None:
         timeout = float(self.timeout) if isinstance(self.timeout, (int, float)) else 12.0
-        self.sock = _connect_pinned(self.host, self.port, timeout, self.allow_loopback)
+        self.sock = _connect_pinned(
+            self.host,
+            self.port,
+            timeout,
+            self.allow_loopback,
+            infos=self.resolved_infos,
+            allow_private=self.allow_private,
+        )
 
 
 class _PinnedHTTPSConnection(http.client.HTTPSConnection):
     allow_loopback = False
+    allow_private = False
+    resolved_infos: list[tuple] | None = None
 
     def connect(self) -> None:
         timeout = float(self.timeout) if isinstance(self.timeout, (int, float)) else 12.0
-        sock = _connect_pinned(self.host, self.port, timeout, self.allow_loopback)
+        sock = _connect_pinned(
+            self.host,
+            self.port,
+            timeout,
+            self.allow_loopback,
+            infos=self.resolved_infos,
+            allow_private=self.allow_private,
+        )
         self.sock = self._context.wrap_socket(sock, server_hostname=self.host)  # type: ignore[attr-defined]
 
 
@@ -238,6 +311,7 @@ def safe_fetch_url(
     max_redirects: int = 4,
     headers: dict[str, str] | None = None,
     allow_loopback: bool = False,
+    allow_private: bool = False,
     validate_redirect_host=None,
     method: str = "GET",
     body: bytes | None = None,
@@ -261,7 +335,11 @@ def safe_fetch_url(
     history: list[str] = []
     redirects = 0
     while True:
-        parts, _ip = validate_public_url(current_url, allow_loopback)
+        parts, _ip, resolved_infos = _validate_url(
+            current_url,
+            allow_loopback=allow_loopback,
+            allow_private=allow_private,
+        )
         if validate_redirect_host is not None and not validate_redirect_host(current_url):
             raise UnsafeURLError(f"redirect host not allowed: {parts.netloc}")
         scheme = parts.scheme.lower()
@@ -275,9 +353,13 @@ def safe_fetch_url(
             ctx = ssl.create_default_context()
             conn = _PinnedHTTPSConnection(host, port, timeout=timeout, context=ctx)
             conn.allow_loopback = allow_loopback  # type: ignore[attr-defined]
+            conn.allow_private = allow_private  # type: ignore[attr-defined]
+            conn.resolved_infos = resolved_infos  # type: ignore[attr-defined]
         else:
             conn = _PinnedHTTPConnection(host, port, timeout=timeout)
             conn.allow_loopback = allow_loopback  # type: ignore[attr-defined]
+            conn.allow_private = allow_private  # type: ignore[attr-defined]
+            conn.resolved_infos = resolved_infos  # type: ignore[attr-defined]
         try:
             conn.request(method, path, body=body, headers={**req_headers, "Host": parts.netloc})
             resp = conn.getresponse()
@@ -410,6 +492,7 @@ class RobotsCache:
         respect: bool | None = None,
         allow_loopback: bool = False,
         user_agent: str = USER_AGENT,
+        max_entries: int = 2000,
     ):
         self.fetcher = fetcher
         self.ttl = float(config.ROBOTS_CACHE_TTL_SECONDS if ttl is None else ttl)
@@ -418,6 +501,8 @@ class RobotsCache:
         self.user_agent = user_agent
         self._lock = threading.Lock()
         self._cache: dict[str, tuple[float, _RobotsPolicy]] = {}
+        self._origin_locks: dict[str, threading.Lock] = {}
+        self._max_entries = max(1, int(max_entries))
 
     def _load(self, origin: str) -> _RobotsPolicy | None:
         robots_url = origin.rstrip("/") + "/robots.txt"
@@ -449,6 +534,42 @@ class RobotsCache:
             return None
         return _RobotsPolicy.parse(text)
 
+    def _evict_stale_locked(self, now: float) -> None:
+        if len(self._cache) < self._max_entries:
+            return
+        stale = [key for key, (expiry, _p) in self._cache.items() if expiry <= now]
+        for key in stale:
+            self._cache.pop(key, None)
+            self._origin_locks.pop(key, None)
+        while len(self._cache) >= self._max_entries:
+            oldest = min(self._cache, key=lambda k: self._cache[k][0])
+            self._cache.pop(oldest, None)
+            self._origin_locks.pop(oldest, None)
+
+    def _evict_origin_locks_locked(self) -> None:
+        limit = self._max_entries
+        if len(self._origin_locks) < limit:
+            return
+        # Drop locks for origins that never reached the cache (unreachable
+        # robots.txt) before evicting cached origins.
+        for origin in list(self._origin_locks):
+            if len(self._origin_locks) < limit:
+                return
+            if origin not in self._cache:
+                self._origin_locks.pop(origin, None)
+        while len(self._origin_locks) >= limit:
+            oldest = next(iter(self._origin_locks))
+            self._origin_locks.pop(oldest, None)
+
+    def _origin_lock(self, origin: str) -> threading.Lock:
+        with self._lock:
+            lock = self._origin_locks.get(origin)
+            if lock is None:
+                self._evict_origin_locks_locked()
+                lock = threading.Lock()
+                self._origin_locks[origin] = lock
+            return lock
+
     def can_fetch(self, url: str) -> bool:
         if not self.respect:
             return True
@@ -464,12 +585,23 @@ class RobotsCache:
             else:
                 policy = None
         if policy is None:
-            policy = self._load(origin)
-            if policy is None:
-                # Unreachable robots.txt: do not block on a network blip.
-                return True
-            with self._lock:
-                self._cache[origin] = (now + self.ttl, policy)
+            # Single-flight per origin: only one thread fetches robots.txt,
+            # the rest wait and reuse the freshly cached policy.
+            with self._origin_lock(origin):
+                with self._lock:
+                    entry = self._cache.get(origin)
+                    if entry and entry[0] > now:
+                        policy = entry[1]
+                    else:
+                        policy = None
+                if policy is None:
+                    policy = self._load(origin)
+                    if policy is None:
+                        # Unreachable robots.txt: do not block on a network blip.
+                        return True
+                    with self._lock:
+                        self._evict_stale_locked(now)
+                        self._cache[origin] = (now + self.ttl, policy)
         try:
             path = parts.path or "/"
             if parts.query:
@@ -504,6 +636,8 @@ def _safe_url(value: str | None) -> str:
         return ""
     lower = value.lower()
     if lower.startswith(("javascript:", "data:", "vbscript:", "file:")):
+        return ""
+    if value.startswith("//") or value.startswith("/\\"):
         return ""
     if lower.startswith(("/", "#")):
         return value
@@ -565,7 +699,7 @@ class _Sanitizer(html.parser.HTMLParser):
     def handle_endtag(self, tag):
         tag = tag.lower()
         if self.drop_depth:
-            if tag in _SANITIZE_DROP_CONTENT:
+            if tag in _SANITIZE_DROP_CONTENT and tag not in _SANITIZE_DROP_VOID:
                 self.drop_depth -= 1
             return
         if tag not in _SANITIZE_ALLOWED or tag in _SANITIZE_VOID:

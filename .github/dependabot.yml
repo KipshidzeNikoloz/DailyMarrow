@@ -6,12 +6,25 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      docker-base:
+        patterns: ["*"]
     ignore:
       - dependency-name: python
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
-  # actions/checkout, docker/setup-buildx-action, actions/setup-python
+  # GitHub Actions used by .github/workflows/docker-build.yml:
+  # actions/checkout, actions/setup-python, docker/setup-buildx-action,
+  # docker/setup-qemu-action, docker/login-action, docker/metadata-action and
+  # docker/build-push-action.
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        patterns: ["*"]

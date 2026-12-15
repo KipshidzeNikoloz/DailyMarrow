@@ -9,11 +9,16 @@ import itertools
 import json
 import re
 import socket
+import sys
 import tempfile
 import threading
 import time
 import unittest
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 from unittest import mock
 
 import asr_client
@@ -489,7 +494,8 @@ class AsrClientTestCase(unittest.TestCase):
     def _sample_segments(self):
         return [
             {"id": 0, "start": 0.0, "end": 10.0, "text": "Welcome to the show. Today we discuss grid storage."},
-            {"id": 1, "start": 300.0, "end": 320.0, "text": "Lithium packs hit a ceiling. Winter dunkelflaute economics matter."},
+            {"id": 1, "start": 300.0, "end": 320.0,
+             "text": "Lithium packs hit a ceiling. Winter dunkelflaute economics matter."},
             {"id": 2, "start": 600.0, "end": 620.0, "text": "Interconnection queues are the bottleneck."},
             {"id": 3, "start": 900.0, "end": 920.0, "text": "Iron-air batteries target hundred hour storage."},
         ]
@@ -687,6 +693,76 @@ class AsrClientTestCase(unittest.TestCase):
         self.assertGreaterEqual(len(seen), 3)
         self.assertTrue(seen[-1].startswith("Create a structured digest"))
         self.assertIn("CHUNK SUMMARIES:", seen[-1])
+
+
+class ProbeTests(unittest.TestCase):
+    def setUp(self):
+        self._saved = {name: getattr(config, name) for name in CONFIG_ATTRS}
+
+    def tearDown(self):
+        for name, value in self._saved.items():
+            setattr(config, name, value)
+
+    def test_probe_reports_unconfigured_without_network(self):
+        config.ASR_BASE_URL = ""
+        config.LLM_BASE_URL = ""
+        asr = asr_client.probe_asr()
+        llm = asr_client.probe_llm()
+        self.assertFalse(asr["ok"])
+        self.assertFalse(asr["configured"])
+        self.assertFalse(llm["ok"])
+        self.assertFalse(llm["configured"])
+
+    def test_probe_checks_models_endpoint_and_reports_status(self):
+        def responder(server, handler, request):
+            if request["path"].endswith("/v1/models"):
+                send_json(handler, {"data": [{"id": "probe-model"}]})
+            elif request["path"].endswith("/health"):
+                send_json(handler, {"status": "ok"})
+            else:
+                send_json(handler, {"error": "not found"}, status=404)
+
+        with MockServer(responder) as server:
+            config.ASR_BASE_URL = server.base_url
+            config.ASR_API_KEY = "test-key"
+            config.ASR_MODEL = "whisper-test"
+            config.LLM_BASE_URL = server.base_url
+            config.LLM_API_KEY = "test-key"
+            config.LLM_MODEL = "llm-test"
+            asr = asr_client.probe_asr()
+            llm = asr_client.probe_llm()
+            requests = list(server.requests)
+        self.assertTrue(asr["ok"])
+        self.assertTrue(asr["configured"])
+        self.assertEqual(asr["status"], 200)
+        self.assertTrue(asr["reachable"])
+        self.assertEqual(asr["served_model"], "probe-model")
+        self.assertEqual(asr["mode"], "openai")
+        self.assertTrue(llm["ok"])
+        self.assertEqual(llm["kind"], "llm")
+        self.assertTrue(any(r["path"].endswith("/v1/models") for r in requests))
+
+    def test_probe_falls_back_to_health_and_reports_http_error(self):
+        def responder(server, handler, request):
+            if request["path"].endswith("/v1/models"):
+                send_json(handler, {"error": "nope"}, status=404)
+            elif request["path"].endswith("/health"):
+                send_json(handler, {"status": "ok"})
+            else:
+                send_json(handler, {}, status=404)
+
+        with MockServer(responder) as server:
+            config.ASR_BASE_URL = server.base_url
+            config.LLM_BASE_URL = server.base_url
+            asr = asr_client.probe_asr()
+        self.assertTrue(asr["ok"])
+        self.assertTrue(asr["endpoint"].endswith("/health"))
+
+        config.LLM_BASE_URL = "http://127.0.0.1:1"
+        config.LLM_TIMEOUT_SECONDS = 1
+        llm = asr_client.probe_llm()
+        self.assertFalse(llm["ok"])
+        self.assertTrue(llm["configured"])
 
 
 if __name__ == "__main__":

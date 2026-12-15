@@ -784,6 +784,27 @@ class SettingsTests(ServerTestCase):
         self.assertEqual(r.status, 200)
         self.assertIsNotNone(auth.verify_user(ADMIN, "new-password-123"))
         self.assertIsNone(auth.verify_user(ADMIN, ADMIN_PW))
+        new_csrf = r.json.get("csrf")
+        self.assertTrue(new_csrf)
+        self.assertNotEqual(new_csrf, csrf)
+        set_cookie = r.header("Set-Cookie")
+        self.assertIn("marrow_session=", set_cookie)
+        self.assertNotIn("Max-Age=0", set_cookie)
+        new_cookie = set_cookie.split(";", 1)[0]
+        # The caller's old cookie was invalidated, but the fresh one works.
+        old_me = self.request("GET", "/api/me", cookie=cookie)
+        self.assertFalse(old_me.json["authenticated"])
+        me = self.request("GET", "/api/me", cookie=new_cookie)
+        self.assertTrue(me.json["authenticated"])
+        self.assertEqual(me.json["csrf"], new_csrf)
+        r = self.request(
+            "POST",
+            "/api/settings",
+            {"abs_url": "https://abs.example.invalid"},
+            cookie=new_cookie,
+            csrf=new_csrf,
+        )
+        self.assertEqual(r.status, 200)
 
 
 class AdminTests(ServerTestCase):
@@ -860,6 +881,48 @@ class AdminTests(ServerTestCase):
         self.assertIsNotNone(auth.get_user(ADMIN))
 
 
+    def test_self_admin_password_and_role_changes_reissue_session(self):
+        admin_cookie, admin_csrf = self.login(ADMIN, ADMIN_PW)
+        r = self.request(
+            "POST",
+            f"/api/admin/users/{ADMIN}/password",
+            {"password": "self-new-password-1"},
+            cookie=admin_cookie,
+            csrf=admin_csrf,
+        )
+        self.assertEqual(r.status, 200, r.body[:300])
+        pw_csrf = r.json.get("csrf")
+        self.assertTrue(pw_csrf)
+        self.assertNotEqual(pw_csrf, admin_csrf)
+        pw_cookie = r.header("Set-Cookie").split(";", 1)[0]
+        old_me = self.request("GET", "/api/me", cookie=admin_cookie)
+        self.assertFalse(old_me.json["authenticated"])
+        me = self.request("GET", "/api/me", cookie=pw_cookie)
+        self.assertTrue(me.json["authenticated"])
+        self.assertEqual(me.json["csrf"], pw_csrf)
+
+        # A second admin allows self-demotion; it also reissues the session.
+        auth.create_user("second-admin", "second-admin-password", role="admin")
+        r = self.request(
+            "POST",
+            f"/api/admin/users/{ADMIN}/role",
+            {"role": "user"},
+            cookie=pw_cookie,
+            csrf=pw_csrf,
+        )
+        self.assertEqual(r.status, 200, r.body[:300])
+        role_csrf = r.json.get("csrf")
+        self.assertTrue(role_csrf)
+        self.assertEqual(r.json["user"]["role"], "user")
+        role_cookie = r.header("Set-Cookie").split(";", 1)[0]
+        old_me = self.request("GET", "/api/me", cookie=pw_cookie)
+        self.assertFalse(old_me.json["authenticated"])
+        me = self.request("GET", "/api/me", cookie=role_cookie)
+        self.assertTrue(me.json["authenticated"])
+        self.assertEqual(me.json["user"]["role"], "user")
+        self.assertEqual(me.json["csrf"], role_csrf)
+
+
 class RefreshTests(ServerTestCase):
     def test_refresh_csrf_cooldown_and_status(self):
         cookie, csrf = self.login(ADMIN, ADMIN_PW)
@@ -934,6 +997,31 @@ class RefreshTests(ServerTestCase):
 
 
 class WeatherCacheTests(ServerTestCase):
+    def test_weather_endpoints_use_saved_location(self):
+        news_server._weather_cache.clear()
+        loc = {
+            "name": "Testville, Testland",
+            "latitude": 1.5,
+            "longitude": 2.5,
+            "unit": "celsius",
+        }
+        storage.save_user_settings(USER, {"weather": loc})
+        cookie, _ = self.login(USER, USER_PW)
+        fake = {"enabled": True, "place": "Testville", "days": []}
+        try:
+            with mock.patch.object(
+                news_server, "_fetch_forecast", return_value=fake
+            ) as fetch:
+                r = self.request("GET", "/weather.json", cookie=cookie)
+                self.assertEqual(r.status, 200, r.body[:300])
+                self.assertEqual(r.json["place"], "Testville")
+                r = self.request("GET", "/api/weather", cookie=cookie)
+                self.assertEqual(r.status, 200, r.body[:300])
+                self.assertEqual(r.json["place"], "Testville")
+                self.assertEqual(fetch.call_count, 1)
+        finally:
+            news_server._weather_cache.clear()
+
     def test_weather_cache_is_keyed_by_location(self):
         calls = []
 
@@ -949,6 +1037,203 @@ class WeatherCacheTests(ServerTestCase):
             self.assertEqual(news_server._weather(a)["place"], "A")
             self.assertEqual(news_server._weather(b)["place"], "B")
         self.assertEqual(calls, [(1.0, 2.0), (3.0, 4.0)])
+
+
+class BatchOneServerTests(ServerTestCase):
+    def test_read_caches_gated_and_degraded_and_patches_edition(self):
+        url_pay = "https://news.example.com/b1-paywall"
+        url_deg = "https://news.example.com/b1-degraded"
+        url_block = "https://news.example.com/b1-blocked"
+        self.write_edition(
+            self.alice,
+            [
+                {"id": "p1", "kind": "article", "canonical_url": url_pay, "summary": "Pay summary"},
+                {"id": "p2", "kind": "article", "canonical_url": url_deg, "summary": "Deg summary"},
+                {"id": "p3", "kind": "article", "canonical_url": url_block, "summary": "Block summary"},
+            ],
+        )
+        cookie, _ = self.login(ADMIN, ADMIN_PW)
+        calls = []
+
+        class FakeExtractor:
+            def extract_article(self, url, feed_summary=""):
+                calls.append(url)
+                status = {
+                    url_pay: "paywalled",
+                    url_deg: "degraded",
+                    url_block: "blocked",
+                }[url]
+                return {
+                    "schema_version": 1,
+                    "canonical_url": url,
+                    "title": "Title " + status,
+                    "body_html": "" if status != "degraded" else "<p>Short</p>",
+                    "body_text": "" if status != "degraded" else "Short text",
+                    "feed_summary": feed_summary,
+                    "provenance": {"status": status, "word_count": 2, "extractor": "fake"},
+                }
+
+        fake = FakeExtractor()
+        with mock.patch.object(news_server, "extractor", fake), mock.patch.object(
+            news_server.security, "validate_public_url", return_value=(None, "93.184.216.34")
+        ):
+            for url, expected in ((url_pay, "paywalled"), (url_deg, "degraded"), (url_block, "blocked")):
+                r = self.request("GET", "/read?url=" + urllib_quote(url), cookie=cookie)
+                self.assertEqual(r.status, 200, r.body[:300])
+                self.assertFalse(r.json["ok"])
+                self.assertEqual(r.json["reason"], expected)
+                self.assertFalse(r.json["cached"])
+                r2 = self.request("GET", "/read?url=" + urllib_quote(url), cookie=cookie)
+                self.assertEqual(r2.status, 200)
+                self.assertEqual(r2.json["reason"], expected)
+                self.assertTrue(r2.json["cached"])
+            self.assertEqual(len(calls), 3)
+            # explicit refresh bypasses the cached gated sidecar
+            r = self.request(
+                "GET", "/read?url=" + urllib_quote(url_pay) + "&refresh=1", cookie=cookie
+            )
+            self.assertEqual(r.status, 200)
+            self.assertFalse(r.json["cached"])
+            self.assertEqual(calls.count(url_pay), 2)
+        ed = storage.load_user_edition(ADMIN)
+        items = {it["canonical_url"]: it for it in ed["sections"][0]["items"]}
+        self.assertEqual(items[url_pay]["sidecar"]["status"], "paywalled")
+        self.assertEqual(items[url_deg]["sidecar"]["status"], "degraded")
+        self.assertEqual(items[url_block]["sidecar"]["status"], "blocked")
+        self.assertTrue(items[url_deg]["excerpt"])
+        self.assertGreaterEqual(items[url_pay]["read_time_minutes"], 1)
+        self.assertEqual(ed["stats"]["articles_degraded"], 3)
+        self.assertEqual(ed["stats"]["articles_pending"], 0)
+
+    def test_empty_edition_curated_is_dict(self):
+        cookie, _ = self.login(ADMIN, ADMIN_PW)
+        r = self.request("GET", "/api/edition", cookie=cookie)
+        self.assertEqual(r.status, 200)
+        self.assertEqual(r.json["curated"], {"title": "Watch & Listen", "items": []})
+
+    def test_timezone_podcast_filters_and_podcasts_section_roundtrip(self):
+        cookie, csrf = self.login(ADMIN, ADMIN_PW)
+        sections = [
+            {"id": "world", "title": "World", "kind": "news", "cap": 5, "enabled": True,
+             "feeds": [{"name": "Example", "url": "https://example.com/rss", "max_age_hours": 48}]},
+            {"id": "podcasts", "title": "Podcasts", "kind": "podcast", "cap": 4, "enabled": True,
+             "feeds": []},
+        ]
+        r = self.request(
+            "POST", "/api/settings",
+            {"sections": sections, "timezone": "Not/AZone"},
+            cookie=cookie, csrf=csrf,
+        )
+        self.assertEqual(r.status, 400)
+        r = self.request(
+            "POST", "/api/settings",
+            {"sections": sections, "timezone": "Australia/Brisbane",
+             "podcast_filters": {"allow_shows": ["Show A"], "deny_shows": ["Show B"]}},
+            cookie=cookie, csrf=csrf,
+        )
+        self.assertEqual(r.status, 200, r.body[:400])
+        self.assertEqual(r.json["sections"][1]["kind"], "podcasts")
+        self.assertEqual(r.json["timezone"], "Australia/Brisbane")
+        self.assertEqual(r.json["podcast_filters"]["allow_shows"], ["Show A"])
+        exported = self.request("GET", "/api/settings/export", cookie=cookie)
+        self.assertEqual(exported.status, 200)
+        self.assertIn(b"Australia/Brisbane", exported.body)
+        self.assertIn(b"podcastFilters", exported.body)
+        # import the exported file back
+        r = self.request(
+            "POST", "/api/settings/import", exported.body, cookie=cookie,
+            csrf=csrf, headers={"Content-Type": "application/xml"},
+        )
+        self.assertEqual(r.status, 200, r.body[:400])
+        self.assertEqual(r.json["draft"]["timezone"], "Australia/Brisbane")
+        self.assertEqual(r.json["draft"]["podcast_filters"]["deny_shows"], ["Show B"])
+
+    def test_abs_test_accepts_unsaved_form_overrides(self):
+        cookie, csrf = self.login(ADMIN, ADMIN_PW)
+        seen = {}
+
+        class FakeClient:
+            def __init__(self, base_url, token, timeout=20):
+                seen["base"] = base_url
+                seen["token"] = token
+
+            def list_podcast_libraries(self):
+                return [{"id": "lib1", "name": "Podcasts"}]
+
+        with mock.patch.object(news_server.podcast_ingest, "AudiobookshelfClient", FakeClient):
+            r = self.request(
+                "POST", "/api/abs/test",
+                {"abs_url": "http://unsaved.local:8080",
+                 "abs_public_url": "https://public.example",
+                 "abs_token": "unsaved-token-123"},
+                cookie=cookie, csrf=csrf,
+            )
+        self.assertEqual(r.status, 200, r.body[:300])
+        self.assertTrue(r.json["ok"])
+        self.assertEqual(seen["base"], "http://unsaved.local:8080")
+        self.assertEqual(seen["token"], "unsaved-token-123")
+        self.assertEqual(r.json["public_url"], "https://public.example")
+
+    def test_diagnostics_and_probe_endpoints(self):
+        cookie, csrf = self.login(ADMIN, ADMIN_PW)
+        storage.enqueue_task({"type": "article_extract", "payload": {"url": "https://example.com/a"}})
+        fake_asr = {"ok": True, "configured": True, "reachable": True, "model": "whisper"}
+        fake_llm = {"ok": False, "configured": True, "reachable": True, "error": "HTTP 500"}
+        with mock.patch.object(news_server.asr_client, "probe_asr", return_value=fake_asr), \
+                mock.patch.object(news_server.asr_client, "probe_llm", return_value=fake_llm):
+            r = self.request("GET", "/api/diagnostics", cookie=cookie)
+            self.assertEqual(r.status, 200, r.body[:300])
+            self.assertEqual(r.json["asr"]["model"], "whisper")
+            self.assertIn("audio_mount", r.json)
+            self.assertIn("backlog", r.json)
+            self.assertGreaterEqual(r.json["backlog"]["pending"], 1)
+            self.assertIn("ffmpeg", r.json)
+            self.assertIn("trafilatura", r.json)
+            self.assertIn("abs", r.json)
+            r = self.request("POST", "/api/asr/test", {}, cookie=cookie, csrf=csrf)
+            self.assertEqual(r.status, 200)
+            self.assertTrue(r.json["ok"])
+            r = self.request("POST", "/api/llm/test", {}, cookie=cookie, csrf=csrf)
+            self.assertEqual(r.status, 200)
+            self.assertFalse(r.json["ok"])
+            r = self.request("GET", "/api/asr/test", cookie=cookie)
+            self.assertEqual(r.status, 200)
+        # unauthenticated diagnostics are rejected
+        r = self.request("GET", "/api/diagnostics")
+        self.assertEqual(r.status, 401)
+
+
+class ProxySecurityTests(ServerTestCase):
+    def test_xff_non_ip_tokens_are_ignored(self):
+        class Dummy:
+            client_address = ("127.0.0.1", 12345)
+
+            def __init__(self, xff):
+                self.headers = {"X-Forwarded-For": xff}
+
+        with mock.patch.dict(os.environ, {"NEWS_TRUSTED_PROXIES": "127.0.0.1,::1"}):
+            handler = news_server.Handler
+            self.assertEqual(
+                handler._client_ip(Dummy("garbage, 203.0.113.9")), "203.0.113.9"
+            )
+            self.assertEqual(
+                handler._client_ip(Dummy("not-an-ip, 127.0.0.1")), "127.0.0.1"
+            )
+            self.assertEqual(
+                handler._client_ip(Dummy("spoofed-token, 1.2.3.999")), "127.0.0.1"
+            )
+
+
+class SettingsViewVaultTests(ServerTestCase):
+    def test_settings_view_checks_vault_existence_without_decrypting(self):
+        config.MARROW_SECRET_KEY = "settings-view-vault-key"
+        auth.save_user_secret(ADMIN, "vault-token-value")
+        with mock.patch.object(
+            auth, "decrypt_vault", side_effect=AssertionError("must not decrypt")
+        ):
+            view = news_server._settings_view(ADMIN)
+        self.assertTrue(view["abs_token_configured"])
+        self.assertNotIn("vault-token-value", json.dumps(view))
 
 
 class StaticAndHeadersTests(ServerTestCase):

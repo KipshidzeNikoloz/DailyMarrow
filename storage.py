@@ -22,6 +22,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import config
+import text_utils
 
 # --------------------------------------------------------------------------
 # Low-level helpers
@@ -33,7 +34,7 @@ def news_dir() -> Path:
 
 
 def now_iso() -> str:
-    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    return text_utils.now_iso()
 
 
 def _ensure_parent(path: Path) -> None:
@@ -307,12 +308,13 @@ def read_podcast_sidecar(sidecar_id: str, default=None):
     return read_sidecar("podcast", sidecar_id, default)
 
 
-def _podcast_index_record(sidecar: dict) -> dict:
+def _podcast_index_record(sidecar: dict, user_id: str | None = None) -> dict:
     audio_raw = sidecar.get("audio")
     audio = audio_raw if isinstance(audio_raw, dict) else {}
     abs_raw = sidecar.get("abs")
     abs_info = abs_raw if isinstance(abs_raw, dict) else {}
-    return {
+    scope_user = str(user_id or sidecar.get("user_id") or "")
+    record = {
         "sidecar_id": str(sidecar.get("id") or "").lower(),
         "relative_path": str(audio.get("relative_path") or ""),
         "library_item_id": str(abs_info.get("library_item_id") or ""),
@@ -321,16 +323,24 @@ def _podcast_index_record(sidecar: dict) -> dict:
         "mtime": audio.get("mtime"),
         "sha256": str(audio.get("sha256") or ""),
     }
+    if scope_user:
+        record["user_id"] = scope_user
+    return record
 
 
 def _index_keys_for_record(record: dict) -> list[str]:
     keys = []
+    prefix = ""
+    if not config.SHARED_TRANSCRIPT_CACHE:
+        scope_user = str(record.get("user_id") or "")
+        if scope_user:
+            prefix = f"user:{scope_user}:"
     if record.get("relative_path"):
-        keys.append("path:" + str(record["relative_path"]))
+        keys.append(prefix + "path:" + str(record["relative_path"]))
     lib = record.get("library_item_id") or ""
     ep = record.get("episode_id") or ""
     if lib or ep:
-        keys.append(f"episode:{lib}:{ep}")
+        keys.append(prefix + f"episode:{lib}:{ep}")
     return keys
 
 
@@ -340,14 +350,14 @@ def _save_podcast_index(index: dict) -> None:
         atomic_write_json(path, index)
 
 
-def _update_podcast_index(sidecar: dict) -> None:
+def _update_podcast_index(sidecar: dict, user_id: str | None = None) -> None:
     path = podcast_index_path()
     with FileLock(path.with_name(path.name + ".lock")):
         existing = read_json(path, None)
         if not isinstance(existing, dict) or not isinstance(existing.get("entries"), dict):
             existing = {"schema_version": 1, "entries": {}}
         entries = dict(existing["entries"])
-        record = _podcast_index_record(sidecar)
+        record = _podcast_index_record(sidecar, user_id=user_id)
         sid = record["sidecar_id"]
         if sid:
             entries = {
@@ -360,9 +370,11 @@ def _update_podcast_index(sidecar: dict) -> None:
         atomic_write_json(path, {"schema_version": 1, "entries": entries})
 
 
-def write_podcast_sidecar(sidecar_id: str, data: dict) -> None:
+def write_podcast_sidecar(sidecar_id: str, data: dict, user_id: str | None = None) -> None:
+    if user_id and not data.get("user_id"):
+        data["user_id"] = user_id
     write_sidecar("podcast", sidecar_id, data)
-    _update_podcast_index(data)
+    _update_podcast_index(data, user_id=user_id)
 
 
 def _rebuild_podcast_index() -> dict:
@@ -377,6 +389,11 @@ def _rebuild_podcast_index() -> dict:
             continue
         sidecar = read_json(entry, None)
         if not isinstance(sidecar, dict):
+            continue
+        raw_audio = sidecar.get("audio")
+        audio = raw_audio if isinstance(raw_audio, dict) else {}
+        if not str(audio.get("sha256") or "").strip():
+            # missing_audio/pending sidecars must not overwrite real entries.
             continue
         record = _podcast_index_record(sidecar)
         if not record["sidecar_id"]:
@@ -396,7 +413,11 @@ def read_podcast_index() -> dict:
 
 
 def lookup_podcast_index(
-    *, relative_path: str = "", library_item_id: str = "", episode_id: str = ""
+    *,
+    relative_path: str = "",
+    library_item_id: str = "",
+    episode_id: str = "",
+    user_id: str | None = None,
 ) -> dict | None:
     index = read_podcast_index()
     entries = index.get("entries") or {}
@@ -404,6 +425,7 @@ def lookup_podcast_index(
         "relative_path": relative_path,
         "library_item_id": library_item_id,
         "episode_id": episode_id,
+        "user_id": user_id or "",
     }):
         record = entries.get(key)
         if isinstance(record, dict):
@@ -424,12 +446,27 @@ def prune_old_sidecars(retention_days: float | None = None, keep_ids: set[str] |
     cutoff = time.time() - retention_days * 86400
     keep = {str(x).lower() for x in (keep_ids or set())}
     removed = 0
+    podcast_removed = False
     for directory in (article_store_dir(), podcast_store_dir()):
+        is_podcast_dir = directory == podcast_store_dir()
         try:
             entries = list(directory.iterdir())
         except OSError:
             continue
         for entry in entries:
+            if entry.name.endswith(".json.lock"):
+                # Never remove the podcast index lock; only prune orphaned
+                # sidecar locks whose 64-hex sidecar JSON no longer exists.
+                if entry.name == "index.json.lock":
+                    continue
+                sid_name = entry.name[: -len(".json.lock")].lower()
+                if not re.fullmatch(r"[0-9a-f]{64}", sid_name):
+                    continue
+                base = entry.with_name(entry.name[: -len(".lock")])
+                if not base.exists():
+                    with contextlib.suppress(OSError):
+                        entry.unlink()
+                continue
             if not entry.name.endswith(".json") or entry.name == "index.json":
                 continue
             sid = entry.name[:-5].lower()
@@ -438,18 +475,34 @@ def prune_old_sidecars(retention_days: float | None = None, keep_ids: set[str] |
             try:
                 if entry.stat().st_mtime < cutoff:
                     entry.unlink()
+                    lock_path = entry.with_name(entry.name + ".lock")
+                    with contextlib.suppress(OSError):
+                        if lock_path.exists():
+                            lock_path.unlink()
                     removed += 1
+                    if is_podcast_dir:
+                        podcast_removed = True
             except OSError:
                 pass
-    if removed:
-        index = read_podcast_index()
-        entries = {
-            k: v
-            for k, v in (index.get("entries") or {}).items()
-            if isinstance(v, dict)
-            and podcast_sidecar_path(str(v.get("sidecar_id") or "")).exists()
-        }
-        _save_podcast_index({"schema_version": 1, "entries": entries})
+    if removed or podcast_removed:
+        index_path = podcast_index_path()
+        with FileLock(index_path.with_name(index_path.name + ".lock")):
+            existing = read_json(index_path, None)
+            if isinstance(existing, dict) and isinstance(existing.get("entries"), dict):
+                entries = {}
+                for k, v in existing["entries"].items():
+                    if not isinstance(v, dict):
+                        continue
+                    sid = str(v.get("sidecar_id") or "").strip().lower()
+                    if not sid:
+                        continue
+                    try:
+                        exists = podcast_sidecar_path(sid).exists()
+                    except ValueError:
+                        continue
+                    if exists:
+                        entries[k] = v
+                atomic_write_json(index_path, {"schema_version": 1, "entries": entries})
     return removed
 
 
@@ -586,13 +639,41 @@ def _task_due(task: dict, now: float) -> bool:
         return True
 
 
-def claim_due_tasks(limit: int = 10, now: float | None = None, types=None) -> list[dict]:
-    """Mark up to ``limit`` due pending tasks as running and return copies."""
+def claim_due_tasks(limit: int | None = 10, now: float | None = None, types=None) -> list[dict]:
+    """Mark up to ``limit`` due pending tasks as running and return copies.
+
+    ``limit=None`` claims every due task.  Stale ``running`` tasks left over
+    from a crashed/restarted worker are recovered (reset to pending, or marked
+    failed once they have exhausted their attempts).
+    """
     now = time.time() if now is None else float(now)
     claimed: list[dict] = []
+    changed = False
+    stale_seconds = float(getattr(config, "WORKER_TASK_STALE_SECONDS", 1800))
     with locked_json(backlog_path(), _empty_queue()) as (data, save):
         for task in data["tasks"]:
-            if len(claimed) >= limit:
+            if task.get("status") != "running":
+                continue
+            claimed_at = _parse_iso_epoch(task.get("claimed_at"))
+            if claimed_at is None or now - claimed_at <= stale_seconds:
+                continue
+            attempts = int(task.get("attempts", 0) or 0)
+            max_attempts = int(
+                task.get("max_attempts", config.EXTRACT_MAX_RETRIES) or 0
+            )
+            task["updated_at"] = now_iso()
+            task["claimed_at"] = None
+            if attempts >= max_attempts:
+                task["status"] = "failed"
+                task["next_attempt_at"] = None
+                if not task.get("last_error"):
+                    task["last_error"] = "stale claim recovery: max attempts reached"
+            else:
+                task["status"] = "pending"
+                task["next_attempt_at"] = now
+            changed = True
+        for task in data["tasks"]:
+            if limit is not None and len(claimed) >= limit:
                 break
             if types is not None and task.get("type") not in types:
                 continue
@@ -604,7 +685,7 @@ def claim_due_tasks(limit: int = 10, now: float | None = None, types=None) -> li
             task["claimed_at"] = now
             task["next_attempt_at"] = None
             claimed.append(copy.deepcopy(task))
-        if claimed:
+        if claimed or changed:
             save()
     return claimed
 
@@ -653,17 +734,6 @@ def fail_task(
     return None
 
 
-def update_task(task_id: str, **fields) -> dict | None:
-    with locked_json(backlog_path(), _empty_queue()) as (data, save):
-        for task in data["tasks"]:
-            if task.get("id") == task_id:
-                task.update(fields)
-                task["updated_at"] = now_iso()
-                save()
-                return copy.deepcopy(task)
-    return None
-
-
 def get_task(task_id: str) -> dict | None:
     for task in _load_queue()["tasks"]:
         if task.get("id") == task_id:
@@ -683,16 +753,7 @@ def queue_size() -> int:
 
 
 def _parse_iso_epoch(value) -> float | None:
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return float(value)
-    if not isinstance(value, str) or not value:
-        return None
-    try:
-        import datetime
-
-        return datetime.datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
-    except ValueError:
-        return None
+    return text_utils.parse_iso_epoch(value)
 
 
 def prune_backlog(
