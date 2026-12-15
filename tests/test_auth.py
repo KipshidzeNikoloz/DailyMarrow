@@ -147,6 +147,16 @@ class UsersTest(_AuthTestCase):
         with self.assertRaises(ValueError):
             auth.create_user("bob", "password", role="root")
 
+    def test_password_minimum_enforced_in_service_layer(self):
+        with self.assertRaises(ValueError):
+            auth.create_user("shorty", "short")
+        self.assertIsNone(auth.verify_user("shorty", "short"))
+
+        auth.create_user("alice", "alice-password")
+        with self.assertRaises(ValueError):
+            auth.set_password("alice", "short")
+        self.assertIsNotNone(auth.verify_user("alice", "alice-password"))
+
     def test_create_user_rejects_dot_usernames_without_mutating_store(self):
         for username in (".", ".."):
             with self.subTest(username=username), self.assertRaises(ValueError):

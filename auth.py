@@ -23,6 +23,7 @@ import config
 import storage
 
 PBKDF2_ITERATIONS = 600_000
+MIN_PASSWORD_LENGTH = 8
 HASH_ALGO = "pbkdf2_sha256"
 _VAULT_ITERATIONS = 200_000
 _USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
@@ -170,6 +171,8 @@ def create_user(username: str, password: str, role: str = "user") -> str:
         raise ValueError("username must not be '.' or '..'")
     if not isinstance(password, str) or not password:
         raise ValueError("password must not be empty")
+    if len(password) < MIN_PASSWORD_LENGTH:
+        raise ValueError(f"password must be at least {MIN_PASSWORD_LENGTH} characters")
     if role not in ("admin", "user"):
         raise ValueError("role must be 'admin' or 'user'")
     password_hash = hash_password(password)
@@ -230,6 +233,8 @@ def verify_user(username: str, password: str) -> dict | None:
 def set_password(user_id: str, password: str) -> bool:
     if not isinstance(password, str) or not password:
         raise ValueError("password must not be empty")
+    if len(password) < MIN_PASSWORD_LENGTH:
+        raise ValueError(f"password must be at least {MIN_PASSWORD_LENGTH} characters")
     password_hash = hash_password(password)
     found_any = False
     with storage.locked_json(
