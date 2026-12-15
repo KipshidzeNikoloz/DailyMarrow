@@ -647,6 +647,21 @@ class FilteringAndBackfillTest(NewsFetchCase):
 
 
 class PodcastTest(NewsFetchCase):
+    def test_compute_stats_excludes_reader_false_articles_from_pending(self):
+        section = {
+            "id": "tech",
+            "kind": "news",
+            "items": [
+                {"kind": "article", "reader": False, "canonical_url": "https://github.com/x"},
+                {"kind": "article", "reader": True, "sidecar": {"status": "ok"}},
+                {"kind": "article", "reader": True, "sidecar": {"status": "pending"}},
+            ],
+        }
+        stats = nf._compute_stats([section], [])
+        self.assertEqual(stats["articles_total"], 3)
+        self.assertEqual(stats["articles_fulltext_ok"], 1)
+        self.assertEqual(stats["articles_pending"], 1)
+
     def test_compute_stats_podcasts_pending_only_for_configured_asr(self):
         def section(status, **extra):
             sidecar = {"type": "podcast", "id": "x", "status": status}
