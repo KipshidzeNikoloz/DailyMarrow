@@ -405,6 +405,247 @@ class ExtractionBudgetTest(NewsFetchCase):
         self.assertEqual(edition["stats"]["articles_fulltext_ok"], 1)
 
 
+class FilteringAndBackfillTest(NewsFetchCase):
+    def test_excluded_statuses_defaults_and_flags(self):
+        self.assertEqual(
+            nf.excluded_statuses({}),
+            {"paywalled", "blocked", "degraded"},
+        )
+        self.assertEqual(
+            nf.excluded_statuses({"require_full_text": False}),
+            {"paywalled", "blocked"},
+        )
+        self.assertEqual(
+            nf.excluded_statuses(
+                {"hide_unreadable_articles": False, "require_full_text": False}
+            ),
+            set(),
+        )
+        self.assertEqual(
+            nf.excluded_statuses({"hide_unreadable_articles": False}),
+            {"paywalled", "blocked", "degraded"},
+        )
+
+    def test_reader_false_links_are_exempt_and_not_filtered(self):
+        feed_url = "https://exempt.example/rss"
+        yt = "https://www.youtube.com/watch?v=exempt123"
+        news = "https://news.example/exempt-story"
+        xml = rss_xml([
+            ("Video item", yt, recent(1), "video summary long enough for the test"),
+            ("News item", news, recent(2), "news summary long enough for the test"),
+        ])
+        sid_yt = storage.article_sidecar_id(yt)
+        storage.write_article_sidecar(
+            sid_yt, article_result(yt, "blocked cache", status="blocked", extractor="cached")
+        )
+        storage.save_user_settings("exempt", {"sections": [
+            {"id": "world", "title": "World", "kind": "news", "cap": 5, "feeds": [
+                {"name": "Wire", "url": feed_url, "max_age_hours": 48}]},
+        ]})
+        calls = []
+
+        def fake_extract(url, feed_summary=""):
+            calls.append(url)
+            return article_result(url, feed_summary)
+
+        with self.config_patch(), \
+                mock.patch.object(nf, "fetch", side_effect=FakeFeedFetcher({feed_url: xml})), \
+                self.fake_extractor(fake_extract):
+            edition = nf.refresh_user("exempt")
+
+        self.assertEqual(calls, [news])
+        items = {it["canonical_url"]: it for it in edition["sections"][0]["items"]}
+        self.assertIn(nf.storage.canonicalize_url(yt), items)
+        self.assertIn(nf.storage.canonicalize_url(news), items)
+        video = items[nf.storage.canonicalize_url(yt)]
+        self.assertIs(video["reader"], False)
+        status = (video.get("sidecar") or {}).get("status")
+        self.assertNotIn(status, ("degraded", "blocked", "paywalled"))
+        tasks = storage.list_tasks("pending")
+        self.assertFalse(
+            [t for t in tasks if (t.get("payload") or {}).get("url") == yt]
+        )
+
+    def test_cached_excluded_candidate_is_skipped_without_extraction(self):
+        feed_url = "https://skipcache.example/rss"
+        item1 = "https://news.example/skip1"
+        item2 = "https://news.example/skip2"
+        item3 = "https://news.example/skip3"
+        xml = rss_xml([
+            ("Item 1", item1, recent(1), "first summary long enough for the test"),
+            ("Item 2", item2, recent(2), "second summary long enough for the test"),
+            ("Item 3", item3, recent(3), "third summary long enough for the test"),
+        ])
+        sid1 = storage.article_sidecar_id(item1)
+        storage.write_article_sidecar(
+            sid1, article_result(item1, "paywall cache", status="paywalled")
+        )
+        storage.save_user_settings("skipcache", {"sections": [
+            {"id": "world", "title": "World", "kind": "news", "cap": 1, "feeds": [
+                {"name": "Wire", "url": feed_url, "max_age_hours": 48}]},
+        ]})
+        calls = []
+
+        def fake_extract(url, feed_summary=""):
+            calls.append(url)
+            return article_result(url, feed_summary)
+
+        with self.config_patch(), \
+                mock.patch.object(nf, "fetch", side_effect=FakeFeedFetcher({feed_url: xml})), \
+                self.fake_extractor(fake_extract):
+            edition = nf.refresh_user("skipcache")
+
+        self.assertEqual(calls, [item2])
+        items = edition["sections"][0]["items"]
+        self.assertEqual([it["canonical_url"] for it in items], [item2])
+        self.assertEqual(edition["stats"]["articles_filtered"], 1)
+        self.assertEqual(edition["stats"]["articles_total"], 1)
+        reserve = storage.load_user_reserve("skipcache")
+        self.assertEqual(
+            [it["canonical_url"] for it in reserve.get("world", [])],
+            [item3],
+        )
+
+    def test_multi_wave_backfill_shares_budget_and_preserves_reserve(self):
+        feed_url = "https://waves.example/rss"
+        urls = [f"https://news.example/wave-{i}" for i in range(1, 7)]
+        statuses = {
+            urls[0]: "paywalled",
+            urls[1]: "blocked",
+            urls[2]: "degraded",
+            urls[3]: "ok",
+            urls[4]: "ok",
+            urls[5]: "ok",
+        }
+        xml = rss_xml([
+            (f"Item {i}", url, recent(float(i)), f"wave summary {i} long enough for the test")
+            for i, url in enumerate(urls, 1)
+        ])
+        storage.save_user_settings("waves", {"sections": [
+            {"id": "world", "title": "World", "kind": "news", "cap": 2, "feeds": [
+                {"name": "Wire", "url": feed_url, "max_age_hours": 48}]},
+        ]})
+        calls = []
+
+        def fake_extract(url, feed_summary=""):
+            calls.append(url)
+            return article_result(
+                url, feed_summary, status=statuses[url], extractor="fake"
+            )
+
+        with self.config_patch(FETCH_EXTRACT_BUDGET_ITEMS=5, FETCH_EXTRACT_BUDGET_SECONDS=5.0), \
+                mock.patch.object(nf, "fetch", side_effect=FakeFeedFetcher({feed_url: xml})), \
+                self.fake_extractor(fake_extract):
+            edition = nf.refresh_user("waves")
+
+        self.assertEqual(calls, urls[:5])
+        items = edition["sections"][0]["items"]
+        self.assertEqual(
+            [it["canonical_url"] for it in items],
+            [urls[3], urls[4]],
+        )
+        self.assertTrue(all(it["sidecar"]["status"] == "ok" for it in items))
+        self.assertEqual(edition["stats"]["articles_total"], 2)
+        self.assertEqual(edition["stats"]["articles_fulltext_ok"], 2)
+        self.assertEqual(edition["stats"]["articles_pending"], 0)
+        self.assertEqual(edition["stats"]["articles_filtered"], 3)
+        # Excluded sidecars are still cached for future refreshes.
+        for url, expected in ((urls[0], "paywalled"), (urls[1], "blocked"), (urls[2], "degraded")):
+            sc = storage.read_article_sidecar(storage.article_sidecar_id(url)) or {}
+            self.assertEqual(sc["provenance"]["status"], expected)
+        reserve = storage.load_user_reserve("waves")
+        self.assertEqual(
+            [it["canonical_url"] for it in reserve.get("world", [])],
+            [urls[5]],
+        )
+
+    def test_all_filtered_news_section_is_dropped(self):
+        feed_url = "https://drop.example/rss"
+        url = "https://news.example/only-paywalled"
+        xml = rss_xml([
+            ("Only story", url, recent(1), "only summary long enough for the test"),
+        ])
+        storage.save_user_settings("dropsec", {"sections": [
+            {"id": "world", "title": "World", "kind": "news", "cap": 2, "feeds": [
+                {"name": "Wire", "url": feed_url, "max_age_hours": 48}]},
+        ]})
+        with self.config_patch(), \
+                mock.patch.object(nf, "fetch", side_effect=FakeFeedFetcher({feed_url: xml})), \
+                self.fake_extractor(
+                    lambda u, s="": article_result(u, s, status="paywalled")
+                ):
+            edition = nf.refresh_user("dropsec")
+        self.assertEqual(edition["sections"], [])
+        self.assertIsNone(edition["lead_story"])
+        self.assertEqual(edition["stats"]["articles_filtered"], 1)
+
+    def test_require_full_text_false_keeps_degraded_items(self):
+        feed_url = "https://degraded.example/rss"
+        u_deg = "https://news.example/deg-keep"
+        u_pay = "https://news.example/pay-drop"
+        u_ok = "https://news.example/ok-keep"
+        xml = rss_xml([
+            ("Degraded", u_deg, recent(1), "degraded summary long enough for test"),
+            ("Paywalled", u_pay, recent(2), "paywalled summary long enough for test"),
+            ("Full", u_ok, recent(3), "full summary long enough for test"),
+        ])
+        storage.save_user_settings("degraded_user", {
+            "require_full_text": False,
+            "hide_unreadable_articles": True,
+            "sections": [
+                {"id": "world", "title": "World", "kind": "news", "cap": 3, "feeds": [
+                    {"name": "Wire", "url": feed_url, "max_age_hours": 48}]},
+            ],
+        })
+        status_by_url = {u_deg: "degraded", u_pay: "paywalled", u_ok: "ok"}
+
+        with self.config_patch(), \
+                mock.patch.object(nf, "fetch", side_effect=FakeFeedFetcher({feed_url: xml})), \
+                self.fake_extractor(
+                    lambda u, s="": article_result(
+                        u, s, status=status_by_url[u]
+                    )
+                ):
+            edition = nf.refresh_user("degraded_user")
+        items = edition["sections"][0]["items"]
+        self.assertEqual(
+            {it["canonical_url"] for it in items}, {u_deg, u_ok}
+        )
+        self.assertEqual(edition["stats"]["articles_degraded"], 1)
+        self.assertEqual(edition["stats"]["articles_filtered"], 1)
+
+    def test_budget_zero_keeps_and_enqueues_pending_items(self):
+        feed_url = "https://zero.example/rss"
+        urls = ["https://news.example/zero1", "https://news.example/zero2"]
+        xml = rss_xml([
+            ("Zero one", urls[0], recent(1), "zero summary one long enough for test"),
+            ("Zero two", urls[1], recent(2), "zero summary two long enough for test"),
+        ])
+        storage.save_user_settings("zerobudget", {"sections": [
+            {"id": "world", "title": "World", "kind": "news", "cap": 2, "feeds": [
+                {"name": "Wire", "url": feed_url, "max_age_hours": 48}]},
+        ]})
+        calls = []
+
+        def fake_extract(url, feed_summary=""):
+            calls.append(url)
+            return article_result(url, feed_summary)
+
+        with self.config_patch(FETCH_EXTRACT_BUDGET_ITEMS=0), \
+                mock.patch.object(nf, "fetch", side_effect=FakeFeedFetcher({feed_url: xml})), \
+                self.fake_extractor(fake_extract):
+            edition = nf.refresh_user("zerobudget")
+        self.assertEqual(calls, [])
+        items = edition["sections"][0]["items"]
+        self.assertEqual(len(items), 2)
+        self.assertTrue(all(it["sidecar"]["status"] == "pending" for it in items))
+        tasks = storage.list_tasks("pending")
+        self.assertEqual(
+            {t["payload"]["url"] for t in tasks}, set(urls)
+        )
+        self.assertEqual(edition["stats"]["articles_pending"], 2)
+
+
 class PodcastTest(NewsFetchCase):
     def test_podcast_section_dedupe_interleave_and_stats(self):
         feed_url = "https://news.example/rss"

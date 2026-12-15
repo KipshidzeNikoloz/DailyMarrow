@@ -200,6 +200,10 @@ def user_secrets_path(user_id: str) -> Path:
     return user_dir(user_id) / "secrets.enc"
 
 
+def user_reserve_path(user_id: str) -> Path:
+    return user_dir(user_id) / "reserve.json"
+
+
 def article_store_dir() -> Path:
     return news_dir() / "store" / "articles"
 
@@ -540,6 +544,17 @@ def load_user_edition(user_id: str) -> dict | None:
 
 def save_user_edition(user_id: str, data: dict) -> None:
     path = user_edition_path(user_id)
+    with FileLock(path.with_name(path.name + ".lock")):
+        atomic_write_json(path, data)
+
+
+def load_user_reserve(user_id: str) -> dict:
+    data = read_json(user_reserve_path(user_id), {})
+    return data if isinstance(data, dict) else {}
+
+
+def save_user_reserve(user_id: str, data: dict) -> None:
+    path = user_reserve_path(user_id)
     with FileLock(path.with_name(path.name + ".lock")):
         atomic_write_json(path, data)
 

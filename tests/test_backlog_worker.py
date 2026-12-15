@@ -144,6 +144,16 @@ def ok_article_result(url, feed_summary="", extractor="fake"):
     }
 
 
+def cached_sidecar_result(url, status="ok", extractor="cached"):
+    result = ok_article_result(url, "", extractor=extractor)
+    result["provenance"].update({
+        "status": status,
+        "paywall_detected": status == "paywalled",
+        "robots_allowed": status != "blocked",
+    })
+    return result
+
+
 class WorkerCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -258,6 +268,10 @@ class ArticleWorkerTest(WorkerCase):
                 url = f"https://news.example/{status}/{idx}"
                 sid = storage.article_sidecar_id(url)
                 storage.save_user_edition(uid, article_edition(uid, url, sid))
+                storage.save_user_settings(uid, {
+                    "hide_unreadable_articles": False,
+                    "require_full_text": False,
+                })
                 task_id = self.enqueue_article(url, uid, sid, feed_summary=f"summary {status}")
 
                 def extract(url_arg, feed_summary="", _status=status):
@@ -399,6 +413,266 @@ class ArticleWorkerTest(WorkerCase):
             summary = bw.run_once(now=time.time())
         self.assertEqual(summary["completed"], 3)
         self.assertEqual(state["max"], 1)
+
+
+class LateEvictionTest(WorkerCase):
+    def _reserve_item(self, url, title="Reserve story"):
+        sid = storage.article_sidecar_id(url)
+        return {
+            "id": "art_" + sid[:12],
+            "kind": "article",
+            "title": title,
+            "source": "Wire",
+            "source_feed_url": "https://feed.example/rss",
+            "published_at": "2026-12-14T00:00:00Z",
+            "canonical_url": storage.canonicalize_url(url),
+            "summary": "Reserve summary text for replacement.",
+            "excerpt": "Reserve summary text for replacement.",
+            "read_time_minutes": 1,
+            "image_url": "",
+            "reader": True,
+            "author": "",
+            "ts": 0,
+        }
+
+    def _paywalled_result(self, url, feed_summary=""):
+        result = ok_article_result(url, feed_summary)
+        result["body_text"] = ""
+        result["body_html"] = ""
+        result["provenance"].update({
+            "status": "paywalled",
+            "word_count": 3,
+            "char_count": 0,
+            "paywall_detected": True,
+        })
+        return result
+
+    def test_late_paywalled_item_evicted_and_reserve_promoted_with_lead_update(self):
+        uid = "latebackfill"
+        url = "https://news.example/late-paywall"
+        sid = storage.article_sidecar_id(url)
+        reserve_url = "https://news.example/reserve-next"
+        reserve_sid = storage.article_sidecar_id(reserve_url)
+        edition = article_edition(uid, url, sid)
+        edition["lead_story"] = {"$ref": "#/sections/9/items/9"}
+        storage.save_user_edition(uid, edition)
+        storage.save_user_reserve(uid, {"world": [self._reserve_item(reserve_url)]})
+        task_id = self.enqueue_article(url, uid, sid)
+
+        with self.config_patch(), mock.patch.object(
+            bw.extractor, "extract_article", side_effect=self._paywalled_result
+        ):
+            summary = bw.run_once()
+
+        self.assertEqual(summary["permanent_failed"], 1)
+        task = storage.get_task(task_id) or {}
+        self.assertEqual(task["status"], "failed")
+        self.assertEqual(task["last_error"], "paywalled")
+        updated = storage.load_user_edition(uid) or {}
+        self.assertEqual(len(updated["sections"]), 1)
+        items = updated["sections"][0]["items"]
+        self.assertEqual(len(items), 1)
+        self.assertEqual(
+            items[0]["canonical_url"], storage.canonicalize_url(reserve_url)
+        )
+        self.assertEqual(items[0]["sidecar"]["id"], reserve_sid)
+        self.assertEqual(items[0]["sidecar"]["status"], "pending")
+        self.assertEqual(updated["lead_story"], {"$ref": "#/sections/0/items/0"})
+        self.assertEqual(updated["stats"]["articles_total"], 1)
+        self.assertEqual(updated["stats"]["articles_pending"], 1)
+        self.assertEqual(updated["stats"]["articles_filtered"], 1)
+        reserve = storage.load_user_reserve(uid)
+        self.assertEqual(reserve.get("world"), [])
+        tasks = storage.list_tasks("pending")
+        replacement_tasks = [
+            t for t in tasks
+            if (t.get("payload") or {}).get("url") == reserve_url
+        ]
+        self.assertEqual(len(replacement_tasks), 1)
+        self.assertEqual(
+            replacement_tasks[0]["payload"]["sidecar_id"], reserve_sid
+        )
+
+    def test_cached_reserve_skips_excluded_and_attaches_cached_ok(self):
+        uid = "cachedreserve"
+        url = "https://news.example/late-paywall-2"
+        sid = storage.article_sidecar_id(url)
+        storage.save_user_edition(uid, article_edition(uid, url, sid))
+        skipped_url = "https://news.example/reserve-skip-paywall"
+        cached_ok_url = "https://news.example/reserve-cached-ok"
+        untouched_url = "https://news.example/reserve-untouched"
+        storage.write_article_sidecar(
+            storage.article_sidecar_id(skipped_url),
+            cached_sidecar_result(skipped_url, status="paywalled"),
+        )
+        storage.write_article_sidecar(
+            storage.article_sidecar_id(cached_ok_url),
+            cached_sidecar_result(cached_ok_url, status="ok", extractor="cached-ok"),
+        )
+        storage.save_user_reserve(uid, {
+            "world": [
+                self._reserve_item(skipped_url, "Skipped reserve"),
+                self._reserve_item(cached_ok_url, "Cached reserve"),
+                self._reserve_item(untouched_url, "Untouched reserve"),
+            ]
+        })
+        self.enqueue_article(url, uid, sid)
+        with self.config_patch(), mock.patch.object(
+            bw.extractor, "extract_article", side_effect=self._paywalled_result
+        ):
+            bw.run_once()
+
+        updated = storage.load_user_edition(uid) or {}
+        items = updated["sections"][0]["items"]
+        self.assertEqual(len(items), 1)
+        self.assertEqual(
+            items[0]["canonical_url"], storage.canonicalize_url(cached_ok_url)
+        )
+        self.assertEqual(items[0]["sidecar"]["status"], "ok")
+        self.assertEqual(items[0]["sidecar"]["extractor"], "cached-ok")
+        reserve = storage.load_user_reserve(uid)
+        self.assertEqual(
+            [it["canonical_url"] for it in reserve.get("world", [])],
+            [storage.canonicalize_url(untouched_url)],
+        )
+        tasks = storage.list_tasks("pending")
+        queued_urls = {(t.get("payload") or {}).get("url") for t in tasks}
+        self.assertNotIn(cached_ok_url, queued_urls)
+        self.assertNotIn(untouched_url, queued_urls)
+
+    def test_empty_section_removed_and_lead_story_recomputed(self):
+        uid = "emptysec"
+        url = "https://news.example/empty-paywall"
+        sid = storage.article_sidecar_id(url)
+        edition = article_edition(uid, url, sid)
+        edition["lead_story"] = {"$ref": "#/sections/7/items/7"}
+        other_url = "https://news.example/tech-still-here"
+        other_sid = storage.article_sidecar_id(other_url)
+        edition["sections"].append({
+            "id": "tech",
+            "title": "Tech",
+            "kind": "news",
+            "items": [{
+                "id": "art_" + other_sid[:12],
+                "kind": "article",
+                "title": "Tech story",
+                "source": "Wire",
+                "source_feed_url": "https://feed.example/rss",
+                "published_at": "2026-12-14T00:00:00Z",
+                "canonical_url": storage.canonicalize_url(other_url),
+                "summary": "Tech summary.",
+                "excerpt": "Tech summary.",
+                "read_time_minutes": 1,
+                "image_url": "",
+                "reader": True,
+                "author": "",
+                "ts": 0,
+                "sidecar": {
+                    "type": "article", "id": other_sid, "status": "ok",
+                    "extractor": "cached", "extracted_at": "", "word_count": 130,
+                },
+            }],
+        })
+        storage.save_user_edition(uid, edition)
+        self.enqueue_article(url, uid, sid)
+        with self.config_patch(), mock.patch.object(
+            bw.extractor, "extract_article", side_effect=self._paywalled_result
+        ):
+            bw.run_once()
+
+        updated = storage.load_user_edition(uid) or {}
+        self.assertEqual([s["id"] for s in updated["sections"]], ["tech"])
+        self.assertEqual(updated["lead_story"], {"$ref": "#/sections/0/items/0"})
+        self.assertEqual(updated["stats"]["articles_total"], 1)
+        self.assertEqual(updated["stats"]["articles_fulltext_ok"], 1)
+        self.assertEqual(updated["stats"]["articles_filtered"], 1)
+
+    def test_reader_false_items_are_never_evicted(self):
+        uid = "readerexempt"
+        url = "https://www.youtube.com/watch?v=late-exempt"
+        sid = storage.article_sidecar_id(url)
+        edition = article_edition(uid, url, sid)
+        edition["sections"][0]["items"][0]["reader"] = False
+        curated_url = "https://www.youtube.com/watch?v=late-curated"
+        curated_sid = storage.article_sidecar_id(curated_url)
+        edition["curated"] = {
+            "title": "Watch & Listen",
+            "items": [{
+                "id": "art_" + curated_sid[:12],
+                "kind": "article",
+                "title": "Curated video",
+                "source": "Wire",
+                "canonical_url": storage.canonicalize_url(curated_url),
+                "summary": "Curated summary.",
+                "excerpt": "Curated summary.",
+                "read_time_minutes": 1,
+                "reader": False,
+                "sidecar": {
+                    "type": "article", "id": curated_sid, "status": "pending",
+                    "extractor": "pending", "extracted_at": "", "word_count": 0,
+                },
+            }],
+        }
+        storage.save_user_edition(uid, edition)
+        self.enqueue_article(url, uid, sid)
+        self.enqueue_article(curated_url, uid, curated_sid)
+
+        def blocked_extract(url_arg, feed_summary=""):
+            result = ok_article_result(url_arg, feed_summary)
+            result["provenance"].update({
+                "status": "blocked",
+                "robots_allowed": False,
+            })
+            return result
+
+        with self.config_patch(WORKER_EXTRACT_CONCURRENCY=1), mock.patch.object(
+            bw.extractor, "extract_article", side_effect=blocked_extract
+        ):
+            bw.run_once()
+
+        updated = storage.load_user_edition(uid) or {}
+        self.assertEqual(len(updated["sections"]), 1)
+        self.assertEqual(len(updated["sections"][0]["items"]), 1)
+        self.assertEqual(
+            updated["sections"][0]["items"][0]["canonical_url"],
+            storage.canonicalize_url(url),
+        )
+        self.assertIs(updated["sections"][0]["items"][0]["reader"], False)
+        self.assertEqual(
+            updated["sections"][0]["items"][0]["sidecar"]["status"], "blocked"
+        )
+        curated_items = updated["curated"]["items"]
+        self.assertEqual(len(curated_items), 1)
+        self.assertIs(curated_items[0]["reader"], False)
+        self.assertEqual(curated_items[0]["sidecar"]["status"], "blocked")
+
+    def test_require_full_text_false_keeps_degraded_item(self):
+        uid = "keepdegraded"
+        url = "https://news.example/keep-degraded"
+        sid = storage.article_sidecar_id(url)
+        storage.save_user_edition(uid, article_edition(uid, url, sid))
+        storage.save_user_settings(uid, {
+            "require_full_text": False,
+            "hide_unreadable_articles": True,
+        })
+        self.enqueue_article(url, uid, sid)
+
+        def degraded_extract(url_arg, feed_summary=""):
+            result = ok_article_result(url_arg, feed_summary)
+            result["provenance"].update({"status": "degraded", "word_count": 20})
+            return result
+
+        with self.config_patch(), mock.patch.object(
+            bw.extractor, "extract_article", side_effect=degraded_extract
+        ):
+            bw.run_once()
+
+        updated = storage.load_user_edition(uid) or {}
+        items = updated["sections"][0]["items"]
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["sidecar"]["status"], "degraded")
+        self.assertEqual(updated["stats"]["articles_degraded"], 1)
+        self.assertEqual(updated["stats"]["articles_filtered"], 0)
 
 
 class PodcastWorkerTest(WorkerCase):

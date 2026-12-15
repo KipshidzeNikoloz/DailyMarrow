@@ -315,6 +315,35 @@ def dedupe_key(link):
     return storage.canonicalize_url(link)
 
 
+def _coerce_bool_setting(value, default=True):
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return default
+    if isinstance(value, str):
+        raw = value.strip().lower()
+        if raw in ("false", "0", "no", "off"):
+            return False
+        if raw in ("true", "1", "yes", "on"):
+            return True
+        return default
+    return bool(value)
+
+
+def excluded_statuses(settings):
+    """Article statuses hidden from a user's edition by their settings."""
+    settings = settings if isinstance(settings, dict) else {}
+    hide_unreadable = _coerce_bool_setting(
+        settings.get("hide_unreadable_articles", True), True
+    )
+    require_full = _coerce_bool_setting(settings.get("require_full_text", True), True)
+    if require_full:
+        return {"paywalled", "blocked", "degraded"}
+    if hide_unreadable:
+        return {"paywalled", "blocked"}
+    return set()
+
+
 TAG_RE = re.compile(r"<[^>]+>")
 IMG_RE = re.compile(r"""<img[^>]+src=["']([^"']+)["']""", re.IGNORECASE)
 WS_RE = re.compile(r"\s+")
@@ -877,16 +906,20 @@ def _extract_one(item):
     }
 
 
-def _extract_batch(candidates):
+def _extract_batch(candidates, *, budget_items=None, deadline=None):
     """Extract up to the item/time budget, returning (outcomes, pending)."""
-    budget_items = max(0, int(config.FETCH_EXTRACT_BUDGET_ITEMS))
-    budget_seconds = max(0.0, float(config.FETCH_EXTRACT_BUDGET_SECONDS))
+    configured_items = max(0, int(config.FETCH_EXTRACT_BUDGET_ITEMS))
+    configured_seconds = max(0.0, float(config.FETCH_EXTRACT_BUDGET_SECONDS))
+    budget_items = configured_items if budget_items is None else max(0, int(budget_items))
     workers = max(1, int(config.EXTRACT_WORKERS))
-    if budget_items <= 0 or budget_seconds <= 0 or not candidates:
+    if configured_items <= 0 or configured_seconds <= 0 or budget_items <= 0 or not candidates:
+        return {}, list(candidates)
+    if deadline is None:
+        deadline = time.monotonic() + configured_seconds
+    if deadline <= time.monotonic():
         return {}, list(candidates)
     to_extract = list(candidates[:budget_items])
     overflow = list(candidates[budget_items:])
-    deadline = time.monotonic() + budget_seconds
     outcomes = {}
     future_map = {}
     next_idx = 0
@@ -911,8 +944,10 @@ def _extract_batch(candidates):
                 except Exception as exc:
                     outcomes[id(item)] = {
                         "item": item,
-                        "sidecar_id": storage.article_sidecar_id(item.get("link") or ""),
-                        "url": item.get("link") or "",
+                        "sidecar_id": storage.article_sidecar_id(
+                            item.get("link") or item.get("canonical_url") or ""
+                        ),
+                        "url": item.get("link") or item.get("canonical_url") or "",
                         "status": "pending",
                         "result": None,
                         "error": f"{type(exc).__name__}: {exc}",
@@ -930,7 +965,7 @@ def _extract_batch(candidates):
     return outcomes, pending
 
 
-def _compute_stats(sections, feed_errors):
+def _compute_stats(sections, feed_errors, filtered_count=0):
     articles_total = articles_ok = articles_degraded = articles_pending = 0
     podcasts_total = podcasts_transcribed = podcasts_pending = 0
     for sec in sections or []:
@@ -960,6 +995,7 @@ def _compute_stats(sections, feed_errors):
         "articles_fulltext_ok": articles_ok,
         "articles_degraded": articles_degraded,
         "articles_pending": articles_pending,
+        "articles_filtered": int(filtered_count or 0),
         "podcasts_total": podcasts_total,
         "podcasts_transcribed": podcasts_transcribed,
         "podcasts_pending": podcasts_pending,
@@ -1054,9 +1090,13 @@ def _refresh_user_internal(user_id, sections=None, feed_cache=None):
                 _filter_items(source, raw, age, feed_url=url, now=now_utc)
             )
 
+    excluded = excluded_statuses(settings)
+    filtered_count = 0
     sections_out = []
     curated = {"title": "Watch & Listen", "items": []}
     curated_items = []
+    reserve_by_sec = {}
+    caps_by_sec = {}
     seen_global = set()
     for sec_id, title, kind, _feeds, cap in sections:
         kind = _normalize_section_kind(kind)
@@ -1072,30 +1112,106 @@ def _refresh_user_internal(user_id, sections=None, feed_cache=None):
             uniq.append(it)
         uniq.sort(key=lambda x: x.get("ts", 0), reverse=True)
         if kind == "news":
-            uniq = _fair_interleave(uniq, cap)
+            uniq = _fair_interleave(uniq, len(uniq))
+        active = []
+        reserve = []
+        for raw_item in uniq:
+            if kind == "curated":
+                if len(active) >= cap:
+                    break
+            elif len(active) >= cap and len(reserve) >= cap * 3:
+                break
+            item = _make_article_item(raw_item)
+            if item.get("reader") is not False:
+                sid = storage.article_sidecar_id(
+                    item.get("canonical_url") or item.get("link") or ""
+                )
+                sidecar = storage.read_article_sidecar(sid)
+                if _cache_hit(sid, sidecar, now_ts) and _sidecar_status(sidecar) in excluded:
+                    filtered_count += 1
+                    continue
+            if kind == "curated":
+                active.append(item)
+                continue
+            if len(active) < cap:
+                active.append(item)
+            elif len(reserve) < cap * 3:
+                reserve.append(item)
+            else:
+                break
         if kind == "curated":
-            curated_items = [_make_article_item(it) for it in uniq[:cap]]
+            curated_items = active
             curated = {"title": title, "items": curated_items}
             continue
-        if not uniq:
+        if not active:
             continue
-        item_list = [_make_article_item(it) for it in uniq[:cap]]
         sections_out.append({
             "id": sec_id,
             "title": title,
             "kind": kind,
-            "items": item_list,
+            "items": active,
         })
+        caps_by_sec[sec_id] = int(cap)
+        reserve_by_sec[sec_id] = reserve
 
-    # Cache-check every article, then extract the remaining candidates by priority.
-    positions = {}
+    def _item_sid(item):
+        return storage.article_sidecar_id(
+            item.get("canonical_url") or item.get("link") or ""
+        )
+
+    def _remove_item(item):
+        for sec in sections_out:
+            sec_items = sec.get("items")
+            if not isinstance(sec_items, list):
+                continue
+            for idx, existing in enumerate(sec_items):
+                if existing is item:
+                    del sec_items[idx]
+                    return True
+        for idx, existing in enumerate(curated_items):
+            if existing is item:
+                del curated_items[idx]
+                return True
+        return False
+
+    def _sort_candidates(items):
+        pos = {}
+        for si, sec in enumerate(sections_out):
+            for ii, entry in enumerate(sec.get("items") or []):
+                pos[id(entry)] = (si, ii)
+        curated_base = len(sections_out)
+        for ci, entry in enumerate(curated_items):
+            pos[id(entry)] = (curated_base + ci, 0)
+        tops = []
+        for sec in sections_out:
+            for entry in sec.get("items") or []:
+                if isinstance(entry, dict) and entry.get("kind") == "article":
+                    tops.append(entry)
+                    break
+        lead_id = id(tops[0]) if tops else None
+
+        def priority(entry):
+            si, ii = pos.get(id(entry), (999, 999))
+            if si >= curated_base:
+                return (3, si, ii)
+            if id(entry) == lead_id:
+                return (0, 0, 0)
+            if ii == 0:
+                return (1, si, 0)
+            return (2, ii, si)
+
+        items.sort(key=priority)
+
+    # Cache-check every active article, then extract uncached reader-safe
+    # candidates by priority.
     candidates = []
 
     def _consider_article(item, si, ii):
         if not isinstance(item, dict) or item.get("kind") != "article":
             return
-        positions[id(item)] = (si, ii)
-        sid = storage.article_sidecar_id(item.get("canonical_url") or item.get("link") or "")
+        if item.get("reader") is False:
+            return
+        sid = _item_sid(item)
         sidecar = storage.read_article_sidecar(sid)
         if _cache_hit(sid, sidecar, now_ts):
             _attach_article_sidecar(item, sid, sidecar, storage.now_iso())
@@ -1109,49 +1225,118 @@ def _refresh_user_internal(user_id, sections=None, feed_cache=None):
     for ci, item in enumerate(curated_items):
         _consider_article(item, curated_base + ci, 0)
 
-    tops = []
-    for sec in sections_out:
-        for item in sec.get("items") or []:
-            if item.get("kind") == "article":
-                tops.append(item)
+    _sort_candidates(candidates)
+
+    remaining_items = max(0, int(config.FETCH_EXTRACT_BUDGET_ITEMS))
+    budget_seconds = max(0.0, float(config.FETCH_EXTRACT_BUDGET_SECONDS))
+    deadline = time.monotonic() + budget_seconds
+    budget_disabled = remaining_items <= 0 or budget_seconds <= 0
+    pending_items = []
+    seen_pending = set()
+
+    def _collect_pending(pending):
+        for entry in pending:
+            if id(entry) not in seen_pending:
+                seen_pending.add(id(entry))
+                pending_items.append(entry)
+
+    def _apply_outcomes(outcomes):
+        nonlocal filtered_count
+        for out in outcomes.values():
+            item = out["item"]
+            sid = out["sidecar_id"]
+            url = out["url"]
+            if out["status"] in ("ok", "degraded", "paywalled", "blocked"):
+                sidecar = _normalize_article_sidecar(
+                    sid, url, item, out.get("result"), out["status"]
+                )
+            else:
+                sidecar = _make_pending_sidecar(
+                    sid, url, item, last_error=out.get("error")
+                )
+            storage.write_article_sidecar(sid, sidecar)
+            _attach_article_sidecar(item, sid, sidecar, storage.now_iso())
+            if out["status"] not in ("ok", "degraded", "paywalled", "blocked"):
+                _enqueue_article(user_id, sid, url, item)
+            elif (out["status"] in excluded
+                  and item.get("reader") is not False):
+                if _remove_item(item):
+                    filtered_count += 1
+
+    def _run_wave(wave_candidates):
+        nonlocal remaining_items
+        if not wave_candidates:
+            return
+        outcomes, pending = _extract_batch(
+            wave_candidates, budget_items=remaining_items, deadline=deadline
+        )
+        _collect_pending(pending)
+        _apply_outcomes(outcomes)
+        if not budget_disabled:
+            remaining_items = max(0, remaining_items - len(outcomes))
+
+    _run_wave(candidates)
+
+    while (not budget_disabled
+           and remaining_items > 0
+           and time.monotonic() < deadline
+           and any(
+               len(sec.get("items") or []) < caps_by_sec.get(sec.get("id"), 0)
+               and reserve_by_sec.get(sec.get("id"))
+               for sec in sections_out
+           )):
+        wave = []
+        for sec in sections_out:
+            sec_id = sec.get("id")
+            cap = caps_by_sec.get(sec_id, 0)
+            sec_items = sec.setdefault("items", [])
+            reserve = reserve_by_sec.get(sec_id)
+            if not isinstance(reserve, list):
+                continue
+            while len(sec_items) < cap and reserve:
+                candidate = reserve.pop(0)
+                if not isinstance(candidate, dict):
+                    continue
+                if candidate.get("reader") is False:
+                    sec_items.append(candidate)
+                    continue
+                sid = _item_sid(candidate)
+                sidecar = storage.read_article_sidecar(sid)
+                if _cache_hit(sid, sidecar, now_ts):
+                    if _sidecar_status(sidecar) in excluded:
+                        filtered_count += 1
+                        continue
+                    _attach_article_sidecar(
+                        candidate, sid, sidecar, storage.now_iso()
+                    )
+                    sec_items.append(candidate)
+                    continue
+                sec_items.append(candidate)
+                wave.append(candidate)
                 break
-    lead_id = id(tops[0]) if tops else None
+        if not wave:
+            break
+        _sort_candidates(wave)
+        _run_wave(wave)
 
-    def priority(item):
-        si, ii = positions.get(id(item), (999, 999))
-        if si >= curated_base:
-            return (3, si, ii)
-        if id(item) == lead_id:
-            return (0, 0, 0)
-        if ii == 0:
-            return (1, si, 0)
-        return (2, ii, si)
+    sections_out = [sec for sec in sections_out if sec.get("items")]
 
-    candidates.sort(key=priority)
-    outcomes, pending = _extract_batch(candidates)
-
-    for out in outcomes.values():
-        item = out["item"]
-        sid = out["sidecar_id"]
-        url = out["url"]
-        if out["status"] in ("ok", "degraded", "paywalled", "blocked"):
-            sidecar = _normalize_article_sidecar(sid, url, item, out.get("result"), out["status"])
-        else:
-            sidecar = _make_pending_sidecar(sid, url, item, last_error=out.get("error"))
-        storage.write_article_sidecar(sid, sidecar)
-        _attach_article_sidecar(item, sid, sidecar, storage.now_iso())
-        if out["status"] not in ("ok", "degraded", "paywalled", "blocked"):
-            _enqueue_article(user_id, sid, url, item)
-
-    for item in pending:
+    for item in pending_items:
         url = item.get("link") or item.get("canonical_url") or ""
         sid = storage.article_sidecar_id(url)
         existing_sidecar = storage.read_article_sidecar(sid)
         existing_status = _sidecar_status(existing_sidecar)
         if (_cache_hit(sid, existing_sidecar, now_ts)
                 or existing_status in ("ok", "paywalled", "blocked")):
+            if (existing_status in excluded
+                    and item.get("reader") is not False):
+                if _remove_item(item):
+                    filtered_count += 1
+                continue
             if isinstance(existing_sidecar, dict):
-                _attach_article_sidecar(item, sid, existing_sidecar, storage.now_iso())
+                _attach_article_sidecar(
+                    item, sid, existing_sidecar, storage.now_iso()
+                )
             continue
         attempts = 0
         last_error = None
@@ -1168,6 +1353,12 @@ def _refresh_user_internal(user_id, sections=None, feed_cache=None):
         storage.write_article_sidecar(sid, sidecar)
         _attach_article_sidecar(item, sid, sidecar, storage.now_iso())
         _enqueue_article(user_id, sid, url, item)
+
+    sections_out = [sec for sec in sections_out if sec.get("items")]
+    try:
+        storage.save_user_reserve(user_id, reserve_by_sec)
+    except Exception as exc:
+        sys.stderr.write(f"could not save reserve for {user_id}: {exc}\n")
 
     podcast_items = []
     abs_url = str(settings.get("abs_url") or "").strip()
@@ -1255,7 +1446,7 @@ def _refresh_user_internal(user_id, sections=None, feed_cache=None):
         else:
             sections_out.append(podcast_section)
 
-    stats = _compute_stats(sections_out, feed_errors)
+    stats = _compute_stats(sections_out, feed_errors, filtered_count)
     lead_story = _lead_ref(sections_out)
     finish_local = _user_datetime(settings, now_utc)
     generated_at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")

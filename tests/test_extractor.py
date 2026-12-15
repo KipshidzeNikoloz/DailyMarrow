@@ -153,6 +153,127 @@ class JsonLdExtraction(TestBase):
         self.assertEqual(fetcher.calls[0][0], url)
 
 
+class TruncatedJsonLdTest(TestBase):
+    def _jsonld_page(self, obj: dict, body_html: str = "") -> str:
+        import json
+
+        return (
+            "<!doctype html><html><head>"
+            "<title>Truncated preview</title>"
+            '<script type="application/ld+json">'
+            + json.dumps(obj)
+            + "</script></head><body>"
+            + body_html
+            + "</body></html>"
+        )
+
+    def test_looks_truncated_jsonld_suffixes_and_punctuation(self):
+        obj = {"@type": "NewsArticle"}
+        for body in (
+            "This preview simply stops...",
+            "This preview simply stops\u2026",
+            "This preview simply stops [...]",
+            "This preview simply stops (more)",
+            "This preview lacks terminal punctuation",
+        ):
+            self.assertTrue(extractor._looks_truncated_jsonld(obj, body), body)
+        self.assertFalse(
+            extractor._looks_truncated_jsonld(obj, "A complete sentence.")
+        )
+
+    def test_liveblog_type_short_body_is_truncated_but_long_is_not(self):
+        short_body = ("update " * 180) + "end."
+        long_body = ("update " * 420) + "end."
+        self.assertTrue(
+            extractor._looks_truncated_jsonld(
+                {"@type": "LiveBlogPosting"}, short_body
+            )
+        )
+        self.assertFalse(
+            extractor._looks_truncated_jsonld(
+                {"@type": ["NewsArticle", "LiveBlogPosting"]}, long_body
+            )
+        )
+
+    def test_liveblog_update_headlines_and_bodies_are_assembled(self):
+        import json
+
+        obj = {
+            "@context": "https://schema.org",
+            "@type": "LiveBlogPosting",
+            "headline": "Live updates",
+            "author": {"@type": "Person", "name": "L. Blogger"},
+            "articleBody": "Very short live stub.",
+            "liveBlogUpdate": [
+                {
+                    "headline": "First update",
+                    "articleBody": "The first update body has enough detail to survive.",
+                },
+                {
+                    "headline": "Second update",
+                    "articleBody": "The second update body continues the live coverage.",
+                },
+            ],
+        }
+        html_text = (
+            '<html><head><script type="application/ld+json">'
+            + json.dumps(obj)
+            + "</script></head><body></body></html>"
+        )
+        result = extractor._extract_jsonld(html_text)
+        self.assertIsNotNone(result)
+        self.assertEqual(result["title"], "Live updates")
+        self.assertEqual(result["byline"], "L. Blogger")
+        self.assertIn("First update", result["body_text"])
+        self.assertIn("first update body", result["body_text"])
+        self.assertIn("Second update", result["body_text"])
+        self.assertIn("second update body", result["body_text"])
+        self.assertNotIn("Very short live stub", result["body_text"])
+
+    def test_truncated_jsonld_falls_through_to_full_readability_body(self):
+        preview = ("Truncated preview sentence with words. " * 25).strip()
+        preview = preview[: -1] + "..."
+        obj = {
+            "@context": "https://schema.org",
+            "@type": "NewsArticle",
+            "headline": "Guardian style preview",
+            "articleBody": preview,
+        }
+        html_text = self._jsonld_page(
+            obj, fixture("readability_article.html").split("<body>", 1)[1]
+        )
+        fetcher = FakeFetcher(FakeResult(html_text, url=STORY_URL))
+        sidecar = extractor.extract_article(
+            STORY_URL, "RSS summary for truncated JSON-LD.", fetcher=fetcher
+        )
+        prov = sidecar["provenance"]
+        self.assertEqual(prov["status"], "ok", sidecar)
+        self.assertEqual(prov["extractor"], "readability_stdlib")
+        self.assertEqual(prov["fallback_chain_tried"], ["jsonld", "readability_stdlib"])
+        self.assertIn("late-night bus network", sidecar["body_text"])
+        self.assertNotIn("Truncated preview sentence", sidecar["body_text"])
+
+    def test_truncated_jsonld_remains_fallback_when_later_tiers_fail(self):
+        preview = ("JSON-LD truncated fallback body sentence here. " * 22).strip()
+        preview = preview[: -1] + "..."
+        obj = {
+            "@context": "https://schema.org",
+            "@type": "NewsArticle",
+            "headline": "Fallback preview",
+            "articleBody": preview,
+        }
+        html_text = self._jsonld_page(obj, "<main><p>Too tiny.</p></main>")
+        fetcher = FakeFetcher(FakeResult(html_text, url=STORY_URL))
+        sidecar = extractor.extract_article(
+            STORY_URL, "RSS fallback summary.", fetcher=fetcher
+        )
+        prov = sidecar["provenance"]
+        self.assertEqual(prov["status"], "ok", sidecar)
+        self.assertEqual(prov["extractor"], "jsonld")
+        self.assertIn("JSON-LD truncated fallback", sidecar["body_text"])
+        self.assertIn("readability_stdlib", prov["fallback_chain_tried"])
+
+
 class ReadabilityExtraction(TestBase):
     def test_readability_strips_chrome_and_resolves_links(self):
         fetch_url = STORY_URL
