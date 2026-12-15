@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import base64
 import contextlib
+import copy
 import hashlib
 import http.server
 import importlib.util
@@ -51,6 +52,7 @@ import podcast_ingest  # noqa: E402
 import security  # noqa: E402
 import settings_io  # noqa: E402
 import storage  # noqa: E402
+import text_utils  # noqa: E402
 import weather  # noqa: E402
 
 SESSION_COOKIE = "marrow_session"
@@ -303,6 +305,7 @@ def _empty_edition(user_id: str) -> dict:
             "feeds_failed": 0,
         },
         "lead_story": None,
+        "front_layout": {"secondaries": []},
         "sections": [],
         "feed_errors": [],
         "generated": "",
@@ -311,6 +314,17 @@ def _empty_edition(user_id: str) -> dict:
         "errors": [],
         "curated": {"title": "Watch & Listen", "items": []},
     }
+
+
+def _edition_view(uid: str) -> dict:
+    """Return a user's edition view with user-scoped read-state merged in."""
+    edition = storage.load_user_edition(uid) or _empty_edition(uid)
+    view = copy.deepcopy(edition)
+    try:
+        view["read_urls"] = storage.load_read_urls(uid)
+    except Exception:
+        view["read_urls"] = []
+    return view
 
 
 def _iter_edition_items(edition: dict | None):
@@ -449,6 +463,17 @@ def _patch_edition_after_read(
                         stored, candidate, sidecar, sidecar_id, status
                     ) or changed
                     break
+            user_settings = storage.load_user_settings(uid)
+            old_lead = stored.get("lead_story")
+            old_layout = stored.get("front_layout")
+            news_fetch._apply_front_layout(
+                stored, settings=user_settings, now_ts=time.time()
+            )
+            if (
+                stored.get("lead_story") != old_lead
+                or stored.get("front_layout") != old_layout
+            ):
+                changed = True
             if changed:
                 save()
     except Exception as exc:  # noqa: BLE001
@@ -730,6 +755,433 @@ def _refresh_status_payload(session: dict | None = None) -> dict:
     return payload
 
 
+def _iso_from_epoch(epoch: float) -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(float(epoch)))
+
+
+def _write_scheduler_status(
+    interval_minutes: int,
+    *,
+    enabled: bool,
+    status: str,
+    next_run_at: str | None = None,
+    last_run_at: str | None = None,
+) -> dict:
+    try:
+        prev = storage.read_scheduler_status()
+    except Exception:
+        prev = {}
+    data = {
+        "interval_minutes": int(interval_minutes),
+        "enabled": bool(enabled),
+        "status": status,
+        "last_run_at": last_run_at if last_run_at is not None else prev.get("last_run_at"),
+        "next_run_at": next_run_at,
+        "updated_at": storage.now_iso(),
+    }
+    try:
+        storage.write_scheduler_status(data)
+    except Exception as exc:  # noqa: BLE001
+        sys.stderr.write(f"could not write scheduler status: {exc}\n")
+    return data
+
+
+_TASK_SAFE_ERROR_ARTICLE = "Article extraction failed — contact admin"
+_TASK_SAFE_ERROR_PODCAST = "Audio transcription failed — contact admin"
+
+
+def _task_user_ids(task: dict) -> list[str]:
+    raw_payload = task.get("payload")
+    payload = raw_payload if isinstance(raw_payload, dict) else {}
+    out: list[str] = []
+    seen: set[str] = set()
+    sources = (
+        task.get("user_ids"),
+        payload.get("user_ids"),
+        [task.get("user_id")] if task.get("user_id") else None,
+        [payload.get("user_id")] if payload.get("user_id") else None,
+    )
+    for source in sources:
+        if isinstance(source, str):
+            values = [source]
+        elif isinstance(source, list):
+            values = source
+        else:
+            continue
+        for uid in values:
+            uid_s = str(uid or "").strip()
+            if uid_s and uid_s not in seen:
+                seen.add(uid_s)
+                out.append(uid_s)
+    return out
+
+
+def _task_visible(task: dict, uid: str) -> bool:
+    user_ids = _task_user_ids(task)
+    if not user_ids:
+        return True
+    return uid in user_ids
+
+
+def _normalize_live_stage(task_id: str, record, now_ts: float) -> dict:
+    raw = record if isinstance(record, dict) else {}
+    try:
+        chunk_idx = int(raw.get("chunk_idx") or 0)
+    except (TypeError, ValueError):
+        chunk_idx = 0
+    try:
+        chunk_total = int(raw.get("chunk_total") or 1)
+    except (TypeError, ValueError):
+        chunk_total = 1
+    try:
+        elapsed = float(raw.get("elapsed_seconds") or 0.0)
+    except (TypeError, ValueError):
+        elapsed = 0.0
+    if elapsed <= 0:
+        started = text_utils.parse_iso_epoch(raw.get("started_at"))
+        if started is not None:
+            elapsed = max(0.0, now_ts - started)
+    return {
+        "task_id": task_id,
+        "stage": str(raw.get("stage") or "running"),
+        "chunk_idx": max(0, chunk_idx),
+        "chunk_total": max(1, chunk_total),
+        "elapsed_seconds": round(max(0.0, elapsed), 2),
+        "updated_at": raw.get("updated_at") or "",
+    }
+
+
+def _public_task_view(
+    task: dict,
+    *,
+    uid: str,
+    is_admin: bool,
+    now_ts: float,
+    live_stage: dict | None = None,
+) -> dict:
+    raw_payload = task.get("payload")
+    payload = raw_payload if isinstance(raw_payload, dict) else {}
+    status = str(task.get("status") or "")
+    try:
+        attempts = int(task.get("attempts") or 0)
+    except (TypeError, ValueError):
+        attempts = 0
+    try:
+        max_attempts = int(task.get("max_attempts") or 0)
+    except (TypeError, ValueError):
+        max_attempts = 0
+    next_epoch = text_utils.parse_iso_epoch(task.get("next_attempt_at"))
+    if next_epoch is None and isinstance(task.get("next_attempt_at"), (int, float)):
+        next_epoch = float(task["next_attempt_at"])
+    retrying = status == "pending" and (attempts > 0 or (next_epoch or 0) > now_ts)
+    active = status == "running" or (status == "pending" and not retrying)
+    title = str(
+        payload.get("title")
+        or payload.get("episode_title")
+        or payload.get("show_title")
+        or ""
+    )
+    view: dict = {
+        "id": str(task.get("id") or ""),
+        "type": str(task.get("type") or ""),
+        "status": status,
+        "attempts": attempts,
+        "max_attempts": max_attempts,
+        "created_at": task.get("created_at"),
+        "updated_at": task.get("updated_at"),
+        "next_attempt_at": task.get("next_attempt_at"),
+        "title": title,
+        "retrying": retrying,
+        "active": active,
+    }
+    task_type = str(task.get("type") or "")
+    if is_admin:
+        view["last_error"] = task.get("last_error")
+        view["user_ids"] = _task_user_ids(task)
+        view["payload"] = copy.deepcopy(payload)
+        if task.get("claimed_at"):
+            view["claimed_at"] = task.get("claimed_at")
+        for key in ("endpoint", "model", "audio_path", "relative_path", "file", "path"):
+            if key in task:
+                view[key] = task.get(key)
+            elif key in payload:
+                view[key] = payload.get(key)
+            elif key == "endpoint" and isinstance(payload.get("asr"), dict):
+                view[key] = payload["asr"].get("endpoint")
+            elif key == "model" and isinstance(payload.get("asr"), dict):
+                view[key] = payload["asr"].get("model")
+        if status == "running":
+            claimed_epoch = text_utils.parse_iso_epoch(task.get("claimed_at"))
+            elapsed = (
+                max(0.0, now_ts - claimed_epoch) if claimed_epoch is not None else 0.0
+            )
+            if live_stage is not None:
+                elapsed = max(elapsed, float(live_stage.get("elapsed_seconds") or 0.0))
+            view["elapsed_seconds"] = round(elapsed, 2)
+            stale_seconds = float(getattr(config, "WORKER_TASK_STALE_SECONDS", 1800))
+            view["stale"] = bool(
+                claimed_epoch is not None and now_ts - claimed_epoch > stale_seconds
+            )
+        err_text = str(task.get("last_error") or "").lower()
+        if "timeout" in err_text or "timed out" in err_text:
+            try:
+                timeout_val = int(config.ASR_TIMEOUT_SECONDS)
+            except (TypeError, ValueError):
+                timeout_val = 0
+            view["timeout_hint"] = (
+                f"ASR_TIMEOUT_SECONDS is {timeout_val}s"
+                if timeout_val
+                else "ASR request timed out"
+            )
+        if task.get("diagnostic"):
+            view["diagnostic"] = task.get("diagnostic")
+    else:
+        safe_error = None
+        if status == "failed" or retrying:
+            safe_error = (
+                _TASK_SAFE_ERROR_PODCAST
+                if task_type == "podcast_transcribe"
+                else _TASK_SAFE_ERROR_ARTICLE
+            )
+        if safe_error is not None:
+            view["last_error"] = safe_error
+    if live_stage is not None:
+        view["stage"] = live_stage.get("stage")
+        view["chunk_idx"] = live_stage.get("chunk_idx")
+        view["chunk_total"] = live_stage.get("chunk_total")
+        view["elapsed_seconds"] = live_stage.get("elapsed_seconds")
+        view["live_stage"] = live_stage
+    return view
+
+
+def _tasks_payload(session: dict) -> dict:
+    uid = str(session.get("uid") or "")
+    is_admin = session.get("role") == "admin"
+    now_ts = time.time()
+    try:
+        all_tasks = storage.list_tasks()
+    except Exception as exc:  # noqa: BLE001
+        all_tasks = []
+        sys.stderr.write(f"could not list tasks: {exc}\n")
+    visible = [task for task in all_tasks if _task_visible(task, uid)]
+    visible_ids = {str(task.get("id") or "") for task in visible}
+
+    try:
+        raw_stages = storage.load_live_stages()
+    except Exception:
+        raw_stages = {}
+    stage_map = (
+        raw_stages.get("stages")
+        if isinstance(raw_stages.get("stages"), dict)
+        else {
+            k: v for k, v in raw_stages.items()
+            if isinstance(v, dict) and not isinstance(v, (str, int))
+        }
+    )
+    live_stages: dict[str, dict] = {}
+    for task_id, record in (stage_map or {}).items():
+        tid = str(task_id)
+        if tid not in visible_ids:
+            continue
+        live_stages[tid] = _normalize_live_stage(tid, record, now_ts)
+
+    active_views: list[dict] = []
+    retrying_views: list[dict] = []
+    failed_views: list[dict] = []
+    recent_done_podcasts: list[dict] = []
+    done_count = 0
+    article_done_count = 0
+    podcast_done_count = 0
+    for task in visible:
+        status = str(task.get("status") or "")
+        task_id = str(task.get("id") or "")
+        live_stage = live_stages.get(task_id)
+        if status == "done":
+            done_count += 1
+            if str(task.get("type") or "") == "podcast_transcribe":
+                podcast_done_count += 1
+                recent_done_podcasts.append(task)
+            else:
+                article_done_count += 1
+            continue
+        view = _public_task_view(
+            task,
+            uid=uid,
+            is_admin=is_admin,
+            now_ts=now_ts,
+            live_stage=live_stage,
+        )
+        if status == "failed":
+            failed_views.append(view)
+        elif view.get("retrying"):
+            retrying_views.append(view)
+        else:
+            active_views.append(view)
+
+    recent_done_podcasts.sort(
+        key=lambda t: text_utils.parse_iso_epoch(t.get("updated_at"))
+        or text_utils.parse_iso_epoch(t.get("created_at"))
+        or 0.0,
+        reverse=True,
+    )
+    recent_views = [
+        _public_task_view(
+            task,
+            uid=uid,
+            is_admin=is_admin,
+            now_ts=now_ts,
+            live_stage=live_stages.get(str(task.get("id") or "")),
+        )
+        for task in recent_done_podcasts[:5]
+    ]
+    tasks_out = active_views + retrying_views + failed_views + recent_views
+
+    try:
+        worker_raw = storage.read_worker_status()
+    except Exception:
+        worker_raw = {}
+    hb_raw = worker_raw.get("last_heartbeat_at") if isinstance(worker_raw, dict) else None
+    hb_epoch = text_utils.parse_iso_epoch(hb_raw)
+    age_seconds = round(max(0.0, now_ts - hb_epoch), 1) if hb_epoch is not None else None
+    stale_threshold = 30.0
+    stale = hb_epoch is None or age_seconds is None or age_seconds > stale_threshold
+    worker = {
+        "present": bool(worker_raw),
+        "last_heartbeat_at": hb_raw,
+        "pid": worker_raw.get("pid") if isinstance(worker_raw, dict) else None,
+        "mode": worker_raw.get("mode") if isinstance(worker_raw, dict) else None,
+        "age_seconds": age_seconds,
+        "stale": bool(stale),
+        "alive": bool(not stale),
+        "stale_after_seconds": stale_threshold,
+    }
+
+    snap = _refresh_snapshot(uid)
+    try:
+        cooldown = int(config.REFRESH_COOLDOWN_SECONDS)
+    except (TypeError, ValueError):
+        cooldown = 900
+    try:
+        last_started = float(snap.get("last_started") or 0.0)
+    except (TypeError, ValueError):
+        last_started = 0.0
+    remaining = (
+        max(0, int(cooldown - (now_ts - last_started))) if last_started > 0 else 0
+    )
+    refresh = {
+        **snap,
+        "cooldown_seconds": cooldown,
+        "cooldown_remaining": remaining,
+    }
+    if not is_admin and refresh.get("last_error"):
+        refresh["last_error"] = "Refresh failed — contact admin"
+
+    try:
+        sched_raw = storage.read_scheduler_status()
+    except Exception:
+        sched_raw = {}
+    try:
+        configured_interval = int(config.REFRESH_INTERVAL_MINUTES)
+    except (TypeError, ValueError):
+        configured_interval = 0
+    if "interval_minutes" in sched_raw:
+        try:
+            interval = int(sched_raw.get("interval_minutes") or 0)
+        except (TypeError, ValueError):
+            interval = configured_interval
+    else:
+        interval = configured_interval
+    if interval <= 0:
+        auto_schedule = {
+            "id": "edition_print",
+            "label": "Edition print",
+            "enabled": False,
+            "interval_minutes": 0,
+            "status": "off",
+            "cadence": "off",
+            "schedule": "off",
+            "last_run_at": sched_raw.get("last_run_at"),
+            "next_run_at": None,
+            "trigger": "Disabled (REFRESH_INTERVAL_MINUTES=0)",
+        }
+    else:
+        auto_schedule = {
+            "id": "edition_print",
+            "label": "Edition print",
+            "enabled": True,
+            "interval_minutes": interval,
+            "status": str(sched_raw.get("status") or "active"),
+            "cadence": f"Every {interval} minute{'s' if interval != 1 else ''}",
+            "schedule": f"Every {interval} minute{'s' if interval != 1 else ''}",
+            "last_run_at": sched_raw.get("last_run_at"),
+            "next_run_at": sched_raw.get("next_run_at"),
+            "trigger": sched_raw.get("next_run_at") or f"Every {interval} minutes",
+        }
+    try:
+        poll_seconds = float(config.WORKER_POLL_SECONDS)
+    except (TypeError, ValueError):
+        poll_seconds = 15.0
+    poll_label = (
+        f"Every {int(poll_seconds)}s"
+        if poll_seconds >= 1 and poll_seconds == int(poll_seconds)
+        else f"Every {poll_seconds:g}s"
+    )
+    schedules = [
+        auto_schedule,
+        {
+            "id": "backlog_poll",
+            "label": "Backlog poll",
+            "enabled": True,
+            "interval_seconds": poll_seconds,
+            "status": "active",
+            "cadence": poll_label,
+            "schedule": poll_label,
+            "trigger": "Worker poll loop",
+            "last_run_at": None,
+            "next_run_at": None,
+        },
+        {
+            "id": "post_print_retention",
+            "label": "Post-print retention",
+            "enabled": True,
+            "status": "after-print",
+            "cadence": "Runs after auto-print",
+            "schedule": "Runs after auto-print",
+            "trigger": "Runs after auto-print",
+            "description": "Prunes terminal queue tasks older than 48h after auto-print",
+            "last_run_at": None,
+            "next_run_at": None,
+        },
+    ]
+
+    return {
+        "ok": True,
+        "is_admin": is_admin,
+        "worker": worker,
+        "refresh": refresh,
+        "schedules": schedules,
+        "live_stages": live_stages,
+        "tasks": tasks_out,
+        "active": active_views,
+        "retrying": retrying_views,
+        "failed": failed_views,
+        "recent": recent_views,
+        "done_count": done_count,
+        "summary": {
+            "active": len(active_views),
+            "running": sum(1 for t in active_views if t.get("status") == "running"),
+            "pending": sum(1 for t in active_views if t.get("status") == "pending"),
+            "retrying": len(retrying_views),
+            "failed": len(failed_views),
+            "done": done_count,
+            "done_count": done_count,
+            "article_done": article_done_count,
+            "podcast_done": podcast_done_count,
+            "total": len(visible),
+        },
+    }
+
+
 def _start_background_threads(stop_event: threading.Event) -> None:
     try:
         backlog_worker.start_background(stop_event)
@@ -741,14 +1193,32 @@ def _start_background_threads(stop_event: threading.Event) -> None:
     except (TypeError, ValueError):
         interval = 0
     if interval <= 0:
+        _write_scheduler_status(0, enabled=False, status="off", next_run_at=None)
         return
 
+    interval_seconds = interval * 60.0
+    _write_scheduler_status(
+        interval,
+        enabled=True,
+        status="active",
+        next_run_at=_iso_from_epoch(time.time() + interval_seconds),
+    )
+
     def scheduler():
-        while not stop_event.wait(interval * 60.0):
+        while not stop_event.wait(interval_seconds):
             try:
                 news_fetch.refresh_all_users()
             except Exception as exc:  # noqa: BLE001
                 sys.stderr.write(f"scheduled refresh failed: {exc}\n")
+            finally:
+                run_epoch = time.time()
+                _write_scheduler_status(
+                    interval,
+                    enabled=True,
+                    status="active",
+                    last_run_at=_iso_from_epoch(run_epoch),
+                    next_run_at=_iso_from_epoch(run_epoch + interval_seconds),
+                )
 
     threading.Thread(target=scheduler, name="refresh-scheduler", daemon=True).start()
 
@@ -1556,8 +2026,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
         uid = session["uid"]
         if path == "/edition.json" or path == "/api/edition":
-            edition = storage.load_user_edition(uid) or _empty_edition(uid)
-            self._json(edition)
+            self._json(_edition_view(uid))
+            return
+        if path == "/api/tasks":
+            self._json(_tasks_payload(session))
             return
         if path.startswith("/api/article/"):
             self._serve_sidecar(uid, "article", path[len("/api/article/") :])
@@ -1697,6 +2169,64 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 payload_out["cooldown"] = True
                 payload_out["retry_in"] = retry_in
             self._json(payload_out)
+            return
+        if path == "/api/state/read":
+            self._handle_state_read(session, payload)
+            return
+        if path == "/api/tasks/retry":
+            if not self._require_admin(session):
+                return
+            task_id = str(payload.get("task_id") or payload.get("id") or "").strip()
+            if not task_id:
+                self._json({"ok": False, "error": "task_id is required."}, 400)
+                return
+            existing = storage.get_task(task_id)
+            if not existing:
+                self._json({"ok": False, "error": "Task not found."}, 404)
+                return
+            if existing.get("status") not in ("failed", "pending"):
+                self._json(
+                    {"ok": False, "error": "Only failed or retrying tasks can be retried."},
+                    409,
+                )
+                return
+            updated = storage.retry_task(task_id)
+            if not updated:
+                self._json({"ok": False, "error": "Task could not be retried."}, 409)
+                return
+            self._json({
+                "ok": True,
+                "task": _public_task_view(
+                    updated,
+                    uid=uid,
+                    is_admin=True,
+                    now_ts=time.time(),
+                    live_stage=None,
+                ),
+            })
+            return
+        if path == "/api/tasks/dismiss":
+            if not self._require_admin(session):
+                return
+            task_id = str(payload.get("task_id") or payload.get("id") or "").strip()
+            if not task_id:
+                self._json({"ok": False, "error": "task_id is required."}, 400)
+                return
+            existing = storage.get_task(task_id)
+            if not existing:
+                self._json({"ok": False, "error": "Task not found."}, 404)
+                return
+            if existing.get("status") not in ("failed", "pending"):
+                self._json(
+                    {"ok": False, "error": "Only failed or retrying tasks can be dismissed."},
+                    409,
+                )
+                return
+            removed = storage.dismiss_task(task_id)
+            if not removed:
+                self._json({"ok": False, "error": "Task could not be dismissed."}, 409)
+                return
+            self._json({"ok": True, "dismissed": task_id, "task_id": task_id})
             return
         if path == "/api/settings":
             self._handle_update_settings(session, payload)
@@ -1918,6 +2448,52 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self._json(sidecar)
 
     # ---- /read ---------------------------------------------------------
+
+    def _handle_state_read(self, session: dict, payload: dict):
+        uid = session["uid"]
+        if not isinstance(payload, dict):
+            self._json({"ok": False, "error": "Bad request."}, 400)
+            return
+        read = _strict_bool(payload.get("read"))
+        if read is None:
+            self._json({"ok": False, "error": "The read flag must be a boolean."}, 400)
+            return
+        if "urls" in payload:
+            raw_urls = payload.get("urls")
+            if not isinstance(raw_urls, list):
+                self._json({"ok": False, "error": "urls must be a list."}, 400)
+                return
+            if len(raw_urls) > 200:
+                self._json(
+                    {"ok": False, "error": "At most 200 URLs may be updated at once."},
+                    400,
+                )
+                return
+            targets = raw_urls
+        elif "url" in payload:
+            raw_url = payload.get("url")
+            if not isinstance(raw_url, str) or not raw_url.strip():
+                self._json({"ok": False, "error": "A URL is required."}, 400)
+                return
+            targets = [raw_url]
+        else:
+            self._json({"ok": False, "error": "A url or urls field is required."}, 400)
+            return
+        for target in targets:
+            if not storage.validate_read_url(target):
+                self._json({"ok": False, "error": "Invalid or unsupported URL."}, 400)
+                return
+        try:
+            updated = storage.update_user_read_urls(uid, targets, read)
+        except ValueError:
+            self._json({"ok": False, "error": "Invalid or unsupported URL."}, 400)
+            return
+        self._json({
+            "ok": True,
+            "read": read,
+            "read_urls": updated,
+            "count": len(updated),
+        })
 
     def _handle_read(self, qs: dict, session: dict | None):
         if not session:

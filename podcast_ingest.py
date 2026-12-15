@@ -881,6 +881,7 @@ def transcribe_episode(
     audio_path,
     episode_meta: dict | None = None,
     user_id: str | None = None,
+    progress_cb=None,
 ) -> dict:
     """Transcribe and summarize one episode, updating its podcast sidecar.
 
@@ -961,7 +962,23 @@ def transcribe_episode(
         return sidecar
 
     previous_attempts = int(transcription.get("attempts") or 0)
-    result = asr_client.transcribe_audio(str(audio_path), duration_seconds=duration)
+    if progress_cb is not None:
+        try:
+            result = asr_client.transcribe_audio(
+                str(audio_path),
+                duration_seconds=duration,
+                progress_cb=progress_cb,
+            )
+        except TypeError as exc:
+            # Backwards-compatible with callables/test doubles that only take
+            # ``(audio_path, duration_seconds=...)``.
+            if "progress_cb" not in str(exc):
+                raise
+            result = asr_client.transcribe_audio(
+                str(audio_path), duration_seconds=duration
+            )
+    else:
+        result = asr_client.transcribe_audio(str(audio_path), duration_seconds=duration)
     status = result.get("status") or "error"
     new_transcription = {
         "status": status,
@@ -978,6 +995,8 @@ def transcribe_episode(
         "segments": result.get("segments") or [],
         "timestamps_estimated": bool(result.get("timestamps_estimated")),
     }
+    if "elapsed_seconds" in result:
+        new_transcription["elapsed_seconds"] = result.get("elapsed_seconds")
     sidecar["transcription"] = new_transcription
 
     if status == "ok":

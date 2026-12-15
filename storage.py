@@ -196,6 +196,10 @@ def user_state_path(user_id: str) -> Path:
     return user_dir(user_id) / "state.json"
 
 
+READ_URLS_CAP = 2000
+READ_URLS_MAX_LENGTH = 2048
+
+
 def user_secrets_path(user_id: str) -> Path:
     return user_dir(user_id) / "secrets.enc"
 
@@ -230,6 +234,18 @@ def queue_dir() -> Path:
 
 def backlog_path() -> Path:
     return queue_dir() / "backlog.json"
+
+
+def live_stages_path() -> Path:
+    return queue_dir() / "live_stages.json"
+
+
+def worker_status_path() -> Path:
+    return queue_dir() / "worker_status.json"
+
+
+def scheduler_status_path() -> Path:
+    return queue_dir() / "scheduler_status.json"
 
 
 def _sidecar_dir(kind: str) -> Path:
@@ -269,6 +285,42 @@ def canonicalize_url(url: str) -> str:
     return urllib.parse.urlunsplit(
         (parts.scheme.lower(), parts.netloc.lower(), path, urllib.parse.urlencode(query), "")
     )
+
+
+def validate_read_url(url) -> str | None:
+    """Return a canonical http(s) URL safe for durable read-state storage."""
+    if not isinstance(url, str):
+        return None
+    raw = url.strip()
+    if not raw or len(raw) > READ_URLS_MAX_LENGTH:
+        return None
+    try:
+        parts = urllib.parse.urlsplit(raw)
+    except ValueError:
+        return None
+    if parts.scheme.lower() not in ("http", "https") or not parts.hostname:
+        return None
+    canonical = canonicalize_url(raw)
+    if not canonical or len(canonical) > READ_URLS_MAX_LENGTH:
+        return None
+    return canonical
+
+
+def sanitize_read_urls(values) -> list[str]:
+    """Validate, canonicalise, deduplicate (preserving order), and cap."""
+    if not isinstance(values, (list, tuple)):
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in values:
+        canonical = validate_read_url(raw)
+        if not canonical or canonical in seen:
+            continue
+        seen.add(canonical)
+        out.append(canonical)
+        if len(out) >= READ_URLS_CAP:
+            break
+    return out
 
 
 def article_sidecar_id(url: str) -> str:
@@ -545,6 +597,41 @@ def save_user_state(user_id: str, data: dict) -> None:
         atomic_write_json(path, data)
 
 
+def load_read_urls(user_id: str) -> list[str]:
+    state = load_user_state(user_id)
+    return sanitize_read_urls(state.get("read_urls") or [])
+
+
+def update_user_read_urls(user_id: str, urls, read: bool) -> list[str]:
+    """Atomically add/remove canonical read URLs in ``state.json``.
+
+    Newly read URLs are stored most-recent-first; unread removes matching
+    canonical URLs. Invalid URLs raise ``ValueError`` so callers can reject
+    malformed mutations before touching disk.
+    """
+    raw_values = [urls] if isinstance(urls, str) else list(urls or [])
+    canonical_values: list[str] = []
+    seen: set[str] = set()
+    for raw in raw_values:
+        canonical = validate_read_url(raw)
+        if not canonical:
+            raise ValueError("invalid read-state URL")
+        if canonical not in seen:
+            seen.add(canonical)
+            canonical_values.append(canonical)
+    with locked_json(user_state_path(user_id), {}) as (state, save):
+        existing = sanitize_read_urls(state.get("read_urls") or [])
+        if read:
+            merged = canonical_values + [u for u in existing if u not in seen]
+            updated = sanitize_read_urls(merged)
+        else:
+            remove = set(canonical_values)
+            updated = [u for u in existing if u not in remove]
+        state["read_urls"] = updated
+        save()
+    return updated
+
+
 def load_user_edition(user_id: str) -> dict | None:
     data = read_json(user_edition_path(user_id))
     return data if isinstance(data, dict) else None
@@ -565,6 +652,71 @@ def save_user_reserve(user_id: str, data: dict) -> None:
     path = user_reserve_path(user_id)
     with FileLock(path.with_name(path.name + ".lock")):
         atomic_write_json(path, data)
+
+
+# --------------------------------------------------------------------------
+# Worker telemetry (live stages, heartbeat, scheduler)
+# --------------------------------------------------------------------------
+
+
+def _locked_read_dict(path: Path) -> dict:
+    lock_path = path.with_name(path.name + ".lock")
+    with FileLock(lock_path):
+        data = read_json(path, {})
+    return data if isinstance(data, dict) else {}
+
+
+def _locked_write_dict(path: Path, data: dict) -> None:
+    lock_path = path.with_name(path.name + ".lock")
+    with FileLock(lock_path):
+        atomic_write_json(path, data)
+
+
+def load_live_stages() -> dict:
+    return _locked_read_dict(live_stages_path())
+
+
+def save_live_stages(data: dict) -> None:
+    _locked_write_dict(live_stages_path(), data)
+
+
+def update_live_stage(task_id: str, **fields) -> dict:
+    with locked_json(live_stages_path(), {"stages": {}}) as (data, save):
+        stages = data.get("stages")
+        if not isinstance(stages, dict):
+            stages = {}
+            data["stages"] = stages
+        current = stages.get(task_id)
+        record = dict(current) if isinstance(current, dict) else {}
+        record.update(fields)
+        record["task_id"] = task_id
+        stages[task_id] = record
+        save()
+        return dict(record)
+
+
+def clear_live_stage(task_id: str) -> None:
+    with locked_json(live_stages_path(), {"stages": {}}) as (data, save):
+        stages = data.get("stages")
+        if isinstance(stages, dict) and task_id in stages:
+            del stages[task_id]
+            save()
+
+
+def read_worker_status() -> dict:
+    return _locked_read_dict(worker_status_path())
+
+
+def write_worker_status(data: dict) -> None:
+    _locked_write_dict(worker_status_path(), data)
+
+
+def read_scheduler_status() -> dict:
+    return _locked_read_dict(scheduler_status_path())
+
+
+def write_scheduler_status(data: dict) -> None:
+    _locked_write_dict(scheduler_status_path(), data)
 
 
 # --------------------------------------------------------------------------
@@ -755,6 +907,41 @@ def fail_task(
             save()
             return copy.deepcopy(task)
     return None
+
+
+def retry_task(task_id: str) -> dict | None:
+    """Re-queue a failed/retrying task immediately with a fresh attempt budget."""
+    with locked_json(backlog_path(), _empty_queue()) as (data, save):
+        for task in data["tasks"]:
+            if task.get("id") != task_id:
+                continue
+            if task.get("status") not in ("failed", "pending"):
+                return None
+            task["status"] = "pending"
+            task["attempts"] = 0
+            task["next_attempt_at"] = time.time()
+            task["claimed_at"] = None
+            task["updated_at"] = now_iso()
+            task["last_error"] = None
+            save()
+            return copy.deepcopy(task)
+    return None
+
+
+def dismiss_task(task_id: str) -> dict | None:
+    """Remove a failed/retrying task from the queue."""
+    with locked_json(backlog_path(), _empty_queue()) as (data, save):
+        kept = []
+        removed = None
+        for task in data["tasks"]:
+            if task.get("id") == task_id and task.get("status") in ("failed", "pending"):
+                removed = copy.deepcopy(task)
+                continue
+            kept.append(task)
+        if removed is not None:
+            data["tasks"] = kept
+            save()
+        return removed
 
 
 def get_task(task_id: str) -> dict | None:
