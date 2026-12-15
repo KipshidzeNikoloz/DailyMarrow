@@ -798,6 +798,7 @@ class PodcastWorkerTest(WorkerCase):
         self.assertGreater(float(task["next_attempt_at"]), time.time() - 5)
         edition = storage.load_user_edition("retry") or {}
         self.assertEqual(edition["sections"][0]["items"][0]["sidecar"]["status"], "pending")
+        self.assertIn("ASR server down", edition["sections"][0]["items"][0]["sidecar"]["last_error"])
 
     def test_podcast_too_large_is_permanent_and_summary_exception_falls_back(self):
         sid = hashlib.sha256(b"too-large").hexdigest()

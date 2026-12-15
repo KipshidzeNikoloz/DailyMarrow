@@ -652,6 +652,7 @@ def _process_podcast_http_fallback(
             return {"outcome": "permanent", "error": "too_large"}
         if tstatus != "ok":
             err = str(transcription.get("last_error") or f"transcription status {tstatus}")
+            _patch_all(sidecar=sidecar, status_override="pending")
             return {"outcome": "transient", "error": err}
         _patch_all(sidecar=sidecar)
         return {"outcome": "success"}
@@ -722,6 +723,10 @@ def _process_podcast_task(task: dict) -> dict:
 
     if tstatus != "ok":
         err = str(transcription.get("last_error") or f"transcription status {tstatus}")
+        _patch_podcast_edition(
+            sidecar_id, payload, sidecar=sidecar, status_override="pending",
+            candidate_users=users,
+        )
         return {"outcome": "transient", "error": err}
 
     # transcribe_episode() already persisted the sidecar (and its index entry).

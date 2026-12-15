@@ -1661,6 +1661,63 @@ class StaticAndHeadersTests(ServerTestCase):
         self.assertEqual(r.status, 200)
 
 
+    def test_podcast_mapping_traces_do_not_duplicate_stale_missing_sidecars(self):
+        cookie, _ = self.login(ADMIN, ADMIN_PW)
+        old_sid = "aaaa0000111122223333444455556666"
+        new_sid = "bbbb0000111122223333444455556666"
+        abs_meta = {
+            "library_item_id": "item-1",
+            "episode_id": "ep-1",
+            "show_title": "The Daily",
+            "episode_title": "Same Episode",
+        }
+        storage.write_podcast_sidecar(
+            old_sid,
+            {
+                "id": old_sid,
+                "abs": abs_meta,
+                "audio": {"relative_path": "The Daily/Same.mp3", "remote_path": ""},
+                "transcription": {"status": "missing_audio"},
+            },
+        )
+        storage.write_podcast_sidecar(
+            new_sid,
+            {
+                "id": new_sid,
+                "abs": abs_meta,
+                "audio": {"relative_path": "The Daily/Same.mp3", "remote_path": "/podcasts/The Daily/Same.mp3"},
+                "transcription": {"status": "pending"},
+            },
+        )
+        storage.save_user_edition(
+            ADMIN,
+            {
+                "schema": 2,
+                "sections": [
+                    {
+                        "id": "podcasts",
+                        "kind": "podcasts",
+                        "title": "Podcasts",
+                        "items": [
+                            {
+                                "kind": "podcast",
+                                "title": "Same Episode",
+                                "source": "The Daily",
+                                "canonical_url": "https://abs.local/item/item-1?episode=ep-1",
+                                "sidecar": {"type": "podcast", "id": new_sid, "status": "pending"},
+                            }
+                        ],
+                    }
+                ],
+            },
+        )
+        r = self.request("GET", "/api/diagnostics", cookie=cookie)
+        self.assertEqual(r.status, 200)
+        traces = (r.json.get("audio_mount") or {}).get("podcast_mapping") or []
+        self.assertEqual(len(traces), 1)
+        self.assertEqual(traces[0]["abs_remote_path"], "/podcasts/The Daily/Same.mp3")
+
+
 def urllib_quote(value: str) -> str:
     import urllib.parse
 
