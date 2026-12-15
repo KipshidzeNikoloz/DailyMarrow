@@ -14,6 +14,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 import types
 import unittest
 from pathlib import Path
@@ -1360,6 +1361,31 @@ class RefreshTests(ServerTestCase):
             self.assertFalse(r3.json["running"])
             self.assertEqual(r3.json["last_rc"], 0)
         self.assertEqual(called, [ADMIN])
+
+    def test_refresh_cooldown_uses_per_user_setting(self):
+        cookie, csrf = self.login(ADMIN, ADMIN_PW)
+        with news_server._refresh_lock:
+            state = news_server._refresh_state_for(ADMIN)
+            state.update(running=False, last_started=time.time() - 100)
+        try:
+            with mock.patch.object(
+                news_server.storage,
+                "load_user_settings",
+                return_value={"refresh_cooldown_seconds": 3600},
+            ):
+                r = self.request("POST", "/api/refresh", {}, cookie=cookie, csrf=csrf)
+                self.assertEqual(r.status, 200, r.body[:300])
+                self.assertFalse(r.json["started"])
+                self.assertTrue(r.json.get("cooldown"))
+                self.assertGreater(r.json.get("retry_in", 0), 3000)
+                tasks = self.request("GET", "/api/tasks", cookie=cookie)
+                self.assertEqual(tasks.status, 200)
+                self.assertEqual(tasks.json["refresh"]["cooldown_seconds"], 3600)
+        finally:
+            with news_server._refresh_lock:
+                news_server._refresh_state_for(ADMIN).update(
+                    running=False, last_started=0
+                )
 
     def test_healthz_and_per_user_refresh_status(self):
         r = self.request("GET", "/healthz")
