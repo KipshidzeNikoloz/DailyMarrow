@@ -771,11 +771,12 @@ a.quiet-note:hover{color:var(--ink);border-color:var(--ink)}
 .desk .top h3{font:600 15.5px/1.2 var(--display);margin:0 0 4px}
 .desk .top h3 a{text-decoration:none;color:inherit}
 .desk .top h3 a:hover{color:var(--accent)}
-.desk .row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;padding:8px 0;border-bottom:1px solid var(--rule);align-items:baseline}
-.desk .row h4{font:600 14px/1.25 var(--serif);margin:0 0 2px}
+.desk .row{display:flex;flex-direction:column;gap:4px;padding:9px 0;border-bottom:1px solid var(--rule);min-width:0}
+.desk .row h4{font:600 14px/1.28 var(--serif);margin:0;overflow-wrap:anywhere}
 .desk .row h4 a{text-decoration:none;color:inherit}
 .desk .row h4 a:hover{color:var(--accent)}
-.desk .row .meta{text-align:right;white-space:nowrap;margin:0}
+.desk .row .meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;text-align:left;white-space:normal;margin:0}
+.desk .row .meta .unread-btn{margin-left:auto}
 .desk .row.read h4 a{font-weight:400;color:var(--ink-2)}
 .desk-all{display:inline-block;margin-top:8px;font:600 11.5px/1.4 var(--sans);color:var(--accent);text-decoration:none}
 .desk-all:hover{text-decoration:underline}
