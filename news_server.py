@@ -1711,6 +1711,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         cache_ctrl = hdrs.pop(
             "Cache-Control", "public, max-age=604800" if cache else "no-cache"
         )
+        try:
+            secure_request = bool(config.COOKIE_SECURE) or bool(self._via_https())
+        except Exception:
+            secure_request = bool(config.COOKIE_SECURE)
+        if secure_request and "Strict-Transport-Security" not in hdrs:
+            hdrs["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         self._maybe_linger_for_unread()
         self.send_response(status)
         self.send_header("Content-Type", ctype)

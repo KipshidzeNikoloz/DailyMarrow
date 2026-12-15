@@ -97,7 +97,8 @@ Most people only need the settings in `.env.example`. The essentials are:
 | `MARROW_SECRET_KEY` | Signs sessions and protects saved tokens. Keep it secret and stable. |
 | `BOOTSTRAP_ADMIN_USER` / `BOOTSTRAP_ADMIN_PASSWORD` | The first administrator account, created on first start when no accounts exist. |
 | `PORT` | Port the website listens on (default `8080`). |
-| `COOKIE_SECURE` | Set to `true` when the site is served over HTTPS. |
+| `COOKIE_SECURE` | Set to `true` when the site is served over HTTPS (adds Secure cookies and HSTS). |
+| `NEWS_TRUSTED_PROXIES` | Reverse-proxy IPs/CIDRs trusted for `X-Forwarded-For`/`X-Forwarded-Proto` (default `127.0.0.1,::1`). |
 | `NEWS_HOST_DIR` | Host folder for saved data (mounted at `/data` in the container). |
 | `ABS_HOST_PODCAST_DIR` | Host folder containing your Audiobookshelf podcast library, mounted read-only. |
 | `ABS_LOCAL_MEDIA_DIR` / `ABS_REMOTE_MEDIA_PREFIX` | Where the podcast folder appears inside the container and the path prefix Audiobookshelf reports. |
