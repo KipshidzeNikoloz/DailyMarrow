@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>DailyMarrow+</title>
+<title>Daily Marrow+</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="alternate icon" href="/favicon.ico" sizes="any">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -123,8 +123,8 @@ nav.cat-nav a.active{color:var(--ink);text-decoration:underline;text-decoration-
 
 /* ── halftone picture ── */
 .pic{margin:0;min-width:0;filter:drop-shadow(0 18px 34px var(--shadow))}
-.pic .frame{position:relative;display:block;overflow:hidden;background:var(--bg-2);border:1px solid var(--rule)}
-.pic img{width:100%;aspect-ratio:3/2;object-fit:cover;filter:grayscale(.5) contrast(1.06) brightness(1.02)}
+.pic .frame{position:relative;display:block;overflow:hidden;background:var(--bg-2);border:1px solid var(--rule);aspect-ratio:3/2}
+.pic img{width:100%;height:100%;object-fit:cover;filter:grayscale(.5) contrast(1.06) brightness(1.02)}
 .pic .screen{position:absolute;inset:0;pointer-events:none;opacity:.17;mix-blend-mode:multiply;
   background-image:radial-gradient(var(--ink) .85px,transparent 1.1px);background-size:3px 3px}
 :root[data-theme="dark"] .pic .screen{mix-blend-mode:screen;opacity:.09;
@@ -155,7 +155,7 @@ section{padding-top:clamp(34px,5vw,64px);scroll-margin-top:3.5rem}
 /* ── picture cards ── */
 .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(24px,3.5vw,44px)}
 .grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(24px,3.5vw,44px)}
-.card{display:block;min-width:0;text-decoration:none;color:inherit;overflow:hidden;max-height:480px}
+.card{display:block;min-width:0;text-decoration:none;color:inherit}
 .card .t{display:block;font-family:var(--serif);font-weight:500;font-size:1.3rem;line-height:1.2;
   letter-spacing:-.01em;margin:.45rem 0 .5rem;transition:color .25s;
   display:-webkit-box;-webkit-line-clamp:3;line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
@@ -190,7 +190,8 @@ section{padding-top:clamp(34px,5vw,64px);scroll-margin-top:3.5rem}
   /* photo cards go horizontal on a phone: three full-width plates per desk was the bulk of the scroll */
   .card{display:grid;grid-template-columns:6.5rem minmax(0,1fr);gap:.15rem .9rem;align-items:start}
   .card .pic{grid-column:1;grid-row:1 / span 3;margin:0}
-  .card .pic img{aspect-ratio:1;filter:grayscale(.5) contrast(1.06) brightness(1.02)}
+  .card .pic .frame{aspect-ratio:1}
+  .card .pic img{filter:grayscale(.5) contrast(1.06) brightness(1.02)}
   /* finer screen: the 3px dot grid turns to noise on a 104px thumbnail */
   .card .pic .screen{background-size:2px 2px;
     background-image:radial-gradient(var(--ink) .6px,transparent .8px);opacity:.15}
@@ -344,6 +345,9 @@ html.reader-on{overflow:hidden}
   font-size:clamp(1.4rem,3.4vw,2rem);letter-spacing:-.015em;overflow-wrap:anywhere}
 .rd-by{margin-top:7px;font:italic .86rem/1.4 var(--serif);color:var(--ink-2)}
 .rd-by a{color:var(--accent)}
+.rd-head-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-top:7px}
+.rd-orig-head{font:500 .78rem/1.4 var(--sans);font-style:normal;letter-spacing:.02em;color:var(--accent);text-decoration:none}
+.rd-orig-head:hover{text-decoration:underline}
 .rd-body{flex:1 1 auto;overflow:auto;padding:22px 30px 52px;overscroll-behavior:contain;
   font:1.02rem/1.72 var(--serif)}
 .rd-body p{margin:0 0 1.15em;overflow-wrap:anywhere;hyphens:auto}
@@ -363,7 +367,7 @@ html.reader-on{overflow:hidden}
   .rd-head{padding:14px 18px 11px}.rd-body{padding:18px 18px 48px}
 }
 
-/* ── DailyMarrow+: account bar, article status, podcasts, transcripts ── */
+/* ── Daily Marrow+: account bar, article status, podcasts, transcripts ── */
 [hidden]{display:none!important}
 .bar-right{flex-wrap:wrap;justify-content:flex-end}
 .bar-right .linkish{font:500 .86rem/1.1 var(--sans);color:var(--ink-2);background:none;border:0;cursor:pointer;padding:0}
@@ -441,7 +445,12 @@ html.reader-on{overflow:hidden}
 .tr-tools input[type=search]{flex:1 1 12rem;min-width:0;font:400 .92rem/1.3 var(--sans);color:var(--ink);background:var(--bg);
   border:1px solid var(--rule);border-radius:8px;padding:.45rem .6rem}
 .tr-tools input[type=search]:focus{outline:none;border-color:var(--ink)}
+.tr-tools .tr-step{font:500 .68rem/1.4 var(--sans);letter-spacing:.06em;text-transform:uppercase;background:none;
+  border:1px solid var(--rule);border-radius:999px;color:var(--ink-2);cursor:pointer;padding:3px 9px}
+.tr-tools .tr-step:hover:not(:disabled){color:var(--ink);border-color:var(--ink)}
+.tr-tools .tr-step:disabled{opacity:.4;cursor:default}
 .tr-count{font:italic .82rem/1.4 var(--serif);color:var(--ink-2)}
+.tr-text mark.tr-current{background:rgba(218,165,32,.75);color:inherit;box-shadow:0 0 0 1px var(--accent)}
 .tr-list{display:grid;gap:.15rem}
 .tr-seg{display:grid;grid-template-columns:4.2rem minmax(0,1fr);gap:.65rem;padding:.45rem .35rem;border-radius:6px;align-items:start}
 .tr-seg:hover{background:rgba(125,99,32,.07)}
@@ -454,14 +463,34 @@ html.reader-on{overflow:hidden}
 .tr-pending{border-left:3px solid var(--accent);padding:.8rem 1rem;background:var(--bg);margin:0 0 1em}
 .tr-pending strong{display:block;font:600 .72rem/1.4 var(--sans);letter-spacing:.12em;text-transform:uppercase;color:var(--accent);margin-bottom:.25rem}
 .tr-fulltext{font:1rem/1.65 var(--serif);white-space:pre-wrap;overflow-wrap:anywhere}
+.ed-health{margin:.35rem 0 0;padding:.45rem 0 .1rem;font:500 .76rem/1.45 var(--sans);color:var(--ink-2);
+  display:flex;flex-wrap:wrap;align-items:baseline;gap:.35rem 1rem}
+.ed-health .eh-line{display:flex;flex-wrap:wrap;gap:.25rem .9rem;align-items:baseline}
+.ed-health .eh-item{white-space:nowrap}
+.ed-health .eh-pending{color:var(--accent)}
+.ed-health .eh-failed{color:var(--bad,#a3301f)}
+.ed-health details summary{cursor:pointer;list-style:none;text-decoration:underline;text-decoration-style:dotted}
+.ed-health details summary::-webkit-details-marker{display:none}
+.ed-health details ul{margin:.35rem 0 0;padding-left:1.1rem;font:italic .86rem/1.45 var(--serif);color:var(--ink-2)}
+.ed-health details li{overflow-wrap:anywhere}
+.back-top{position:fixed;right:18px;bottom:18px;z-index:40;display:none;align-items:center;gap:.35rem;
+  border:1px solid var(--rule);background:var(--bg-2);color:var(--ink-2);border-radius:999px;
+  padding:8px 13px;font:500 .76rem/1 var(--sans);letter-spacing:.06em;text-transform:uppercase;cursor:pointer;
+  box-shadow:0 6px 18px -8px var(--shadow)}
+.back-top.show{display:inline-flex}
+.back-top:hover{color:var(--ink);border-color:var(--ink)}
 @media (max-width:640px){.tr-seg{grid-template-columns:3.3rem minmax(0,1fr);gap:.45rem}.tr-tools{top:-18px}}
 </style>
 </head>
 <body>
 <div class="wrap">
   <header class="bar">
-    <a class="brand" href="/">Daily <span class="sub">Marrow</span></a>
+    <a class="brand" href="/" aria-label="Daily Marrow+">Daily <span class="sub">Marrow+</span></a>
     <div class="bar-right">
+      <span class="acct" id="acct" hidden><span class="acct-who" id="acctWho"></span><span class="acct-role" id="acctRole"></span></span>
+      <a href="/settings">Settings</a>
+      <button class="button small" id="refreshBtn" type="button">Refresh</button>
+      <button class="linkish" id="logoutBtn" type="button" hidden>Logout</button>
       <button class="theme-toggle" id="themeBtn" type="button" aria-label="Switch between the day and night editions">
         <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
           <path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/>
@@ -470,10 +499,6 @@ html.reader-on{overflow:hidden}
           <circle cx="12" cy="12" r="4.2"/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4 17 7M7 17l-1.6 1.6"/>
         </svg>
       </button>
-      <span class="acct" id="acct" hidden><span class="acct-who" id="acctWho"></span><span class="acct-role" id="acctRole"></span></span>
-      <a href="/settings">Settings</a>
-      <button class="button small" id="refreshBtn" type="button">Refresh</button>
-      <button class="linkish" id="logoutBtn" type="button" hidden>Logout</button>
     </div>
   </header>
 
@@ -482,6 +507,7 @@ html.reader-on{overflow:hidden}
     <span class="mid" id="mdate">&mdash;</span>
     <span id="mupdated">&mdash;</span>
   </div>
+  <div class="ed-health" id="edHealth" hidden></div>
 
   <section class="wx" id="wx" aria-label="Weather" hidden></section>
 
@@ -492,7 +518,7 @@ html.reader-on{overflow:hidden}
   <section class="dv" id="diversions" aria-labelledby="dvTitle" hidden></section>
 
   <footer><div class="fin">
-    <span id="place">DailyMarrow+</span>
+    <span id="place">Daily Marrow+</span>
     <nav><a href="/">Front page</a> <a href="#sport" id="sportLink" hidden>Sport</a> <a href="/settings">Settings</a></nav>
     <span>Printed from your feeds and podcasts</span>
   </div></footer>
@@ -501,6 +527,7 @@ html.reader-on{overflow:hidden}
     <span>A newer edition has been printed.</span>
     <button class="button small" type="button" id="newEdBtn">Read it</button>
   </div>
+  <button class="back-top" id="backTop" type="button" aria-label="Back to top">↑ Top</button>
 </div>
 
 <div class="reader-shell" id="reader" hidden>
@@ -511,6 +538,7 @@ html.reader-on{overflow:hidden}
       <div class="rd-eyebrow" id="rdSrc"></div>
       <h2 class="rd-title" id="rdTitle"></h2>
       <div class="rd-by" id="rdBy"></div>
+      <div class="rd-head-meta"><a class="rd-orig-head" id="rdOrigHead" href="#" target="_blank" rel="noopener" hidden>Open original ↗</a></div>
     </div>
     <div class="rd-body" id="rdBody"></div>
   </aside>
@@ -688,7 +716,7 @@ html.reader-on{overflow:hidden}
       + '<a class="t" href="' + esc(u) + '" target="_blank" rel="noopener">' + esc(it.title) + '</a>'
       + (it.summary ? '<p class="standfirst">' + esc(it.summary) + '</p>' : '')
       + meta(it) + articleInfo(it)
-      + '</div><div>' + pic(it.image, '', 'Screened as a halftone \u00b7 ' + it.source, true) + '</div></section>';
+      + '</div><div>' + pic(it.image, '', 'Screened as a halftone \u00b7 ' + (it.source || ''), true) + '</div></section>';
   }
 
   function cards(items){
@@ -835,15 +863,110 @@ html.reader-on{overflow:hidden}
   }
   (function(){
     var city = placeName();
-    if (city) document.getElementById('place').textContent = 'DailyMarrow+ · ' + city;
+    if (city) document.getElementById('place').textContent = 'Daily Marrow+ · ' + city;
   })();
 
   var onScreen = '';   // "generated" of the edition being shown
+  var lastEdition = null, lastStatsKey = '', pendingPoll = null;
+
+  function renderHealth(ed){
+    var box = document.getElementById('edHealth');
+    if (!box) return;
+    var st = (ed && ed.stats) || {};
+    var errs = Array.isArray(ed && ed.feed_errors) ? ed.feed_errors : [];
+    var items = [];
+    var total = Number(st.articles_total) || 0;
+    var ok = Number(st.articles_fulltext_ok) || 0;
+    var degraded = Number(st.articles_degraded) || 0;
+    var pend = Number(st.articles_pending) || 0;
+    if (total > 0 || ok > 0) {
+      items.push('<span class="eh-item">' + ok + (total ? ' of ' + total : '') + ' full text</span>');
+    }
+    if (degraded > 0) items.push('<span class="eh-item">' + degraded + ' summary-only</span>');
+    if (pend > 0) {
+      items.push('<span class="eh-item eh-pending">' + pend + ' article extraction' +
+        (pend === 1 ? '' : 's') + ' pending</span>');
+    }
+    var pt = Number(st.podcasts_total) || 0;
+    var ptr = Number(st.podcasts_transcribed) || 0;
+    var pp = Number(st.podcasts_pending) || 0;
+    if (pt > 0 || ptr > 0) {
+      items.push('<span class="eh-item">' + ptr + (pt ? ' of ' + pt : '') + ' transcript' + (pt === 1 ? '' : 's') + '</span>');
+    }
+    if (pp > 0) {
+      items.push('<span class="eh-item eh-pending">' + pp + ' transcript' +
+        (pp === 1 ? '' : 's') + ' pending</span>');
+    }
+    var html = '';
+    if (items.length) html += '<div class="eh-line">' + items.join('') + '</div>';
+    if (errs.length) {
+      html += '<details class="eh-errors"><summary class="eh-item eh-failed">' +
+        errs.length + ' feed/connection issue' + (errs.length === 1 ? '' : 's') + '</summary><ul>';
+      errs.forEach(function(e){
+        if (!e || typeof e !== 'object') { html += '<li>' + esc(String(e)) + '</li>'; return; }
+        var url = e.feed_url || e.feed || '';
+        var msg = e.error || '';
+        var label = e.source === 'audiobookshelf' ? 'Audiobookshelf' : url;
+        html += '<li>' + esc(label) + (msg ? ': ' + esc(msg) : '') +
+          (url && e.source === 'audiobookshelf' ? ' (' + esc(url) + ')' : '') + '</li>';
+      });
+      html += '</ul></details>';
+    }
+    if (!html) { box.hidden = true; box.innerHTML = ''; return; }
+    setSafeHtml(box, html);
+    box.hidden = false;
+  }
+
+  function resolveLeadRef(ed){
+    var ref = ed && ed.lead_story && ed.lead_story.$ref;
+    if (typeof ref !== 'string' || ref.indexOf('#/') !== 0) return null;
+    var parts = ref.slice(2).split('/').map(function(p){
+      return decodeURIComponent(p.replace(/~1/g, '/').replace(/~0/g, '~'));
+    });
+    if (parts.length >= 4 && parts[0] === 'sections' && parts[2] === 'items') {
+      var si = Number(parts[1]), ii = Number(parts[3]);
+      var sec = ed.sections && ed.sections[si];
+      var it = sec && sec.items && sec.items[ii];
+      if (sec && it) return {sec: sec, it: it};
+    }
+    return null;
+  }
+
+  function schedulePendingPoll(ed){
+    if (pendingPoll) { clearTimeout(pendingPoll); pendingPoll = null; }
+    var st = (ed && ed.stats) || {};
+    var pend = Number(st.articles_pending) || 0;
+    var pp = Number(st.podcasts_pending) || 0;
+    if (pend <= 0 && pp <= 0) return;
+    pendingPoll = setTimeout(function(){
+      pendingPoll = null;
+      if (document.hidden) { schedulePendingPoll(lastEdition); return; }
+      fetch('/api/edition', {credentials: 'same-origin'})
+        .then(function(r){
+          if (r.status === 401) { goLogin(); throw new Error('auth'); }
+          if (!r.ok) throw new Error('edition ' + r.status);
+          return r.json();
+        })
+        .then(function(fresh){
+          if (!fresh || typeof fresh !== 'object') { schedulePendingPoll(lastEdition); return; }
+          var freshKey = JSON.stringify(fresh.stats || {});
+          var freshId = fresh.generated || fresh.generated_at || fresh.edition_id || '';
+          if (freshKey !== lastStatsKey || freshId !== onScreen) render(fresh);
+          else schedulePendingPoll(fresh);
+        })
+        .catch(function(err){
+          if (err && err.message === 'auth') return;
+          schedulePendingPoll(lastEdition);
+        });
+    }, 15000);
+  }
 
   function render(ed){
     ed = ed || {};
+    lastEdition = ed;
     var when = printed(ed);
     onScreen = ed.generated || ed.generated_at || ed.edition_id || '';
+    lastStatsKey = JSON.stringify(ed.stats || {});
     document.getElementById('mdate').textContent = (when.date || '').toUpperCase();
     document.getElementById('mupdated').textContent = when.time ? ('Printed ' + when.time) : '\u2014';
     try {
@@ -851,15 +974,32 @@ html.reader-on{overflow:hidden}
       var no = Math.floor((stamp - new Date(2026, 10, 8)) / 86400000) + 1;
       document.getElementById('dvol').textContent = 'Vol. I \u00b7 No. ' + (no > 0 ? no : 1);
     } catch (e) {}
+    renderHealth(ed);
 
     for (var k in LINKS) delete LINKS[k];
     PODS = {}; podSeq = 0;
     rdCache = {}; podCache = {};
 
     var secs = (ed.sections || []).filter(function(s){ return s.items && s.items.length && s.kind !== 'curated'; });
-    if(!secs.length){
+    var curatedItems = [];
+    var curatedTitle = 'Watch & Listen';
+    var curRaw = ed.curated;
+    if (curRaw && typeof curRaw === 'object') {
+      if (!Array.isArray(curRaw) && curRaw.title) curatedTitle = String(curRaw.title);
+      var curArr = Array.isArray(curRaw) ? curRaw : (Array.isArray(curRaw.items) ? curRaw.items : []);
+      curArr.forEach(function(it){
+        if (!it || typeof it !== 'object') return;
+        normItem(it);
+        curatedItems.push(it);
+        if (!isPodcast(it) && safeHttp(it.canonical_url)) LINKS[it.canonical_url] = it;
+      });
+    }
+    if(!secs.length && !curatedItems.length){
       content.innerHTML = '<div class="loading">No edition yet &mdash; press <em>Refresh</em> to print one.</div>';
-      document.getElementById('chips').innerHTML = '';
+      var emptyChips = (dvBox && !dvBox.hidden) ? '<a href="#diversions">Diversions</a>' : '';
+      setSafeHtml(document.getElementById('chips'), emptyChips);
+      trackActive();
+      schedulePendingPoll(ed);
       return;
     }
     secs.forEach(function(sec){ sec.items.forEach(function(it){
@@ -870,14 +1010,49 @@ html.reader-on{overflow:hidden}
 
     var chips = '', body = '';
     var leadSec = null, leadIt = null;
-    for (var si = 0; si < secs.length && !leadIt; si++) {
-      if (secs[si].kind === 'podcasts') continue;
-      var candidates = secs[si].items.filter(function(x){ return !isPodcast(x); });
-      if (!candidates.length) continue;
-      leadSec = secs[si];
-      for (var i = 0; i < candidates.length; i++){ if (candidates[i].image) { leadIt = candidates[i]; break; } }
-      leadIt = leadIt || candidates[0];
+    var refInfo = resolveLeadRef(ed);
+    var refSec = null;
+    if (refInfo) {
+      refSec = secs.filter(function(s){ return s === refInfo.sec; })[0] || null;
+      if (!refSec) {
+        refSec = secs.filter(function(s){ return s.items && s.items.indexOf(refInfo.it) >= 0; })[0] || null;
+      }
     }
+    var orderedSecs = refSec ? [refSec].concat(secs.filter(function(s){ return s !== refSec; })) : secs.slice();
+    function readable(it){ return !!(it && it.sidecar && it.sidecar.status === 'ok'); }
+    function pickLead(){
+      var tiers = [
+        function(it){ return readable(it) && !!it.image; },
+        function(it){ return readable(it); },
+        function(it){ return !!it.image; }
+      ];
+      for (var ti = 0; ti < tiers.length; ti++) {
+        for (var oi = 0; oi < orderedSecs.length; oi++) {
+          var sec = orderedSecs[oi];
+          if (sec.kind === 'podcasts' || sec.kind === 'podcast') continue;
+          var cands = sec.items.filter(function(x){ return !isPodcast(x); });
+          if (refInfo && refSec === sec) {
+            cands = cands.filter(function(x){ return x === refInfo.it; })
+              .concat(cands.filter(function(x){ return x !== refInfo.it; }));
+          }
+          for (var ci = 0; ci < cands.length; ci++) {
+            if (tiers[ti](cands[ci])) return {sec: sec, it: cands[ci]};
+          }
+        }
+      }
+      if (refInfo && refInfo.it && !isPodcast(refInfo.it)) {
+        return {sec: refSec || orderedSecs[0], it: refInfo.it};
+      }
+      for (var oi2 = 0; oi2 < orderedSecs.length; oi2++) {
+        var s2 = orderedSecs[oi2];
+        if (s2.kind === 'podcasts' || s2.kind === 'podcast') continue;
+        var c2 = s2.items.filter(function(x){ return !isPodcast(x); });
+        if (c2.length) return {sec: s2, it: c2[0]};
+      }
+      return null;
+    }
+    var picked = pickLead();
+    if (picked) { leadSec = picked.sec; leadIt = picked.it; }
     if (leadIt) body += lead(leadSec, leadIt);
 
     secs.forEach(function(sec){
@@ -902,6 +1077,21 @@ html.reader-on{overflow:hidden}
         + inner + '</section>';
     });
 
+    if (curatedItems.length) {
+      chips += '<a href="#watch-curated">' + esc(curatedTitle) + '</a>';
+      var cArticles = curatedItems.filter(function(x){ return !isPodcast(x); });
+      var cPics = cArticles.filter(function(x){ return x.image; });
+      var cWords = cArticles.filter(function(x){ return !x.image; });
+      var cHead = cPics.slice(0, 3);
+      var cRest = cPics.slice(3).concat(cWords);
+      var cInner = (cHead.length ? cards(cHead) : '') + (cRest.length ? columns(cRest) : '');
+      if (curatedItems.length !== cArticles.length) cInner += podcastGrid(curatedItems.filter(isPodcast));
+      body += '<section id="watch-curated">'
+        + '<div class="sec-head"><h2>' + esc(curatedTitle) + '</h2>'
+        + '<span class="count">' + curatedItems.length + ' ' +
+          (curatedItems.length === 1 ? 'item' : 'items') + '</span></div>' + cInner + '</section>';
+    }
+
     // Diversions may have arrived first: keep its chip at the end
     if (dvBox && !dvBox.hidden) chips += '<a href="#diversions">Diversions</a>';
     setSafeHtml(document.getElementById('chips'), chips);
@@ -910,6 +1100,7 @@ html.reader-on{overflow:hidden}
     document.getElementById('sportLink').hidden = !document.getElementById('sport');
 
     trackActive();
+    schedulePendingPoll(ed);
 
     content.querySelectorAll('.pic img').forEach(function(img){
       img.addEventListener('error', function(){
@@ -927,7 +1118,8 @@ html.reader-on{overflow:hidden}
         the server's extractor endpoint (strips paywall chrome, ads, nav) ── */
   var reader = document.getElementById('reader'),
       rdSrc = document.getElementById('rdSrc'), rdTitle = document.getElementById('rdTitle'),
-      rdBy = document.getElementById('rdBy'), rdBody = document.getElementById('rdBody');
+      rdBy = document.getElementById('rdBy'), rdBody = document.getElementById('rdBody'),
+      rdOrigHead = document.getElementById('rdOrigHead');
   var rdCache = {}, podCache = {}, rdToken = 0, rdLast = null;
   var page = document.querySelector('.wrap'), rdX = document.getElementById('rdX');
 
@@ -953,7 +1145,7 @@ html.reader-on{overflow:hidden}
     if (!html) return '';
     var parsed = new DOMParser().parseFromString(String(html), 'text/html');
     var allow = {P:1,H2:1,H3:1,H4:1,UL:1,OL:1,LI:1,BLOCKQUOTE:1,A:1,CODE:1,PRE:1,STRONG:1,EM:1,B:1,I:1,BR:1,HR:1,FIGURE:1,FIGCAPTION:1,IMG:1,SPAN:1,DIV:1};
-    var drop = {SCRIPT:1,STYLE:1,IFRAME:1,OBJECT:1,EMBED:1,SVG:1,NOSCRIPT:1,FORM:1,INPUT:1,BUTTON:1,TEXTAREA:1,SELECT:1,LINK:1,META:1};
+    var drop = {SCRIPT:1,STYLE:1,IFRAME:1,OBJECT:1,EMBED:1,SVG:1,MATH:1,TEMPLATE:1,NOSCRIPT:1,FORM:1,INPUT:1,BUTTON:1,TEXTAREA:1,SELECT:1,LINK:1,META:1};
     function clean(node){
       var kids = [].slice.call(node.childNodes);
       kids.forEach(function(ch){
@@ -992,50 +1184,104 @@ html.reader-on{overflow:hidden}
     clean(parsed.body);
     return parsed.body.innerHTML;
   }
+  function textToParagraphs(text){
+    if (!text) return '';
+    var raw = String(text).replace(/\r\n?/g, '\n').trim();
+    if (!raw) return '';
+    var blocks = raw.split(/\n\s*\n/).filter(function(p){ return p.trim(); });
+    var h = '';
+    blocks.forEach(function(p){
+      h += '<p>' + esc(p.trim()).replace(/\n/g, '<br>') + '</p>';
+    });
+    return sanitizeArticleHtml(h);
+  }
   function articleBodyHtml(res){
-    return (res && res.html) ? sanitizeArticleHtml(res.html) : '';
+    if (!res) return '';
+    var html = res.body_html || res.html || '';
+    if (html) return sanitizeArticleHtml(html);
+    var text = res.body_text || res.text || '';
+    return textToParagraphs(text);
   }
   function statusWord(st){
     var m = {ok:'Full text', degraded:'Summary only', pending:'Extracting...', paywalled:'Paywalled', blocked:'Blocked', error:'Summary only'};
     return m[st] || st || '';
   }
+  function rdStatusMessage(st){
+    if (st === 'paywalled') return 'This outlet keeps the full text behind a paywall, so the wire summary and the original link are shown here instead.';
+    if (st === 'blocked') return 'This publisher blocks automated readers. The wire summary and the original link are shown here instead.';
+    if (st === 'short-or-gated') return 'This outlet keeps the full text behind its own gate \u2014 the wire copy below is what we can print honestly.';
+    if (st === 'degraded') return 'Only the feed summary could be retrieved for this story.';
+    return 'The reader could not fetch this story.';
+  }
+  function rdSetOrig(url){
+    if (!rdOrigHead) return;
+    var link = safeHttp(url);
+    if (link) {
+      rdOrigHead.href = link;
+      rdOrigHead.textContent = 'Open original \u2197';
+      rdOrigHead.hidden = false;
+    } else {
+      rdOrigHead.hidden = true;
+      rdOrigHead.removeAttribute('href');
+    }
+  }
   function rdFallback(it, u, why){
     it = it || {};
     rdTitle.textContent = it.title || 'This story';
     rdBy.textContent = '';
+    var link = safeHttp(u) || safeHttp(it.canonical_url);
+    rdSetOrig(link);
     var h = '';
     if (it.summary || it.excerpt) h += '<p class="rd-stand">' + esc(it.summary || it.excerpt) + '</p>';
-    var link = safeHttp(u) || safeHttp(it.canonical_url);
     h += '<p class="rd-note">' + esc(why) +
       (link ? ' <a href="' + esc(link) + '" target="_blank" rel="noopener">Read it at ' + esc(it.source || 'the source') + ' \u2197</a>' : '') + '</p>';
     setSafeHtml(rdBody, h);
     rdBody.scrollTop = 0;
   }
-  function rdPaintItem(res, it, u, tok){
-    if(tok !== rdToken) return;
-    it = it || {};
-    if(!res || (res.ok === false && !res.html)){
-      var why = (res && res.reason === 'short-or-gated')
-        ? 'This outlet keeps the full text behind its own gate \u2014 the wire copy below is what we can print honestly.'
-        : 'The reader could not fetch this story.';
-      rdFallback(it, u, why); return;
-    }
-    rdTitle.textContent = res.title || it.title || 'This story';
-    rdBy.textContent = res.byline ? ('By ' + res.byline) : '';
-    var prov = res.provenance || {};
-    var st = prov.status || res.status || res.reason || '';
+  function rdProvHtml(res, it, st, extraSummary){
+    var prov = (res && res.provenance) || {};
     var bits = [];
     if (st) bits.push(statusWord(st));
     if (prov.extractor) bits.push(prov.extractor);
     if (prov.word_count) bits.push(prov.word_count + ' words');
-    else if (res.words) bits.push(res.words + ' words');
-    var provHtml = bits.length ? '<p class="rd-provenance">' + esc(bits.join(' \u00b7 ')) + '</p>' : '';
-    var body = articleBodyHtml(res);
-    if (!body) {
-      var sum = it.summary || it.excerpt || '';
-      body = sum ? '<p class="rd-stand">' + esc(sum) + '</p>' : '<p class="rd-note">The extracted edition came back empty.</p>';
+    else if (res && res.words) bits.push(res.words + ' words');
+    return bits.length ? '<p class="rd-provenance">' + esc(bits.join(' \u00b7 ')) + '</p>' : '';
+  }
+  function rdPaintItem(res, it, u, tok){
+    if(tok !== rdToken) return;
+    it = it || {};
+    if(!res){ rdFallback(it, u, rdStatusMessage('')); return; }
+    var prov = res.provenance || {};
+    var st = prov.status || res.status || res.reason || '';
+    var orig = safeHttp(it.canonical_url || u || res.canonical_url);
+    var summary = res.feed_summary || res.summary || it.summary || it.excerpt || '';
+    var gated = (st === 'paywalled' || st === 'blocked' ||
+                 res.reason === 'paywalled' || res.reason === 'blocked' ||
+                 res.reason === 'short-or-gated');
+    if (gated) {
+      rdTitle.textContent = res.title || it.title || 'This story';
+      rdBy.textContent = res.byline ? ('By ' + res.byline) : '';
+      rdSetOrig(orig);
+      var gh = rdProvHtml(res, it, st, false);
+      if (summary) gh += '<p class="rd-stand">' + esc(summary) + '</p>';
+      gh += '<p class="rd-note">' + esc(rdStatusMessage(st)) + '</p>';
+      if (orig) gh += '<p class="rd-note rd-orig"><a href="' + esc(orig) + '" target="_blank" rel="noopener">Open original at ' +
+        esc(it.source || 'the source') + ' \u2197</a></p>';
+      setSafeHtml(rdBody, gh);
+      rdBody.scrollTop = 0;
+      return;
     }
-    var orig = safeHttp(it.canonical_url || u);
+    var body = articleBodyHtml(res);
+    if(res.ok === false && !body && !summary){
+      rdFallback(it, u, rdStatusMessage(st)); return;
+    }
+    rdTitle.textContent = res.title || it.title || 'This story';
+    rdBy.textContent = res.byline ? ('By ' + res.byline) : '';
+    rdSetOrig(orig);
+    var provHtml = rdProvHtml(res, it, st, false);
+    if (!body) {
+      body = summary ? '<p class="rd-stand">' + esc(summary) + '</p>' : '<p class="rd-note">The extracted edition came back empty.</p>';
+    }
     var origHtml = orig ? '<p class="rd-note rd-orig"><a href="' + esc(orig) + '" target="_blank" rel="noopener">Open original at ' +
       esc(it.source || 'the source') + ' \u2197</a></p>' : '';
     setSafeHtml(rdBody, provHtml + body + origHtml);
@@ -1050,12 +1296,15 @@ html.reader-on{overflow:hidden}
       })
       .then(function(res){
         if (tok !== rdToken) return;
-        if (res && res.ok) { rdCache['url:' + u] = res; rdPaintItem(res, it, u, tok); }
-        else {
-          var why = (res && res.reason === 'short-or-gated')
-            ? 'This outlet keeps the full text behind its own gate \u2014 the wire copy below is what we can print honestly.'
-            : 'The reader could not fetch this story.';
-          rdFallback(it, u, why);
+        var reason = res && res.reason;
+        var usable = res && (res.ok || reason === 'paywalled' || reason === 'blocked' ||
+                             reason === 'short-or-gated' || reason === 'degraded');
+        if (usable) {
+          rdCache['url:' + u] = res;
+          if (it && it.sidecar && it.sidecar.id) rdCache['art:' + it.sidecar.id] = res;
+          rdPaintItem(res, it, u, tok);
+        } else {
+          rdFallback(it, u, rdStatusMessage(reason));
         }
       })
       .catch(function(err){
@@ -1070,12 +1319,16 @@ html.reader-on{overflow:hidden}
     rdSrc.textContent = it.source || '';
     rdTitle.textContent = it.title || '';
     rdBy.textContent = '';
+    rdSetOrig('');
     rdBody.innerHTML = '<div class="loading">Fetching the story\u2026</div>';
     var tok = ++rdToken;
-    var sid = it.sidecar && it.sidecar.id;
+    var sc = it.sidecar || {};
+    var sid = sc.id;
     var ck = sid ? 'art:' + sid : 'url:' + u;
-    if(rdCache[ck]){ rdPaintItem(rdCache[ck], it, u, tok); return; }
-    if(sid){
+    var cached = rdCache[ck] || rdCache['url:' + u];
+    if(cached){ rdPaintItem(cached, it, u, tok); return; }
+    var sidecarReady = !!(sid && sc.status !== 'pending' && sc.status !== 'error');
+    if(sidecarReady){
       fetch('/api/article/' + encodeURIComponent(sid), {credentials:'same-origin'})
         .then(function(r){
           if (r.status === 401) { goLogin(); throw {auth:true}; }
@@ -1084,6 +1337,16 @@ html.reader-on{overflow:hidden}
         })
         .then(function(sidecar){
           if (tok !== rdToken) return;
+          var sp = (sidecar && sidecar.provenance) || {};
+          var sst = sp.status || (sidecar && sidecar.status) || '';
+          var hasBody = !!(sidecar && (
+            (sidecar.body_html && String(sidecar.body_html).trim()) ||
+            (sidecar.body_text && String(sidecar.body_text).trim())
+          ));
+          if ((sst === 'pending' || sst === 'error') && !hasBody) {
+            rdLoadRead(it, u, tok);
+            return;
+          }
           rdCache[ck] = sidecar;
           rdPaintItem(sidecar, it, u, tok);
         })
@@ -1144,6 +1407,7 @@ html.reader-on{overflow:hidden}
     var pub = maybeTs ? new Date(maybeTs * 1000).toLocaleDateString(undefined, {day:'numeric', month:'short', year:'numeric'}) : '';
     var dur = it.duration_seconds || absMeta.duration_seconds;
     var absLink = safeHttp(it.canonical_url);
+    rdSetOrig(absLink);
     var byBits = [];
     if (pub) byBits.push(esc(pub));
     if (dur) byBits.push(esc(fmtDuration(dur)));
@@ -1173,11 +1437,14 @@ html.reader-on{overflow:hidden}
     }
     h += '<div class="tr-tools"><label class="tr-search-label" for="trSearch">Search transcript</label>' +
       '<input id="trSearch" type="search" placeholder="Filter by keyword\u2026" autocomplete="off" aria-label="Search transcript">' +
+      '<button type="button" class="tr-step" id="trPrev" disabled aria-label="Previous match">Prev</button>' +
+      '<button type="button" class="tr-step" id="trNext" disabled aria-label="Next match">Next</button>' +
       '<span class="tr-count" id="trCount" role="status"></span></div><div class="tr-list" id="trList"></div>';
     setSafeHtml(rdBody, h);
     var list = document.getElementById('trList'), count = document.getElementById('trCount'), search = document.getElementById('trSearch');
+    var prevBtn = document.getElementById('trPrev'), nextBtn = document.getElementById('trNext');
     if (!list || !count || !search) return;
-    var rows = [];
+    var rows = [], marks = [], matchIdx = -1;
     segments.forEach(function(seg){
       var row = document.createElement('div'); row.className = 'tr-seg';
       var start = Number(seg.start); if (isNaN(start)) start = 0;
@@ -1213,20 +1480,37 @@ html.reader-on{overflow:hidden}
         var mark = document.createElement('mark');
         mark.textContent = r.text.slice(at, at + q.length);
         r.textEl.appendChild(mark);
+        marks.push(mark);
         idx = at + q.length;
       }
     }
+    function updateStepButtons(){
+      if (prevBtn) prevBtn.disabled = !marks.length;
+      if (nextBtn) nextBtn.disabled = !marks.length;
+    }
     function updateFilter(){
       var q = search.value.trim().toLowerCase(), shown = 0;
+      marks = []; matchIdx = -1;
       rows.forEach(function(r){
         if (!q || r.text.toLowerCase().indexOf(q) >= 0) { r.row.hidden = false; shown++; paintText(r, q); }
         else { r.row.hidden = true; paintText(r, ''); }
       });
-      count.textContent = q ? (shown + ' of ' + rows.length + ' segments') : (rows.length + ' segments');
+      updateStepButtons();
+      if (!q) count.textContent = rows.length + ' segments';
+      else if (marks.length) count.textContent = marks.length + (marks.length === 1 ? ' match' : ' matches') + ' in ' + shown + ' of ' + rows.length + ' segments';
+      else count.textContent = 'No matches in ' + rows.length + ' segments';
+    }
+    function stepMatch(delta){
+      if (!marks.length) return;
+      matchIdx = (matchIdx + delta + marks.length) % marks.length;
+      marks.forEach(function(m){ m.classList.remove('tr-current'); });
+      var current = marks[matchIdx];
+      current.classList.add('tr-current');
+      current.scrollIntoView({block: 'center'});
+      count.textContent = (matchIdx + 1) + ' of ' + marks.length + (marks.length === 1 ? ' match' : ' matches');
     }
     function jump(sec){
       sec = Number(sec); if (isNaN(sec)) return;
-      if (search.value) { search.value = ''; updateFilter(); }
       var best = null, bestDist = Infinity;
       rows.forEach(function(r){
         var end = Number(r.seg.end); if (isNaN(end)) end = r.start;
@@ -1241,6 +1525,11 @@ html.reader-on{overflow:hidden}
       best.row.classList.add('tr-focus');
     }
     search.addEventListener('input', updateFilter);
+    search.addEventListener('keydown', function(e){
+      if (e.key === 'Enter') { e.preventDefault(); stepMatch(e.shiftKey ? -1 : 1); }
+    });
+    if (prevBtn) prevBtn.addEventListener('click', function(){ stepMatch(-1); });
+    if (nextBtn) nextBtn.addEventListener('click', function(){ stepMatch(1); });
     updateFilter();
     [].forEach.call(rdBody.querySelectorAll('[data-tr-jump]'), function(b){
       b.addEventListener('click', function(){ jump(b.getAttribute('data-tr-jump')); });
@@ -1257,6 +1546,7 @@ html.reader-on{overflow:hidden}
     rdSrc.textContent = 'Podcast \u00b7 ' + show;
     rdTitle.textContent = it.title || '';
     rdBy.textContent = '';
+    rdSetOrig('');
     rdBody.innerHTML = '<div class="loading">Fetching the transcript\u2026</div>';
     var tok = ++rdToken;
     var sid = it.sidecar && it.sidecar.id;
@@ -1355,14 +1645,21 @@ html.reader-on{overflow:hidden}
     var row = document.getElementById('wx');
     if (!w || !w.enabled || w.unavailable || !w.days || !w.days.length) { row.hidden = true; return; }
     var deg = '°';
+    function wxNum(v){
+      if (v === null || v === undefined || v === '') return null;
+      var n = Number(v);
+      return isFinite(n) ? n : null;
+    }
     var html = '<span class="wx-place">' + esc(w.place) + '</span><ul class="wx-days">';
     w.days.forEach(function(d, i){
-      var temps = (d.hi != null ? d.hi + deg : '') + (d.lo != null ? ' / ' + d.lo + deg : '');
-      var now = (i === 0 && w.now && w.now.temp != null) ? '<span class="wx-now">Now ' + w.now.temp + deg + '</span>' : '';
+      var hi = wxNum(d.hi), lo = wxNum(d.lo), rain = wxNum(d.rain);
+      var nowT = (i === 0 && w.now) ? wxNum(w.now.temp) : null;
+      var temps = (hi != null ? hi + deg : '') + (lo != null ? ' / ' + lo + deg : '');
+      var now = nowT != null ? '<span class="wx-now">Now ' + esc(String(nowT)) + deg + '</span>' : '';
       html += '<li class="wx-day"><span class="wx-name">' + esc(wxDay(d, i)) + '</span>' + now +
         '<span class="wx-sky">' + esc(d.sky) + '</span>' +
         '<span class="wx-t">' + esc(temps) + '</span>' +
-        (d.rain != null ? '<span class="wx-rain">' + d.rain + '% rain</span>' : '') + '</li>';
+        (rain != null ? '<span class="wx-rain">' + esc(String(rain)) + '% rain</span>' : '') + '</li>';
     });
     html += '</ul><a class="wx-src" href="https://open-meteo.com/" rel="noopener" target="_blank">Weather: Open-Meteo</a>';
     setSafeHtml(row, html);
@@ -1371,7 +1668,7 @@ html.reader-on{overflow:hidden}
   }
   function loadWeather(){
     if (document.hidden) return;
-    fetch('/weather.json', {credentials:'include'})
+    fetch('/weather.json', {credentials:'same-origin'})
       .then(function(r){ if(!r.ok) throw new Error(r.status); return r.json(); })
       .then(renderWeather)
       .catch(function(){ renderWeather(null); });
@@ -1401,7 +1698,7 @@ html.reader-on{overflow:hidden}
   }
   function credit(parts){ return '<p class="dv-credit">' + parts.filter(Boolean).join(' &middot; ') + '</p>'; }
   function img(im, alt){
-    if (!im || !/^\/diversions\/img\/[0-9a-f]{40}\.(png|jpg|gif|webp)$/.test(im.src)) return '';
+    if (!im || !/^\/diversions\/img\/[0-9a-f]{40,64}\.(png|jpg|gif|webp)$/.test(im.src)) return '';
     return '<img src="' + im.src + '" alt="' + esc(alt) + '"' +
       (im.w && im.h ? ' width="' + (+im.w) + '" height="' + (+im.h) + '"' : '') + ' loading="lazy">';
   }
@@ -1690,7 +1987,7 @@ html.reader-on{overflow:hidden}
     if (document.hidden) return;
     var today = localDate();
     if (today === dvDate && dvData) return;   // only once a day
-    fetch('/diversions.json?date=' + today, {credentials:'include'})
+    fetch('/diversions.json?date=' + today, {credentials:'same-origin'})
       .then(function(r){ if (!r.ok) throw new Error(r.status); return r.json(); })
       .then(function(d){ dvDate = today; renderDiversions(d); })
       .catch(function(){});
@@ -1701,7 +1998,7 @@ html.reader-on{overflow:hidden}
   /* a tab left open notices when the server prints a newer edition */
   function checkForNew(){
     if (document.hidden || !onScreen) return;
-    fetch('/refresh-status', {credentials:'include'}).then(function(r){ return r.json(); })
+    fetch('/refresh-status', {credentials:'same-origin'}).then(function(r){ return r.json(); })
       .then(function(st){
         if (st.edition && st.edition !== onScreen && !st.running) document.getElementById('newEd').hidden = false;
       }).catch(function(){});
@@ -1768,6 +2065,24 @@ html.reader-on{overflow:hidden}
     lb.disabled = true;
     apiPost('/logout', {}).then(goLogin).catch(goLogin);
   });
+
+  /* subtle back-to-top control once the reader has scrolled into the edition */
+  (function(){
+    var btnTop = document.getElementById('backTop');
+    if (!btnTop) return;
+    var ticking = false;
+    function update(){
+      ticking = false;
+      btnTop.classList.toggle('show', window.scrollY > 520);
+    }
+    window.addEventListener('scroll', function(){
+      if (!ticking) { ticking = true; requestAnimationFrame(update); }
+    }, {passive: true});
+    btnTop.addEventListener('click', function(){
+      window.scrollTo({top: 0, behavior: 'smooth'});
+    });
+    update();
+  })();
 
   /* boot: confirm the session, then load edition/weather/diversions */
   ensureAuth().then(function(){
