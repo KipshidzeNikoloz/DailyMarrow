@@ -546,6 +546,11 @@ class FrontPageUxTests(unittest.TestCase):
         self.assertNotIn("Sidecar retention", INDEX)
         self.assertNotIn("Daily 03:00", INDEX)
 
+    def test_desk_ledger_rows_stack_headline_above_meta(self):
+        self.assertIn(".desk .row{display:flex;flex-direction:column;", INDEX)
+        self.assertIn(".desk .row .meta{display:flex;align-items:center;", INDEX)
+        self.assertIn(".desk .row .meta .unread-btn{margin-left:auto}", INDEX)
+
     def test_source_quality_and_self_contained_scripts(self):
         scripts = re.findall(r"<script(?![^>]*\bsrc=)[^>]*>.*?</script>", INDEX, flags=re.S | re.I)
         self.assertGreaterEqual(len(scripts), 2)
