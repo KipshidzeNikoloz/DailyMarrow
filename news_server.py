@@ -1940,6 +1940,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     # ---- logging -------------------------------------------------------
 
+    def log_request(self, code="-", size="-"):
+        requestline = str(getattr(self, "requestline", "") or "")
+        if "?" in requestline:
+            requestline = requestline.split("?", 1)[0] + "?<redacted>"
+        self.log_message('"%s" %s %s', requestline, str(code), str(size))
+
     def log_message(self, format, *args):
         try:
             if self.headers is not None:
@@ -2101,8 +2107,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/api/admin/ai/models":
             if not self._require_admin(session):
                 return
+            if qs.get("asr_api_key") or qs.get("llm_api_key"):
+                self._json(
+                    {
+                        "ok": False,
+                        "error": "API keys are not accepted in query parameters; use POST /api/admin/ai/discover.",
+                    },
+                    400,
+                )
+                return
             draft = {}
-            for key in ("asr_base_url", "asr_api_key", "llm_base_url", "llm_api_key"):
+            for key in ("asr_base_url", "llm_base_url"):
                 if qs.get(key):
                     draft[key] = qs[key][-1]
             self._json(_discover_ai_models(draft))
