@@ -58,7 +58,9 @@ class FrontPageUxTests(unittest.TestCase):
         fn = block("function buildFrontIndex(", "function leadHtml(")
         self.assertIn("out.length < 10", fn)
         self.assertIn("it !== leadIt", fn)
-        self.assertIn("sec.kind === 'podcasts'", fn)
+        self.assertIn("isPodcastSection(sec)", fn)
+        self.assertIn("s.kind === 'podcasts'", INDEX)
+        self.assertIn("s.id === 'podcasts'", INDEX)
         # A real <a href="/read?url=..."> headline, plus a dedicated dot button.
         self.assertIn("class=\"ix-link\"", INDEX)
         self.assertIn("'/read?url=' + encodeURIComponent(u)", INDEX)

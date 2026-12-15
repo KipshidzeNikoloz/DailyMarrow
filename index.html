@@ -468,9 +468,9 @@ html.reader-on{overflow:hidden}
   text-decoration:none;white-space:nowrap}
 .rd-orig-head:hover{text-decoration:underline}
 .rd-bar-right{display:flex;align-items:center;gap:.2rem;flex:none}
-.rd-ctl{display:inline-flex;align-items:center;justify-content:center;min-width:1.85rem;height:1.85rem;
+.rd-ctl{display:inline-flex;align-items:center;justify-content:center;min-width:38px;min-height:38px;height:38px;
   border:1px solid transparent;border-radius:8px;background:transparent;color:var(--ink-2);
-  font:500 .7rem/1 var(--sans);letter-spacing:.04em;cursor:pointer;padding:0 .35rem}
+  font:500 .72rem/1 var(--sans);letter-spacing:.04em;cursor:pointer;padding:0 .5rem}
 .rd-ctl:hover:not(:disabled){color:var(--ink);border-color:var(--rule)}
 .rd-ctl:disabled{opacity:.3;cursor:default}
 .rd-ctl.rd-x{font-size:1.05rem;color:var(--ink-2)}
@@ -505,8 +505,8 @@ html.reader-on{overflow:hidden}
 .rd-notice strong{display:block;font:600 .72rem/1.4 var(--sans);letter-spacing:.12em;text-transform:uppercase;
   color:var(--accent);margin-bottom:.25rem}
 .rd-notice p{margin:0 0 .45em;font:400 .92rem/1.5 var(--sans);color:var(--ink-2)}
-.rd-notice .rd-retry{margin-top:.35rem;font:500 .74rem/1.2 var(--sans);letter-spacing:.04em;background:var(--button);
-  color:var(--button-ink);border:1px solid transparent;border-radius:999px;padding:6px 11px;cursor:pointer}
+.rd-notice .rd-retry{margin-top:.35rem;min-height:38px;font:500 .76rem/1.2 var(--sans);letter-spacing:.04em;background:var(--button);
+  color:var(--button-ink);border:1px solid transparent;border-radius:999px;padding:8px 14px;cursor:pointer}
 .rd-notice .rd-retry:hover{opacity:.9}
 .rd-notice a{color:var(--accent)}
 .rd-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;margin:2.4em 0 .4em;
@@ -522,8 +522,8 @@ html.reader-on{overflow:hidden}
   .reader-shell.open .rd{animation:none}
   .rd-bar{padding:.3rem .4rem .3rem .75rem}
   .rd-inner{padding:18px 18px 48px}
-  .rd-ctl{min-width:1.7rem;height:1.7rem}
-  .rd-ctl.rd-font{min-width:2.35rem}
+  .rd-ctl{min-width:38px;min-height:38px;height:38px;padding:0 .4rem}
+  .rd-ctl.rd-font{min-width:44px}
   .rd-nav{grid-template-columns:minmax(0,1fr)}
   .rd-nav-btn.rd-nav-next{grid-column:auto}
 }
@@ -704,6 +704,7 @@ html.overlay-on,body.overlay-on{overflow:hidden!important}
 .link-btn{background:none;border:0;padding:2px 0;color:var(--ink-2);font:500 .72rem/1.2 var(--sans);cursor:pointer;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:2px}
 .link-btn:hover{color:var(--ink)}
 .page{display:grid;grid-template-columns:240px minmax(0,1fr) 250px;gap:28px;padding:18px 0 26px;border-bottom:2px solid var(--ink);align-items:start}
+.page .center{min-width:0}
 .rail-l{border-right:1px solid var(--rule);padding-right:18px;min-width:0}
 .rail-r{border-left:1px solid var(--rule);padding-left:18px;min-width:0}
 .rail-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font:700 10.5px/1 var(--sans);letter-spacing:.1em;text-transform:uppercase;padding-bottom:6px;border-bottom:2px solid var(--ink);margin:0 0 4px}
@@ -744,10 +745,11 @@ html.overlay-on,body.overlay-on{overflow:hidden!important}
 .rail-r .pod{border-top:1px solid var(--rule);padding:10px 0}
 .rail-r .pod:first-of-type{border-top:0;padding-top:0}
 .rail-r .pod h4{font:600 14.5px/1.2 var(--display);margin:2px 0 4px}
-.rail-r .pod .row{display:flex;justify-content:space-between;align-items:center;margin-top:6px;gap:8px}
+.rail-r .pod .row{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;margin-top:6px;gap:5px 8px}
 .rail-r .pod a,.rail-r .pod .pod-link{font:600 11px/1.3 var(--sans);color:var(--accent);text-decoration:none;background:none;border:0;padding:0;text-align:left;cursor:pointer}
+.rail-r .pod .row a,.rail-r .pod .row .pod-link{white-space:nowrap}
 .rail-r .pod a:hover,.rail-r .pod .pod-link:hover{text-decoration:underline}
-.rail-r .pod .pod-link{font:600 14.5px/1.2 var(--display);color:var(--ink)}
+.rail-r .pod h4 .pod-link{font:600 14.5px/1.2 var(--display);color:var(--ink)}
 .st{display:inline-block;padding:2px 6px;border-radius:4px;font:600 9.5px/1.1 var(--sans);text-transform:uppercase;letter-spacing:.04em}
 .st.ok{background:var(--ok-bg);color:var(--ok)}
 .st.warn{background:var(--warn-bg);color:var(--warn)}
@@ -1129,12 +1131,14 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
   }
   function normItem(it){
     it.kind = it.kind || (it.sidecar && it.sidecar.type === 'podcast' ? 'podcast' : 'article');
+    if (!it.canonical_url && it.url) it.canonical_url = it.url;
     it.ts = itemTs(it);
     if (!it.image) it.image = it.image_url || '';
     if (!it.summary) it.summary = it.excerpt || '';
     return it;
   }
   function isPodcast(it){ return it && (it.kind === 'podcast' || (it.sidecar && it.sidecar.type === 'podcast')); }
+  function isPodcastSection(s){ return !!(s && (s.kind === 'podcasts' || s.kind === 'podcast' || s.id === 'podcasts')); }
   function articleStatus(it){
     var st = it && it.sidecar && it.sidecar.status;
     if (!st) return null;
@@ -2655,7 +2659,7 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
   }
   function thumbLabel(it){
     var src = (it && (it.source || it.section)) || 'DM';
-    return String(src).slice(0, 12).toUpperCase();
+    return String(src).slice(0, 18).toUpperCase();
   }
   function thumbHtml(it, cls, width, height){
     it = it || {};
@@ -2708,7 +2712,7 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
   function pickLead(ed, secs){
     var info = resolveLeadRef(ed);
     if (info && info.it && !isPodcast(info.it) && !isHiddenByGated(info.it)) return info;
-    var newsSecs = secs.filter(function(s){ return s.kind !== 'podcasts' && s.kind !== 'podcast'; });
+    var newsSecs = secs.filter(function(s){ return !isPodcastSection(s); });
     var ordered = newsSecs.slice();
     if (info && info.sec) {
       var rs = ordered.filter(function(s){ return s === info.sec; })[0];
@@ -2778,7 +2782,7 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
   function buildFrontIndex(secs, leadIt){
     var desks = [];
     secs.forEach(function(sec){
-      if (sec.kind === 'podcasts' || sec.kind === 'podcast') return;
+      if (isPodcastSection(sec)) return;
       var items = sec.items.filter(function(it){
         return !isPodcast(it) && !isHiddenByGated(it) && it !== leadIt;
       });
@@ -2945,7 +2949,7 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
       setSafeHtml(content, '<div class="loading">No edition yet &mdash; press <em>Refresh</em> to print one.</div>');
       return;
     }
-    var newsSecs = secs.filter(function(s){ return s.kind !== 'podcasts' && s.kind !== 'podcast'; });
+    var newsSecs = secs.filter(function(s){ return !isPodcastSection(s); });
     var picked = pickLead(ed, secs);
     var leadSec = picked ? picked.sec : null;
     var leadIt = picked ? picked.it : null;
@@ -3010,7 +3014,7 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
       + '</div></aside>';
 
     var desksHtml = renderDesksHtml(ed, leadIt, secondaries);
-    setSafeHtml(content, '<div class="front-page"><div class="page">' + left + center + right + '</div>' + desksHtml + '</div>');
+    setSafeHtml(content, '<div class="front-page"><div class="page">' + left + '<div class="center">' + center + '</div>' + right + '</div>' + desksHtml + '</div>');
     wireThumbFallbacks(content);
     renderWeather(LAST_WEATHER);
     renderRailDiversions();
@@ -3018,7 +3022,7 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
   }
 
   function renderDesksHtml(ed, leadIt, secondaries){
-    var secs = editionSections(ed).filter(function(s){ return s.kind !== 'podcasts' && s.kind !== 'podcast'; });
+    var secs = editionSections(ed).filter(function(s){ return !isPodcastSection(s); });
     if (!secs.length) return '';
     var secItems = (secondaries || []).map(function(x){ return x.it; });
     var h = '<section class="desks" aria-label="Desks">';
@@ -3181,7 +3185,7 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
     var curatedCount = curatedItemsOf(ed).length;
     var h = '<a href="#front" data-route="front">Front</a>';
     secs.forEach(function(sec){
-      if (sec.kind === 'podcasts' || sec.kind === 'podcast') return;
+      if (isPodcastSection(sec)) return;
       h += '<a href="#desk/' + esc(encodeURIComponent(sec.id)) + '" data-route="desk" data-desk-id="' +
         esc(sec.id) + '">' + esc(sec.title || sec.id) + '</a>';
     });
