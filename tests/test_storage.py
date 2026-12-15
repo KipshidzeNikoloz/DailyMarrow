@@ -273,6 +273,27 @@ class SidecarTests(_StorageTestCase):
 
 
 class BacklogTests(_StorageTestCase):
+    def test_skip_task_and_legacy_paywall_reclassification(self):
+        tid = storage.enqueue_task({
+            "type": "article_extract",
+            "payload": {"url": "https://example.com/pw"},
+            "max_attempts": 1,
+        })
+        skipped = storage.skip_task(tid, error="paywalled")
+        self.assertEqual((skipped or {}).get("status"), "skipped")
+        self.assertIsNone((skipped or {}).get("next_attempt_at"))
+        self.assertEqual((storage.get_task(tid) or {}).get("last_error"), "paywalled")
+        self.assertEqual(storage.prune_backlog(max_age_hours=0.000001, keep_ids={"nope"}), 1)
+
+        legacy = storage.enqueue_task({
+            "type": "article_extract",
+            "payload": {"url": "https://example.com/legacy"},
+            "max_attempts": 1,
+        })
+        storage.fail_task(legacy, permanent=True, error="blocked")
+        self.assertEqual(storage.reclassify_legacy_skipped_tasks(), 1)
+        self.assertEqual((storage.get_task(legacy) or {}).get("status"), "skipped")
+
     def test_stale_running_task_is_recovered_or_failed(self):
         task_id = storage.enqueue_task(
             {

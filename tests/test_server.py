@@ -1726,3 +1726,21 @@ def urllib_quote(value: str) -> str:
 
 if __name__ == "__main__":
     unittest.main()
+
+class SkippedTaskTests(ServerTestCase):
+    def test_skipped_tasks_are_not_counted_as_attention(self):
+        cookie, _ = self.login(ADMIN, ADMIN_PW)
+        tid = storage.enqueue_task({
+            "type": "article_extract",
+            "payload": {"url": "https://example.com/skip", "title": "Skip me"},
+            "user_ids": [ADMIN],
+        })
+        storage.skip_task(tid, error="paywalled")
+        r = self.request("GET", "/api/tasks", cookie=cookie)
+        self.assertEqual(r.status, 200, r.body[:300])
+        data = r.json
+        self.assertEqual(data["summary"]["failed"], 0)
+        self.assertEqual(data["summary"]["skipped"], 1)
+        self.assertNotIn(tid, [t["id"] for t in data["tasks"]])
+
+
