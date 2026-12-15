@@ -161,8 +161,10 @@ def _csp_for(target: Path, data: bytes) -> str:
 # --------------------------------------------------------------------------
 
 _read_semaphore = threading.BoundedSemaphore(3)
+_resummarize_semaphore = threading.BoundedSemaphore(2)
 _read_limit_state: dict[str, object] = {"limit": None, "limiter": None}
 _refresh_limit_state: dict[str, object] = {"limit": None, "limiter": None}
+_resummarize_limit_state: dict[str, object] = {"limit": None, "limiter": None}
 _login_limit_state: dict[str, object] = {"limit": None, "limiter": None}
 _limit_lock = threading.Lock()
 
@@ -197,6 +199,10 @@ def _clear_login_failures(ip: str) -> None:
 
 def _refresh_limiter():
     return _limiter_for(_refresh_limit_state, 30)
+
+
+def _resummarize_limiter():
+    return _limiter_for(_resummarize_limit_state, 10)
 
 
 _refresh_lock = threading.Lock()
@@ -2173,6 +2179,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/api/state/read":
             self._handle_state_read(session, payload)
             return
+        if path.startswith("/api/podcast/") and path.endswith("/resummarize"):
+            raw_sid = path[len("/api/podcast/") : -len("/resummarize")]
+            self._handle_podcast_resummarize(session, raw_sid)
+            return
         if path == "/api/tasks/retry":
             if not self._require_admin(session):
                 return
@@ -2446,6 +2456,75 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._json({"ok": False, "error": "Not found."}, 404)
             return
         self._json(sidecar)
+
+    def _handle_podcast_resummarize(self, session: dict, raw_sid: str):
+        uid = session["uid"]
+        is_admin = session.get("role") == "admin"
+        sid = urllib.parse.unquote(raw_sid).lower()
+        if not _HEX_ID_RE.fullmatch(sid):
+            self._json({"ok": False, "error": "Not found."}, 404)
+            return
+        edition = storage.load_user_edition(uid)
+        if not isinstance(edition, dict):
+            edition = _empty_edition(uid)
+        if sid not in _edition_sidecar_ids(edition, "podcast"):
+            self._json({"ok": False, "error": "Forbidden."}, 403)
+            return
+        limiter = _resummarize_limiter()
+        if limiter.exceeded(uid):
+            self._json(
+                {"ok": False, "error": "Too many summary requests. Wait a moment and try again."},
+                429,
+            )
+            return
+        config.sync_ai_runtime()
+        if not str(config.LLM_BASE_URL or "").strip():
+            msg = (
+                "LLM_BASE_URL is not configured. Set an LLM endpoint in Settings -> AI & System."
+                if is_admin
+                else "AI summarization is not configured yet. Ask an administrator to set it up."
+            )
+            self._json({"ok": False, "error": msg, "reason": "llm_unconfigured"}, 400)
+            return
+        if not _resummarize_semaphore.acquire(blocking=False):
+            self._json(
+                {"ok": False, "error": "Another summary regeneration is already running. Try again shortly."},
+                429,
+            )
+            return
+        limiter.record(uid)
+        scope_uid = None if config.SHARED_TRANSCRIPT_CACHE else uid
+        try:
+            updated = podcast_ingest.resummarize_sidecar(sid, user_id=scope_uid)
+        except FileNotFoundError:
+            self._json({"ok": False, "error": "Transcript sidecar not found."}, 404)
+            return
+        except ValueError as exc:
+            self._json({"ok": False, "error": str(exc)}, 409)
+            return
+        except Exception as exc:  # noqa: BLE001
+            raw_msg = " ".join(str(exc).split())
+            if len(raw_msg) > 220:
+                raw_msg = raw_msg[:217] + "..."
+            err = (
+                raw_msg or "AI summarization failed."
+                if is_admin
+                else "Could not regenerate summary right now — ask an admin to check the AI server connection."
+            )
+            self._json({"ok": False, "error": err, "reason": "llm_failed"}, 502)
+            return
+        finally:
+            _resummarize_semaphore.release()
+        try:
+            backlog_worker._patch_podcast_edition(
+                sid,
+                {"canonical_url": updated.get("canonical_url")},
+                sidecar=updated,
+                candidate_users=None if config.SHARED_TRANSCRIPT_CACHE else [uid],
+            )
+        except Exception as exc:  # noqa: BLE001
+            sys.stderr.write(f"post-resummarize edition patch failed: {exc}\n")
+        self._json({"ok": True, "sidecar": updated})
 
     # ---- /read ---------------------------------------------------------
 

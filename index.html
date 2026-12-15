@@ -600,7 +600,17 @@ html.reader-on{overflow:hidden}
 .rd-provenance{font:500 .68rem/1.5 var(--sans);letter-spacing:.1em;text-transform:uppercase;color:var(--ink-2);
   border-bottom:1px solid var(--rule);padding-bottom:.7em;margin:0 0 1.2em}
 .rd-orig{font:500 .86rem/1.4 var(--sans);font-style:normal}
-.tr-briefing{margin:0 0 1.4em;padding-bottom:.3em;border-bottom:1px solid var(--rule)}
+.tr-briefing{margin:0 0 1.4em;padding-bottom:.55em;border-bottom:1px solid var(--rule)}
+.tr-briefing-bar{display:flex;flex-wrap:wrap;align-items:center;gap:.55rem .75rem;margin:.2rem 0 .95rem}
+.tr-regen{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:38px;
+  padding:6px 13px;border:1px solid var(--border);border-radius:999px;background:var(--surface);
+  color:var(--ink-2);font:500 .72rem/1.2 var(--sans);letter-spacing:.05em;text-transform:uppercase;cursor:pointer}
+.tr-regen:hover:not(:disabled){color:var(--ink);border-color:var(--ink)}
+.tr-regen.is-degraded{border-color:var(--accent);color:var(--accent)}
+.tr-regen:disabled{opacity:.6;cursor:wait}
+.tr-regen-msg{font:italic .84rem/1.4 var(--serif);color:var(--ink-2)}
+.tr-regen-msg.err{color:var(--bad)}
+.tr-regen-msg.ok{color:var(--ok)}
 .tr-transcript{margin-top:.2em}
 .tr-summary{font-family:var(--serif);font-style:italic;font-size:calc(var(--rd-fs,1.02rem) * 1.04);line-height:1.6;margin-bottom:1.1em;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .tr-takeaways,.tr-highlights{margin:0 0 1.2em;padding:0;border-top:1px solid var(--rule);padding-top:.8em}
@@ -3795,6 +3805,16 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
     if (trans.model) provBits.push('Transcribed with ' + trans.model);
     var provHtml = '<p class="rd-provenance">' + esc(provBits.join(' \u00b7 ')) + '</p>';
 
+    var stateSid = (it.sidecar && it.sidecar.id) || sidecar.id || '';
+    var canRegen = !!(stateSid && (hasTranscript || (trans.status === 'ok' && trans.full_text && String(trans.full_text).trim())));
+    var digestStatus = (sidecar.digest && sidecar.digest.status) || '';
+    var regenBar = canRegen
+      ? '<div class="tr-briefing-bar"><button type="button" class="tr-regen' +
+        (digestStatus === 'degraded' ? ' is-degraded' : '') +
+        '" id="rdResummarize" data-pod-resummarize="' + esc(stateSid) +
+        '">&#8635; Regenerate AI summary</button>' +
+        '<span class="tr-regen-msg" id="rdResummarizeMsg" role="status"></span></div>'
+      : '';
     var briefing = '';
     if (parts.summary) briefing += '<p class="tr-summary">' + esc(parts.summary) + '</p>';
     if (parts.takeaways.length) {
@@ -3808,7 +3828,7 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
       briefing += '</ol></details>';
     }
     var h = provHtml;
-    if (briefing) h += '<section class="tr-briefing">' + briefing + '</section>';
+    if (briefing || regenBar) h += '<section class="tr-briefing">' + regenBar + briefing + '</section>';
     var notes = absMeta.description || it.excerpt || '';
     if (!hasTranscript) {
       h += '<section class="tr-transcript"><div class="rd-notice" role="status"><strong>' + esc(status.label) + '</strong>' +
@@ -3822,7 +3842,6 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
       rdUpdateProgress();
       return;
     }
-    var stateSid = (it.sidecar && it.sidecar.id) || sidecar.id || '';
     var podState = stateSid ? (POD_UI_STATE[stateSid] = POD_UI_STATE[stateSid] || {q: '', matchesOnly: false, matchIdx: -1, scrollTop: 0})
       : {q: '', matchesOnly: false, matchIdx: -1, scrollTop: 0};
     h += '<section class="tr-transcript" id="trTranscript"><div class="tr-tools">' +
@@ -4221,7 +4240,58 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
 
   rdX.addEventListener('click', rdClose);
   document.getElementById('rbDro').addEventListener('click', rdClose);
+  function syncPodcastDigestItem(target, sidecar, sid){
+    if (!target || !sidecar) return;
+    var dg = sidecar.digest || {};
+    if (dg.executive_summary) target.summary = dg.executive_summary;
+    if (Array.isArray(dg.takeaways)) target.takeaways = dg.takeaways.slice();
+    if (Array.isArray(dg.highlights)) target.highlights = dg.highlights.slice();
+    var sc = Object.assign({}, target.sidecar || {type: 'podcast', id: sid});
+    if (dg.model) sc.summary_source = dg.model;
+    if (dg.status) sc.digest_status = dg.status;
+    target.sidecar = sc;
+  }
+  function rdResummarize(sid, btn){
+    if (!sid || rdKind !== 'podcast') return;
+    var msgEl = document.getElementById('rdResummarizeMsg');
+    if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); btn.textContent = 'Regenerating summary\u2026'; }
+    if (msgEl) { msgEl.className = 'tr-regen-msg'; msgEl.textContent = 'Asking AI server for a fresh digest\u2026'; }
+    var tok = rdToken;
+    apiPost('/api/podcast/' + encodeURIComponent(sid) + '/resummarize', {})
+      .then(function(data){
+        if (!data || !data.ok || !data.sidecar) throw new Error((data && data.error) || 'Could not regenerate summary.');
+        var updated = data.sidecar;
+        podCache['pod:' + sid] = updated;
+        syncPodcastDigestItem(rdCurrentItem, updated, sid);
+        if (lastEdition) {
+          allPodcastsOf(lastEdition).forEach(function(entry){
+            var esid = entry && entry.it && entry.it.sidecar && entry.it.sidecar.id;
+            if (esid && String(esid).toLowerCase() === String(sid).toLowerCase()) {
+              syncPodcastDigestItem(entry.it, updated, sid);
+            }
+          });
+          paintRouteView(CURRENT_ROUTE);
+        }
+        if (tok === rdToken && isOverlayOpen('reader') && rdKind === 'podcast') {
+          renderPodcastBody(updated, rdCurrentItem || {}, null, tok);
+          var freshMsg = document.getElementById('rdResummarizeMsg');
+          if (freshMsg) { freshMsg.className = 'tr-regen-msg ok'; freshMsg.textContent = 'AI summary regenerated.'; }
+          var freshBtn = document.getElementById('rdResummarize');
+          if (freshBtn) freshBtn.focus();
+        }
+      })
+      .catch(function(err){
+        if (btn) { btn.disabled = false; btn.removeAttribute('aria-busy'); btn.textContent = '\u21bb Regenerate AI summary'; }
+        var curMsg = document.getElementById('rdResummarizeMsg');
+        if (curMsg) {
+          curMsg.className = 'tr-regen-msg err';
+          curMsg.textContent = (err && err.message) ? err.message : 'Could not regenerate summary.';
+        }
+      });
+  }
   if (rdContent) rdContent.addEventListener('click', function(e){
+    var regen = e.target && e.target.closest ? e.target.closest('[data-pod-resummarize]') : null;
+    if (regen) { e.preventDefault(); rdResummarize(regen.getAttribute('data-pod-resummarize'), regen); return; }
     var retry = e.target && e.target.closest ? e.target.closest('[data-rd-retry]') : null;
     if (retry) { e.preventDefault(); rdRetry(); return; }
     var go = e.target && e.target.closest ? e.target.closest('[data-rd-go]') : null;

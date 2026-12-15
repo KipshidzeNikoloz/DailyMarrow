@@ -1616,12 +1616,12 @@ def _episode_prompt_context(episode_meta: dict | None) -> str:
     return "; ".join(parts)
 
 
-def summarize_transcript(segments, episode_meta) -> dict:
+def summarize_transcript(segments, episode_meta, *, raise_on_error: bool = False) -> dict:
     """Produce a structured digest from timestamped segments.
 
     Uses ``LLM_BASE_URL`` when configured and falls back deterministically to a
     stdlib extractive summary (``status="degraded"``) on any error or invalid
-    response.
+    response unless ``raise_on_error`` is true.
     """
     config.sync_ai_runtime()
     normalized = _normalize_transcript_input(segments)
@@ -1707,5 +1707,7 @@ def summarize_transcript(segments, episode_meta) -> dict:
             "generated_at": storage.now_iso(),
             **digest,
         }
-    except Exception:  # noqa: BLE001 - any failure degrades safely
+    except Exception:  # noqa: BLE001 - any failure degrades safely unless caller opted in
+        if raise_on_error:
+            raise
         return _extractive_digest(normalized, meta)

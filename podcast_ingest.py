@@ -1041,6 +1041,45 @@ def transcribe_episode(
     return sidecar
 
 
+def resummarize_sidecar(
+    sidecar_id: str,
+    *,
+    user_id: str | None = None,
+) -> dict:
+    """Regenerate the LLM digest for an already-transcribed podcast sidecar."""
+    sidecar = storage.read_podcast_sidecar(sidecar_id)
+    if not isinstance(sidecar, dict):
+        raise FileNotFoundError(f"Podcast sidecar not found: {sidecar_id}")
+    raw_trans = sidecar.get("transcription")
+    trans = raw_trans if isinstance(raw_trans, dict) else {}
+    abs_info = sidecar.get("abs") if isinstance(sidecar.get("abs"), dict) else {}
+    audio_info = sidecar.get("audio") if isinstance(sidecar.get("audio"), dict) else {}
+    duration = float(abs_info.get("duration_seconds") or audio_info.get("duration_seconds") or 0.0)
+    segments = [s for s in (trans.get("segments") or []) if isinstance(s, dict)]
+    full_text = str(trans.get("full_text") or "").strip()
+    if not segments and full_text:
+        segments = [{"start": 0.0, "end": max(0.0, duration), "text": full_text}]
+    if not segments or trans.get("status") not in ("ok", None, ""):
+        raise ValueError("Transcript is not ready yet.")
+    summary_meta = {
+        "duration_seconds": duration,
+        "episode_title": abs_info.get("episode_title") or sidecar.get("title") or "",
+        "show_title": abs_info.get("show_title") or sidecar.get("source") or "",
+    }
+    digest = asr_client.summarize_transcript(segments, summary_meta, raise_on_error=True)
+    # Re-read under the sidecar lock so concurrent writes to other fields are preserved.
+    path = storage.podcast_sidecar_path(sidecar_id)
+    with storage.FileLock(path.with_name(path.name + ".lock")):
+        latest = storage.read_json(path, None)
+        updated = dict(latest) if isinstance(latest, dict) else dict(sidecar)
+        if user_id and not updated.get("user_id"):
+            updated["user_id"] = user_id
+        updated["digest"] = digest
+        storage.atomic_write_json(path, updated)
+    storage._update_podcast_index(updated, user_id=user_id)
+    return updated
+
+
 # --------------------------------------------------------------------------
 # Discovery
 # --------------------------------------------------------------------------
