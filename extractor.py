@@ -193,6 +193,7 @@ def _summary_result(feed_summary: str) -> dict:
         "body_text": text,
         "body_html": body_html,
         "word_count": len(text.split()),
+        "_html_sanitized": True,
     }
 
 
@@ -226,7 +227,7 @@ class _DocumentScanner(html.parser.HTMLParser):
     """Single pass over the HTML collecting meta, title/h1 and JSON-LD."""
 
     def __init__(self) -> None:
-        super().__init__(convert_charrefs=False)
+        super().__init__(convert_charrefs=True)
         self.meta: list[tuple[str, str]] = []
         self.title_parts: list[str] = []
         self.h1_parts: list[str] = []
@@ -426,6 +427,7 @@ def _extract_jsonld(html_text: str, doc: dict | None = None) -> dict | None:
             "body_text": body_text,
             "body_html": _text_to_html(body_text),
             "word_count": len(body_text.split()),
+            "_html_sanitized": True,
         }
     return best
 
@@ -732,24 +734,6 @@ def _node_text(node: _Node) -> str:
     return _clean_inline_text("".join(parts))
 
 
-def _link_text_len(node: _Node) -> int:
-    total = 0
-    stack = [node]
-    while stack:
-        item = stack.pop()
-        if isinstance(item, str):
-            continue
-        if item.dropped:
-            continue
-        if item.tag == "a":
-            total += len(_node_text(item))
-            continue
-        for child in reversed(item.children):
-            if isinstance(child, _Node):
-                stack.append(child)
-    return total
-
-
 def _best_srcset(value: str) -> str:
     best = ""
     best_weight = -1
@@ -1009,16 +993,141 @@ def _serialize_readability(node: _Node, base: str) -> tuple[str, str]:
     return body_text, body_html_raw
 
 
+class _TextMetrics:
+    __slots__ = (
+        "has_content",
+        "length",
+        "leading_ws",
+        "trailing_ws",
+        "semi",
+        "periods",
+        "link_len",
+    )
+
+    def __init__(
+        self,
+        has_content: bool = False,
+        length: int = 0,
+        leading_ws: bool = False,
+        trailing_ws: bool = False,
+        semi: int = 0,
+        periods: int = 0,
+        link_len: int = 0,
+    ) -> None:
+        self.has_content = has_content
+        self.length = length
+        self.leading_ws = leading_ws
+        self.trailing_ws = trailing_ws
+        self.semi = semi
+        self.periods = periods
+        self.link_len = link_len
+
+
+_EMPTY_METRICS = _TextMetrics()
+_WHITESPACE_METRICS = _TextMetrics(False, 0, True, True, 0, 0, 0)
+
+
+def _metrics_from_text(raw: str) -> _TextMetrics:
+    if not raw:
+        return _EMPTY_METRICS
+    tokens = raw.split()
+    if not tokens:
+        return _TextMetrics(False, 0, raw[0].isspace() if raw else False, raw[-1].isspace() if raw else False, 0, 0, 0)
+    length = sum(len(token) for token in tokens) + len(tokens) - 1
+    return _TextMetrics(
+        True,
+        length,
+        bool(raw and raw[0].isspace()),
+        bool(raw and raw[-1].isspace()),
+        raw.count(",") + raw.count(";") + raw.count(":"),
+        raw.count("."),
+        0,
+    )
+
+
+def _combine_metrics(parts: list[_TextMetrics]) -> _TextMetrics:
+    has_content = False
+    length = 0
+    leading_ws = False
+    trailing_ws = False
+    semi = 0
+    periods = 0
+    link_len = 0
+    for part in parts:
+        semi += part.semi
+        periods += part.periods
+        link_len += part.link_len
+        if not has_content and not part.has_content:
+            leading_ws = leading_ws or part.leading_ws
+            trailing_ws = trailing_ws or part.trailing_ws
+            continue
+        if not has_content and part.has_content:
+            has_content = True
+            leading_ws = leading_ws or part.leading_ws
+            trailing_ws = part.trailing_ws
+            length = part.length
+            continue
+        if has_content and not part.has_content:
+            trailing_ws = trailing_ws or part.trailing_ws
+            continue
+        length += part.length + (1 if trailing_ws or part.leading_ws else 0)
+        trailing_ws = part.trailing_ws
+    return _TextMetrics(
+        has_content, length, leading_ws, trailing_ws, semi, periods, link_len
+    )
+
+
+def _compute_node_metrics(root: _Node) -> dict[_Node, _TextMetrics]:
+    cache: dict[_Node, _TextMetrics] = {}
+
+    def visit(node: _Node) -> _TextMetrics:
+        if node.tag == "br":
+            summary = _WHITESPACE_METRICS
+            cache[node] = summary
+            return summary
+        parts: list[_TextMetrics] = []
+        for child in node.children:
+            if isinstance(child, str):
+                parts.append(_metrics_from_text(child))
+            elif isinstance(child, _Node):
+                if child.dropped:
+                    continue
+                parts.append(visit(child))
+        summary = _combine_metrics(parts)
+        if node.tag == "a":
+            summary = _TextMetrics(
+                summary.has_content,
+                summary.length,
+                summary.leading_ws,
+                summary.trailing_ws,
+                summary.semi,
+                summary.periods,
+                summary.length,
+            )
+        cache[node] = summary
+        return summary
+
+    if not root.dropped:
+        visit(root)
+    return cache
+
+
 def _choose_content_node(root: _Node) -> _Node | None:
+    metrics = _compute_node_metrics(root)
     scores: dict[_Node, float] = {}
     for node in _iter_kept_nodes(root):
         if node.tag not in ("p", "pre", "blockquote"):
             continue
-        text = _node_text(node)
-        if not text:
+        metric = metrics.get(node)
+        if metric is None or metric.length <= 0:
             continue
-        punctuation = text.count(",") + text.count(";") + text.count(":")
-        score = 1.0 + punctuation * 0.5 + text.count(".") * 0.25 + min(len(text) / 100.0, 3.0)
+        punctuation = metric.semi
+        score = (
+            1.0
+            + punctuation * 0.5
+            + metric.periods * 0.25
+            + min(metric.length / 100.0, 3.0)
+        )
         parent = node.parent
         if parent is not None and not parent.dropped:
             scores[parent] = scores.get(parent, 0.0) + score
@@ -1031,11 +1140,13 @@ def _choose_content_node(root: _Node) -> _Node | None:
     for node in _iter_kept_nodes(root):
         if node.tag not in ("article", "main", "section", "div", "td", "body", "root"):
             continue
-        total_text = _node_text(node)
-        total_len = len(total_text)
+        metric = metrics.get(node)
+        if metric is None:
+            continue
+        total_len = metric.length
         if total_len < 20:
             continue
-        linked_len = _link_text_len(node)
+        linked_len = metric.link_len
         link_ratio = linked_len / max(1, total_len)
         if link_ratio > 0.65:
             continue
@@ -1109,6 +1220,7 @@ def _extract_readability_stdlib(
         "body_text": body_text,
         "body_html": body_html,
         "word_count": len(body_text.split()),
+        "_html_sanitized": True,
     }
 
 
@@ -1124,17 +1236,8 @@ _LEGACY_CAND_CLASS = re.compile(
 )
 
 
-def _legacy_text_len(node: _Node) -> int:
-    return len(_node_text(node))
-
-
-def _legacy_link_ratio(node: _Node) -> float:
-    total = len(_node_text(node))
-    linked = _link_text_len(node)
-    return linked / max(1, total)
-
-
 def _legacy_find_content(root: _Node) -> _Node | None:
+    metrics = _compute_node_metrics(root)
     all_nodes = list(_iter_kept_nodes(root))
     candidates: list[tuple[int, _Node]] = []
     for node in all_nodes:
@@ -1143,7 +1246,8 @@ def _legacy_find_content(root: _Node) -> _Node | None:
         hint = f"{node.attrs.get('class', '')} {node.attrs.get('id', '')}"
         if not (_LEGACY_CAND_CLASS.search(hint) or node.attrs.get("itemprop") == "articleBody"):
             continue
-        text_len = _legacy_text_len(node)
+        metric = metrics.get(node)
+        text_len = metric.length if metric is not None else 0
         if text_len > 150:
             candidates.append((text_len, node))
     if not candidates:
@@ -1152,7 +1256,8 @@ def _legacy_find_content(root: _Node) -> _Node | None:
             if node.tag != "p" or node.parent is None:
                 continue
             host = node.parent
-            chars = len(_node_text(node))
+            metric = metrics.get(node)
+            chars = metric.length if metric is not None else 0
             current = groups.get(id(host))
             if current is None:
                 groups[id(host)] = (host, chars)
@@ -1160,7 +1265,11 @@ def _legacy_find_content(root: _Node) -> _Node | None:
                 groups[id(host)] = (host, current[1] + chars)
         for host, chars in groups.values():
             if chars > 400:
-                candidates.append((int(chars * (1 - _legacy_link_ratio(host))), host))
+                host_metric = metrics.get(host)
+                total = host_metric.length if host_metric is not None else 0
+                linked = host_metric.link_len if host_metric is not None else 0
+                ratio = linked / max(1, total)
+                candidates.append((int(chars * (1 - ratio)), host))
     if not candidates:
         return None
     return max(candidates, key=lambda item: item[0])[1]
@@ -1199,6 +1308,7 @@ def _extract_dailymarrow_legacy(
         "body_text": body_text,
         "body_html": body_html,
         "word_count": len(body_text.split()),
+        "_html_sanitized": True,
     }
 
 
@@ -1263,6 +1373,7 @@ def _extract_trafilatura(html_text: str, url: str = "", doc: dict | None = None)
         "body_text": body_text,
         "body_html": body_html,
         "word_count": len(body_text.split()),
+        "_html_sanitized": True,
     }
 
 
@@ -1295,12 +1406,20 @@ _PAYWALL_PHRASES = (
 )
 
 
+_SCRIPT_STYLE_RE = re.compile(
+    r"<(script|style)\b[^>]*>.*?</\1\s*>", re.IGNORECASE | re.DOTALL
+)
+
+
 def _has_paywall_marker(html_text: str | None) -> bool:
     if not html_text:
         return False
-    if _PAYWALL_ATTR_RE.search(html_text):
+    # JS bundles and stylesheets often contain paywall-related identifiers or
+    # strings; only real markup/text should trigger a paywall verdict.
+    cleaned = _SCRIPT_STYLE_RE.sub(" ", html_text)
+    if _PAYWALL_ATTR_RE.search(cleaned):
         return True
-    lower = html_text.lower()
+    lower = cleaned.lower()
     return any(phrase in lower for phrase in _PAYWALL_PHRASES)
 
 
@@ -1428,9 +1547,14 @@ def _finish(
     meta = meta or {}
     body_text = _normalize_body_text(selected.get("body_text") or "")
     body_html = selected.get("body_html") or ""
+    already_sanitized = bool(selected.get("_html_sanitized"))
     if body_text and not body_html:
         body_html = _text_to_html(body_text)
-    body_html = security.sanitize_article_html(body_html) if body_html else ""
+        already_sanitized = True
+    if body_html and not already_sanitized:
+        body_html = security.sanitize_article_html(body_html)
+    elif not body_html:
+        body_html = ""
     title_raw = selected.get("title") or meta.get("title") or ""
     byline_raw = selected.get("byline") or meta.get("byline") or ""
     title = _clean_title(str(title_raw))

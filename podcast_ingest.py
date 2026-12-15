@@ -9,24 +9,22 @@ enqueued for ``backlog_worker.py``.
 
 from __future__ import annotations
 
-import contextlib
+import copy
 import datetime
 import hashlib
-import html
 import json
 import math
 import posixpath
 import re
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 from pathlib import Path
 
 import asr_client
 import config
 import security
 import storage
+import text_utils
 
 USER_AGENT = "DailyMarrow+/2.0 (podcast ingest)"
 
@@ -37,6 +35,14 @@ class AudiobookshelfError(RuntimeError):
     def __init__(self, message: str, status: int | None = None):
         super().__init__(message)
         self.status = status
+
+
+class PodcastDiscoveryResult(list):
+    """List of podcast cards that also carries structured ABS errors."""
+
+    def __init__(self, *args, errors=None):
+        super().__init__(*args)
+        self.errors = list(errors or [])
 
 
 # --------------------------------------------------------------------------
@@ -68,27 +74,31 @@ class AudiobookshelfClient:
             headers["Authorization"] = f"Bearer {self.token}"
         if urllib.parse.urlsplit(url).scheme not in ("http", "https"):
             raise AudiobookshelfError(f"unsupported URL scheme for {path}")
-        request = urllib.request.Request(url, headers=headers, method="GET")  # nosec B310  # noqa: S310
+        allow_private = bool(getattr(config, "ABS_ALLOW_PRIVATE_NETWORK", True))
         try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:  # nosec B310  # noqa: S310
-                raw = response.read()
-        except urllib.error.HTTPError as exc:
-            body_preview = ""
-            try:
-                with contextlib.suppress(Exception):
-                    body_preview = exc.read(2048).decode("utf-8", errors="replace").strip()
-            finally:
-                with contextlib.suppress(Exception):
-                    exc.close()
-            message = f"Audiobookshelf HTTP {exc.code} for {path}"
+            result = security.safe_fetch_url(
+                url,
+                timeout=self.timeout,
+                max_bytes=16 * 1024 * 1024,
+                headers=headers,
+                allow_private=allow_private,
+                max_redirects=0,
+            )
+        except security.UnsafeURLError as exc:
+            raise AudiobookshelfError(
+                f"Audiobookshelf request blocked for {path}: {exc}"
+            ) from exc
+        except security.FetchError as exc:
+            raise AudiobookshelfError(
+                f"Audiobookshelf request failed for {path}: {exc}"
+            ) from exc
+        raw = result.body
+        if result.status >= 400:
+            body_preview = raw[:2048].decode("utf-8", errors="replace").strip()
+            message = f"Audiobookshelf HTTP {result.status} for {path}"
             if body_preview:
                 message = f"{message}: {body_preview[:300]}"
-            raise AudiobookshelfError(message, status=exc.code) from exc
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            reason = getattr(exc, "reason", exc)
-            raise AudiobookshelfError(
-                f"Audiobookshelf request failed for {path}: {reason}"
-            ) from exc
+            raise AudiobookshelfError(message, status=result.status)
         try:
             return json.loads(raw.decode("utf-8", errors="replace"))
         except ValueError as exc:
@@ -266,21 +276,11 @@ def build_abs_episode_url(
 
 
 def _clean_text(value) -> str:
-    if value is None:
-        return ""
-    return re.sub(r"\s+", " ", str(value)).strip()
+    return text_utils.clean_text(value)
 
 
 def _strip_html(value) -> str:
-    text = str(value or "")
-    if not text:
-        return ""
-    text = re.sub(r"<br\s*/?>", "\n", text, flags=re.IGNORECASE)
-    text = re.sub(r"</p\s*>", "\n", text, flags=re.IGNORECASE)
-    text = re.sub(r"<[^>]+>", " ", text)
-    text = html.unescape(text)
-    lines = [_clean_text(line) for line in text.splitlines()]
-    return "\n".join(line for line in lines if line).strip()
+    return text_utils.strip_html(value)
 
 
 def _as_list(value) -> list[str]:
@@ -719,11 +719,6 @@ def _update_sidecar_metadata(sidecar: dict, abs_info: dict, audio: dict) -> dict
     sidecar["audio"] = merged_audio
     sidecar.setdefault("schema_version", 1)
     return sidecar
-    merged_audio = dict(current_audio)
-    merged_audio.update(audio)
-    sidecar["audio"] = merged_audio
-    sidecar.setdefault("schema_version", 1)
-    return sidecar
 
 
 def transcribe_episode(
@@ -764,7 +759,7 @@ def transcribe_episode(
             mtime=audio_mtime,
             status="pending",
         )
-        storage.write_podcast_sidecar(sidecar_id, sidecar)
+        storage.write_podcast_sidecar(sidecar_id, sidecar, user_id=user_id)
 
     raw_abs = sidecar.get("abs")
     abs_info: dict = (
@@ -799,7 +794,7 @@ def transcribe_episode(
             if not callable(fallback):
                 raise
             sidecar["digest"] = fallback(transcription.get("segments") or [], summary_meta)
-        storage.write_podcast_sidecar(sidecar_id, sidecar)
+        storage.write_podcast_sidecar(sidecar_id, sidecar, user_id=user_id)
         return sidecar
 
     previous_attempts = int(transcription.get("attempts") or 0)
@@ -860,7 +855,7 @@ def transcribe_episode(
                 "takeaways": [],
                 "highlights": [],
             }
-    storage.write_podcast_sidecar(sidecar_id, sidecar)
+    storage.write_podcast_sidecar(sidecar_id, sidecar, user_id=user_id)
     return sidecar
 
 
@@ -893,6 +888,7 @@ def _cache_lookup(
         relative_path=relative_path,
         library_item_id=library_item_id,
         episode_id=episode_id,
+        user_id=user_id,
     )
     if not record:
         return None
@@ -909,7 +905,7 @@ def _cache_lookup(
         return None
     expected_id = storage.podcast_sidecar_id(str(stored_sha), user_id=user_id)
     sidecar_id = str(record.get("sidecar_id") or "").lower()
-    if sidecar_id and sidecar_id != expected_id.lower():
+    if not sidecar_id or sidecar_id != expected_id.lower():
         return None
     sidecar = storage.read_podcast_sidecar(sidecar_id)
     return sidecar if isinstance(sidecar, dict) else None
@@ -944,19 +940,6 @@ def _enqueue_transcribe_task(
         "relative_path": relative_path,
         "audio_sha256": audio_sha256,
         "episode_meta": dict(episode_meta),
-        "abs": {
-            key: abs_info.get(key)
-            for key in (
-                "library_id",
-                "library_item_id",
-                "episode_id",
-                "show_title",
-                "episode_title",
-                "published_at",
-                "duration_seconds",
-                "description",
-            )
-        },
         **episode_meta,
     }
     try:
@@ -1091,27 +1074,46 @@ def discover_user_podcasts(
     are enqueued with ``type="podcast_transcribe"``.
     """
     settings = settings if isinstance(settings, dict) else {}
+    result = PodcastDiscoveryResult()
     if not abs_token:
-        return []
+        return result
     abs_url = str(settings.get("abs_url") or settings.get("abs_base_url") or "").strip()
     if not abs_url:
-        return []
+        return result
     timeout = _coerce_number(settings.get("abs_timeout")) or 20
     client = AudiobookshelfClient(abs_url, abs_token, timeout=timeout)
+    seen_error_messages: set[str] = set()
+
+    def record_error(exc: Exception, context: str = "") -> None:
+        text = str(exc) or type(exc).__name__
+        if context:
+            text = f"{context}: {text}"
+        if text in seen_error_messages:
+            return
+        seen_error_messages.add(text)
+        result.errors.append(
+            {
+                "feed_url": abs_url,
+                "error": text,
+                "source": "audiobookshelf",
+                "at": storage.now_iso(),
+            }
+        )
 
     library_ids = _library_ids(settings)
     if not library_ids:
         try:
             libraries = client.list_podcast_libraries()
-        except AudiobookshelfError:
-            return []
+        except AudiobookshelfError as exc:
+            record_error(exc, "libraries")
+            return result
         library_ids = [
             str(library.get("id"))
             for library in libraries
             if library.get("id")
         ]
     if not library_ids:
-        return []
+        return result
 
     if budget is None:
         budget = int(config.FETCH_ASR_BUDGET_EPISODES or 0)
@@ -1132,10 +1134,11 @@ def discover_user_podcasts(
     for library_id in library_ids:
         try:
             recent_episodes = client.get_recent_episodes(library_id)
-        except AudiobookshelfError:
+        except AudiobookshelfError as exc:
+            record_error(exc, f"library {library_id}")
             continue
-        except Exception:  # noqa: BLE001 - keep partial results per library
-            _ = None
+        except Exception as exc:  # noqa: BLE001 - keep partial results per library
+            record_error(exc, f"library {library_id}")
             continue
         for recent in recent_episodes:
             if not isinstance(recent, dict):
@@ -1148,15 +1151,47 @@ def discover_user_podcasts(
                     recent.get("itemId"),
                     _nested_get(recent, "libraryItem", "id"),
                 )
+                # Cheap prefilters: when the recent-episode payload already
+                # carries publishedAt and show title, reject it before paying
+                # for an expanded item request.
+                recent_show_title = _first_value(
+                    recent.get("showTitle"),
+                    recent.get("podcastTitle"),
+                    _nested_get(recent, "libraryItem", "media", "metadata", "title"),
+                    _nested_get(recent, "media", "metadata", "title"),
+                )
+                recent_published_epoch, _recent_published_iso = _normalize_published(
+                    _first_value(
+                        recent.get("publishedAt"),
+                        recent.get("published_at"),
+                        recent.get("addedAt"),
+                    )
+                )
+                if (
+                    cutoff is not None
+                    and recent_published_epoch is not None
+                    and recent_published_epoch < cutoff
+                ):
+                    continue
+                if recent_show_title is not None and _clean_text(recent_show_title):
+                    if not _show_allowed(
+                        _clean_text(recent_show_title),
+                        str(tentative_item_id or ""),
+                        allow_filters,
+                        deny_filters,
+                    ):
+                        continue
                 expanded = {}
                 if tentative_item_id:
                     cache_key = str(tentative_item_id)
                     if cache_key not in expanded_cache:
                         try:
                             expanded_cache[cache_key] = client.get_item_expanded(cache_key)
-                        except AudiobookshelfError:
+                        except AudiobookshelfError as exc:
+                            record_error(exc, f"item {cache_key}")
                             expanded_cache[cache_key] = {}
-                        except Exception:  # noqa: BLE001
+                        except Exception as exc:  # noqa: BLE001
+                            record_error(exc, f"item {cache_key}")
                             expanded_cache[cache_key] = {}
                     expanded = expanded_cache[cache_key]
                 raw_episode_id = _first_value(
@@ -1240,8 +1275,10 @@ def discover_user_podcasts(
                 ).hexdigest()
                 sidecar_id = storage.podcast_sidecar_id(missing_key, user_id=user_id)
                 sidecar = storage.read_podcast_sidecar(sidecar_id)
+                had_existing = isinstance(sidecar, dict)
+                before_sidecar = copy.deepcopy(sidecar) if had_existing else None
                 abs_info_full = {**abs_info, "_published_epoch": meta.get("published_epoch")}
-                if not isinstance(sidecar, dict):
+                if not had_existing:
                     sidecar = _make_sidecar(
                         sidecar_id,
                         abs_info_full,
@@ -1256,6 +1293,7 @@ def discover_user_podcasts(
                             else "episode has no audio file path"
                         ),
                     )
+                    storage.write_podcast_sidecar(sidecar_id, sidecar, user_id=user_id)
                 else:
                     _update_sidecar_metadata(
                         sidecar,
@@ -1285,7 +1323,8 @@ def discover_user_podcasts(
                                 "highlights": [],
                             }
                         )
-                storage.write_podcast_sidecar(sidecar_id, sidecar)
+                    if before_sidecar != sidecar:
+                        storage.write_podcast_sidecar(sidecar_id, sidecar, user_id=user_id)
                 cards.append(_build_card(sidecar, settings))
                 continue
 
@@ -1307,6 +1346,7 @@ def discover_user_podcasts(
                 audio_sha = str(cached_sidecar.get("audio", {}).get("sha256") or "")
                 sidecar_id = str(cached_sidecar.get("id") or "").lower()
                 sidecar = cached_sidecar
+                before_sidecar = copy.deepcopy(sidecar)
                 _update_sidecar_metadata(
                     sidecar,
                     abs_info_full,
@@ -1328,6 +1368,7 @@ def discover_user_podcasts(
                 existing = storage.read_podcast_sidecar(sidecar_id)
                 if isinstance(existing, dict):
                     sidecar = existing
+                    before_sidecar = copy.deepcopy(sidecar)
                     _update_sidecar_metadata(
                         sidecar,
                         abs_info_full,
@@ -1349,7 +1390,8 @@ def discover_user_podcasts(
                         mtime=file_mtime,
                         status="pending",
                     )
-                    storage.write_podcast_sidecar(sidecar_id, sidecar)
+                    storage.write_podcast_sidecar(sidecar_id, sidecar, user_id=user_id)
+                    before_sidecar = copy.deepcopy(sidecar)
 
             transcription = sidecar.get("transcription")
             if not isinstance(transcription, dict):
@@ -1406,7 +1448,8 @@ def discover_user_podcasts(
                                 "highlights": [],
                             }
                         )
-                        storage.write_podcast_sidecar(sidecar_id, sidecar)
+                        storage.write_podcast_sidecar(sidecar_id, sidecar, user_id=user_id)
+                        before_sidecar = copy.deepcopy(sidecar)
                     status = (sidecar.get("transcription") or {}).get("status") or "error"
                     if status not in ("ok", "too_large", "missing_audio"):
                         _enqueue_transcribe_task(
@@ -1421,7 +1464,8 @@ def discover_user_podcasts(
                     # Ensure the sidecar records pending while queued.
                     if status != "error":
                         sidecar["transcription"]["status"] = "pending"
-                    storage.write_podcast_sidecar(sidecar_id, sidecar)
+                    if before_sidecar != sidecar:
+                        storage.write_podcast_sidecar(sidecar_id, sidecar, user_id=user_id)
                     _enqueue_transcribe_task(
                         user_id=user_id,
                         sidecar_id=sidecar_id,
@@ -1431,10 +1475,12 @@ def discover_user_podcasts(
                         audio_sha256=audio_sha,
                     )
             else:
-                storage.write_podcast_sidecar(sidecar_id, sidecar)
+                if before_sidecar != sidecar:
+                    storage.write_podcast_sidecar(sidecar_id, sidecar, user_id=user_id)
 
             cards.append(_build_card(sidecar, settings))
         except Exception:  # noqa: BLE001 - never raise for a single bad episode
             _ = None
             continue
-    return cards
+    result.extend(cards)
+    return result

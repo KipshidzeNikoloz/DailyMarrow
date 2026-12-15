@@ -16,6 +16,7 @@ import hashlib
 import html
 import json
 import math
+import os
 import random
 import re
 import sys
@@ -23,6 +24,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from datetime import date as Date
@@ -372,9 +374,29 @@ def sky(d, loc):
 
 # ------------------------------------------------------------------- network
 
-def _get(url, limit):
+class _ValidatingRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Redirect handler that validates every hop before following it."""
+
+    def __init__(self, validator):
+        super().__init__()
+        self._validator = validator
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        target = urllib.parse.urljoin(req.full_url, newurl)
+        if self._validator is not None and not self._validator(target):
+            raise ValueError(f"redirect target not allowed: {target}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _get(url, limit, validate_redirect=None):
+    def _default_validator(target):
+        parts = urllib.parse.urlparse(target)
+        return parts.scheme in ("http", "https") and bool(parts.hostname)
+
+    validator = validate_redirect or _default_validator
+    opener = urllib.request.build_opener(_ValidatingRedirectHandler(validator))
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "*/*"})  # noqa: S310
-    with urllib.request.urlopen(req, timeout=TIMEOUT) as r:  # noqa: S310
+    with opener.open(req, timeout=TIMEOUT) as r:  # noqa: S310
         data = r.read(limit + 1)
     if len(data) > limit:
         raise ValueError("response too large")
@@ -400,7 +422,7 @@ def _text(s, limit=400):
 
 # --------------------------------------------------------------- image store
 
-IMG_RE = re.compile(r"^[0-9a-f]{40}\.(png|jpg|gif|webp)$")
+IMG_RE = re.compile(r"^[0-9a-f]{40,64}\.(png|jpg|gif|webp)$")
 _img_lock = threading.Lock()
 _pruned = [None]
 
@@ -443,16 +465,22 @@ def save_image(url, img_dir):
         for ext in ("png", "jpg", "gif", "webp"):
             p = img_dir / (f"{name}.{ext}")
             if p.is_file():
-                kind = _image_kind(p.read_bytes()[:65536])
+                with open(p, "rb") as fh:
+                    kind = _image_kind(fh.read(65536))
                 return {"src": "/diversions/img/" + p.name,
                         "w": kind[1] if kind else None, "h": kind[2] if kind else None}
-    data = _get(url, MAX_IMAGE)
+
+    def _image_redirect_ok(target):
+        parts = urllib.parse.urlparse(target)
+        return parts.scheme == "https" and parts.hostname in IMAGE_HOSTS
+
+    data = _get(url, MAX_IMAGE, validate_redirect=_image_redirect_ok)
     kind = _image_kind(data)
     if not kind:
         raise ValueError(f"not a picture: {url}")
     img_dir.mkdir(parents=True, exist_ok=True)
     p = img_dir / (f"{name}.{kind[0]}")
-    tmp = p.with_suffix(".part")
+    tmp = p.with_name(f"{p.name}.tmp.{os.getpid()}.{uuid.uuid4().hex[:8]}")
     tmp.write_bytes(data)
     tmp.replace(p)
     return {"src": "/diversions/img/" + p.name, "w": kind[1], "h": kind[2]}

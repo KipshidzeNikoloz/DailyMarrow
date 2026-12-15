@@ -24,7 +24,6 @@ import podcast_ingest
 import security
 import storage
 
-_EDITION_PATCH_LOCK = threading.Lock()
 BACKLOG_RETENTION_HOURS = 48.0
 
 
@@ -94,33 +93,37 @@ def _patch_editions(
         path = storage.user_edition_path(uid)
         if not path.is_file():
             continue
-        with _EDITION_PATCH_LOCK:
-            edition = storage.load_user_edition(uid)
-            if not isinstance(edition, dict):
-                continue
-            changed = False
-            for section in edition.get("sections") or []:
-                if not isinstance(section, dict):
+        changed = False
+        try:
+            with storage.locked_json(path, {}) as (edition, save):
+                if not isinstance(edition, dict) or not edition:
                     continue
-                for item in section.get("items") or []:
-                    if not isinstance(item, dict):
+                for section in edition.get("sections") or []:
+                    if not isinstance(section, dict):
                         continue
-                    if _item_matches(item, sidecar_id, canonical_url, kind) and updater(item):
-                        changed = True
-            curated_raw = edition.get("curated")
-            if isinstance(curated_raw, dict):
-                for item in curated_raw.get("items") or []:
-                    if not isinstance(item, dict):
-                        continue
-                    if _item_matches(item, sidecar_id, canonical_url, kind) and updater(item):
-                        changed = True
-            if changed:
-                edition["stats"] = news_fetch._compute_stats(
-                    edition.get("sections") or [],
-                    edition.get("feed_errors") or [],
-                )
-                storage.save_user_edition(uid, edition)
-                patched.append(uid)
+                    for item in section.get("items") or []:
+                        if not isinstance(item, dict):
+                            continue
+                        if _item_matches(item, sidecar_id, canonical_url, kind) and updater(item):
+                            changed = True
+                curated_raw = edition.get("curated")
+                if isinstance(curated_raw, dict):
+                    for item in curated_raw.get("items") or []:
+                        if not isinstance(item, dict):
+                            continue
+                        if _item_matches(item, sidecar_id, canonical_url, kind) and updater(item):
+                            changed = True
+                if changed:
+                    edition["stats"] = news_fetch._compute_stats(
+                        edition.get("sections") or [],
+                        edition.get("feed_errors") or [],
+                    )
+                    save()
+        except Exception as exc:  # noqa: BLE001 - one bad edition must not stop others
+            sys.stderr.write(f"could not patch edition for {uid}: {exc}\n")
+            continue
+        if changed:
+            patched.append(uid)
     return patched
 
 
@@ -300,12 +303,25 @@ def _patch_podcast_edition(
                 or _origin_url(item.get("canonical_url"))
             )
             card = podcast_ingest.build_card(
-                sidecar, {"abs_public_url": public_url}
+                sidecar, {"abs_public_url": public_url, "abs_url": public_url}
             )
+            for key in (
+                "id",
+                "kind",
+                "title",
+                "source",
+                "published_at",
+                "duration_seconds",
+                "read_time_minutes",
+                "canonical_url",
+                "abs",
+                "summary",
+                "takeaways",
+                "highlights",
+            ):
+                if key in card:
+                    item[key] = card[key]
             item["summary"] = card["summary"] or item.get("summary") or ""
-            item["takeaways"] = card["takeaways"]
-            item["highlights"] = card["highlights"]
-            item["read_time_minutes"] = card["read_time_minutes"]
             sc = dict(card["sidecar"])
             if status_override:
                 sc["status"] = status_override
@@ -379,7 +395,7 @@ def _process_podcast_task(task: dict) -> dict:
         err = str(transcription.get("last_error") or f"transcription status {tstatus}")
         return {"outcome": "transient", "error": err}
 
-    storage.write_podcast_sidecar(sidecar_id, sidecar)
+    # transcribe_episode() already persisted the sidecar (and its index entry).
     _patch_podcast_edition(sidecar_id, payload, sidecar=sidecar, candidate_users=users)
     return {"outcome": "success"}
 
@@ -401,21 +417,31 @@ def _execute_claimed(task: dict, now=None) -> dict:
         return {"outcome": "transient", "error": f"{type(exc).__name__}: {exc}"}
 
 
-def _run_group(task_type: str, tasks: list[dict], concurrency: int, now=None):
-    if not tasks:
-        return []
-    max_workers = max(1, min(int(concurrency or 1), len(tasks)))
-    outcomes = []
-    with ThreadPoolExecutor(max_workers=max_workers) as ex:
-        futs = {ex.submit(_execute_claimed, task, now): task for task in tasks}
-        for fut in as_completed(futs):
-            task = futs[fut]
-            try:
-                result = fut.result()
-            except Exception as exc:
-                result = {"outcome": "transient", "error": f"{type(exc).__name__}: {exc}"}
-            outcomes.append((task, result))
-    return outcomes
+def _commit_task_result(task: dict, result: dict, summary: dict) -> None:
+    task_type = str(task.get("type") or "")
+    if task_type not in summary:
+        task_type = "article_extract"
+    outcome = result.get("outcome")
+    summary["processed"] += 1
+    summary[task_type]["claimed"] = summary[task_type].get("claimed", 0) + 1
+    if outcome == "success":
+        storage.complete_task(task["id"])
+        summary["completed"] += 1
+        summary[task_type]["completed"] += 1
+    elif outcome == "permanent":
+        err = str(result.get("error") or "permanent failure")
+        storage.fail_task(task["id"], permanent=True, error=err)
+        summary["failed"] += 1
+        summary["permanent_failed"] += 1
+        summary[task_type]["failed"] += 1
+        summary["errors"].append(err)
+    else:
+        err = str(result.get("error") or "transient failure")
+        storage.fail_task(task["id"], error=err)
+        summary["failed"] += 1
+        summary["retried"] += 1
+        summary[task_type]["failed"] += 1
+        summary["errors"].append(err)
 
 
 def run_once(now=None) -> dict:
@@ -436,12 +462,7 @@ def run_once(now=None) -> dict:
     except Exception as exc:
         summary["errors"].append(str(exc))
     try:
-        try:
-            size = int(storage.queue_size())
-        except Exception:
-            size = 1
-        limit = max(1, size)
-        claimed = storage.claim_due_tasks(limit=limit, now=now)
+        claimed = storage.claim_due_tasks(limit=None, now=now)
     except Exception as exc:
         summary["errors"].append(str(exc))
         return summary
@@ -469,41 +490,42 @@ def run_once(now=None) -> dict:
         summary["permanent_failed"] += 1
         summary["errors"].append(err)
 
-    article_outcomes = _run_group(
-        "article_extract", groups["article_extract"],
-        int(config.WORKER_EXTRACT_CONCURRENCY), now=now,
-    )
-    podcast_outcomes = _run_group(
-        "podcast_transcribe", groups["podcast_transcribe"],
-        int(config.WORKER_ASR_CONCURRENCY), now=now,
-    )
-
-    for task_type, outcomes in (
-        ("article_extract", article_outcomes),
-        ("podcast_transcribe", podcast_outcomes),
-    ):
-        for task, result in outcomes:
-            outcome = result.get("outcome")
-            summary["processed"] += 1
-            summary[task_type]["claimed"] = summary[task_type].get("claimed", 0) + 1
-            if outcome == "success":
-                storage.complete_task(task["id"])
-                summary["completed"] += 1
-                summary[task_type]["completed"] += 1
-            elif outcome == "permanent":
-                err = str(result.get("error") or "permanent failure")
-                storage.fail_task(task["id"], permanent=True, error=err)
-                summary["failed"] += 1
-                summary["permanent_failed"] += 1
-                summary[task_type]["failed"] += 1
-                summary["errors"].append(err)
-            else:
-                err = str(result.get("error") or "transient failure")
-                storage.fail_task(task["id"], error=err)
-                summary["failed"] += 1
-                summary["retried"] += 1
-                summary[task_type]["failed"] += 1
-                summary["errors"].append(err)
+    article_tasks = groups["article_extract"]
+    podcast_tasks = groups["podcast_transcribe"]
+    executors = []
+    future_map: dict = {}
+    try:
+        if article_tasks:
+            ex_article = ThreadPoolExecutor(
+                max_workers=max(
+                    1, min(int(config.WORKER_EXTRACT_CONCURRENCY or 1), len(article_tasks))
+                )
+            )
+            executors.append(ex_article)
+            for task in article_tasks:
+                future_map[ex_article.submit(_execute_claimed, task, now)] = task
+        if podcast_tasks:
+            ex_podcast = ThreadPoolExecutor(
+                max_workers=max(
+                    1, min(int(config.WORKER_ASR_CONCURRENCY or 1), len(podcast_tasks))
+                )
+            )
+            executors.append(ex_podcast)
+            for task in podcast_tasks:
+                future_map[ex_podcast.submit(_execute_claimed, task, now)] = task
+        for fut in as_completed(future_map):
+            task = future_map[fut]
+            try:
+                result = fut.result()
+            except Exception as exc:  # noqa: BLE001
+                result = {
+                    "outcome": "transient",
+                    "error": f"{type(exc).__name__}: {exc}",
+                }
+            _commit_task_result(task, result, summary)
+    finally:
+        for executor in executors:
+            executor.shutdown(wait=True)
     return summary
 
 
