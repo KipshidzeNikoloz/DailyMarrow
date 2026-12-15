@@ -995,9 +995,33 @@ def _probe_with_draft(kind: str, payload: dict | None) -> dict:
             setattr(config, attr, value)
 
 
+def _episode_trace_keys(
+    abs_info: dict,
+    show_title: str,
+    title: str,
+    sid: str,
+    remote_path: str,
+) -> list[tuple]:
+    keys: list[tuple] = []
+    item_id = str(abs_info.get("library_item_id") or "").strip()
+    ep_id = str(abs_info.get("episode_id") or "").strip()
+    if item_id and ep_id:
+        keys.append(("abs", item_id, ep_id))
+    norm_title = title.strip().lower()
+    norm_show = show_title.strip().lower()
+    if norm_title:
+        keys.append(("title", norm_show, norm_title))
+    if sid:
+        keys.append(("sid", sid))
+    if remote_path:
+        keys.append(("path", remote_path))
+    return keys
+
+
 def _podcast_mapping_traces(uid: str, limit: int = 5) -> list[dict]:
     candidates: list[tuple[str, str, str]] = []
-    seen: set[tuple[str, str]] = set()
+    seen_keys: set[tuple] = set()
+    edition_has_podcasts = False
     edition = storage.load_user_edition(uid)
     if isinstance(edition, dict):
         sections = edition.get("sections")
@@ -1020,31 +1044,35 @@ def _podcast_mapping_traces(uid: str, limit: int = 5) -> list[dict]:
                     )
                     if not is_podcast:
                         continue
+                    edition_has_podcasts = True
                     sid = str(sc.get("id") or "").lower()
                     sidecar = storage.read_podcast_sidecar(sid) if sid else None
                     title = str(item.get("title") or "")
                     show_title = str(item.get("source") or "")
                     remote_path = ""
+                    abs_info = item.get("abs")
+                    abs_info = abs_info if isinstance(abs_info, dict) else {}
                     if isinstance(sidecar, dict):
-                        abs_info = sidecar.get("abs")
-                        abs_info = abs_info if isinstance(abs_info, dict) else {}
+                        sc_abs = sidecar.get("abs")
+                        if isinstance(sc_abs, dict):
+                            abs_info = sc_abs
                         audio_info = sidecar.get("audio")
                         audio_info = audio_info if isinstance(audio_info, dict) else {}
                         title = title or str(abs_info.get("episode_title") or "")
                         show_title = show_title or str(abs_info.get("show_title") or "")
                         remote_path = str(audio_info.get("remote_path") or "")
-                    key = (sid, remote_path)
-                    if key in seen:
+                    keys = _episode_trace_keys(abs_info, show_title, title, sid, remote_path)
+                    if any(k in seen_keys for k in keys):
                         continue
-                    seen.add(key)
+                    seen_keys.update(keys)
                     candidates.append((title, show_title, remote_path))
                     if len(candidates) >= limit:
                         break
                 if len(candidates) >= limit:
                     break
-    if len(candidates) < limit:
+    if not edition_has_podcasts and len(candidates) < limit:
         directory = storage.podcast_store_dir()
-        entries: list[tuple[int, Path]] = []
+        entries: list[tuple[int, int, dict]] = []
         try:
             files = list(directory.glob("*.json"))
         except OSError:
@@ -1053,33 +1081,33 @@ def _podcast_mapping_traces(uid: str, limit: int = 5) -> list[dict]:
             if path.name == "index.json":
                 continue
             try:
-                entries.append((path.stat().st_mtime_ns, path))
+                mtime_ns = path.stat().st_mtime_ns
             except OSError:
                 continue
-        entries.sort(key=lambda pair: pair[0], reverse=True)
-        for _mtime, path in entries:
-            if len(candidates) >= limit:
-                break
             sidecar = storage.read_json(path, None)
             if not isinstance(sidecar, dict):
                 continue
+            audio_info = sidecar.get("audio")
+            audio_info = audio_info if isinstance(audio_info, dict) else {}
+            has_remote = 1 if str(audio_info.get("remote_path") or "").strip() else 0
+            entries.append((has_remote, mtime_ns, sidecar))
+        entries.sort(key=lambda pair: (pair[0], pair[1]), reverse=True)
+        for _has_remote, _mtime, sidecar in entries:
+            if len(candidates) >= limit:
+                break
             abs_info = sidecar.get("abs")
             abs_info = abs_info if isinstance(abs_info, dict) else {}
             audio_info = sidecar.get("audio")
             audio_info = audio_info if isinstance(audio_info, dict) else {}
-            sid = str(sidecar.get("id") or path.stem).lower()
+            sid = str(sidecar.get("id") or "").lower()
+            title = str(abs_info.get("episode_title") or "")
+            show_title = str(abs_info.get("show_title") or "")
             remote_path = str(audio_info.get("remote_path") or "")
-            key = (sid, remote_path)
-            if key in seen:
+            keys = _episode_trace_keys(abs_info, show_title, title, sid, remote_path)
+            if any(k in seen_keys for k in keys):
                 continue
-            seen.add(key)
-            candidates.append(
-                (
-                    str(abs_info.get("episode_title") or ""),
-                    str(abs_info.get("show_title") or ""),
-                    remote_path,
-                )
-            )
+            seen_keys.update(keys)
+            candidates.append((title, show_title, remote_path))
     traces: list[dict] = []
     remote_prefix = config.ABS_REMOTE_MEDIA_PREFIX
     local_mount = config.ABS_LOCAL_MEDIA_DIR
