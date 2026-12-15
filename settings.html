@@ -18,26 +18,38 @@
 <style>
 @font-face{font-family:'Fraunces';src:url('/fonts/Fraunces.woff2') format('woff2');font-weight:100 900;font-style:normal;font-display:swap}
 @font-face{font-family:'Fraunces';src:url('/fonts/Fraunces-Italic.woff2') format('woff2');font-weight:100 900;font-style:italic;font-display:swap}
+@font-face{font-family:'Newsreader';src:url('/fonts/Newsreader.woff2') format('woff2');font-weight:200 800;font-style:normal;font-display:swap}
+@font-face{font-family:'Newsreader';src:url('/fonts/Newsreader-Italic.woff2') format('woff2');font-weight:200 800;font-style:italic;font-display:swap}
 
-/* same tokens as the front page */
+/* unified editorial tokens */
 :root{
-  --bg:#efeeea;--bg-2:#f7f6f3;--ink:#1a1a18;--ink-2:#5f5c56;--rule:#d8d5cd;
-  --accent:#7d6320;--button:#1a1a18;--button-ink:#f7f6f3;--bad:#a3301f;
-  --ghost:rgba(26,26,24,.22);--shadow:rgba(26,26,24,.2);
-  --serif:'Fraunces',Georgia,'Times New Roman',serif;
+  --bg:#F2EFE9;--bg-2:#FAF8F4;--surface:var(--bg-2);--surface-sunken:#E8E3D9;
+  --ink:#1F1D1A;--ink-2:#5E5951;--ink-3:#756F65;--rule:#D6D0C5;--rule-strong:#B8B1A3;
+  --ghost:rgba(31, 29, 26, .20);--shadow:rgba(31, 29, 26, .14);
+  --accent:#735619;--accent-soft:rgba(115, 86, 25, .10);--button:#1F1D1A;--button-ink:#FAF8F4;
+  --ok:#2B623C;--ok-bg:rgba(43, 98, 60, .10);--warn:#915B12;--warn-bg:rgba(145, 91, 18, .10);--bad:#A62B21;--bad-bg:rgba(166, 43, 33, .09);
+  --dv-paper:#FBF8F2;--dv-hit:#3B6B32;--dv-near:#8D6412;--dv-miss:#59554E;--dv-tile-ink:#FAF8F4;--dv-lit:#EFE9D6;--dv-dark:#3B3833;
+  --display:'Fraunces',Georgia,'Times New Roman',serif;
+  --serif:'Newsreader',Georgia,'Times New Roman',serif;
   --sans:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;
   --gutter:clamp(16px,5vw,48px);
 }
 :root[data-theme="dark"]{
-  --bg:#0a0908;--bg-2:#13110e;--ink:#f0ede4;--ink-2:#a8a295;--rule:#2b2723;
-  --accent:#c9a24a;--button:#daa520;--button-ink:#0a0908;--bad:#e0806f;
-  --ghost:rgba(240,237,228,.24);--shadow:rgba(0,0,0,.55);
+  --bg:#151412;--bg-2:#1E1C19;--surface:var(--bg-2);--surface-sunken:#100F0D;
+  --ink:#E6E1D6;--ink-2:#A69F92;--ink-3:#7D766A;--rule:#33302A;--rule-strong:#46413A;
+  --ghost:rgba(230, 225, 214, .22);--shadow:rgba(0, 0, 0, .45);
+  --accent:#D4AC57;--accent-soft:rgba(212, 172, 87, .14);--button:#D4AC57;--button-ink:#151412;
+  --ok:#6FB584;--ok-bg:rgba(111, 181, 132, .14);--warn:#E2A952;--warn-bg:rgba(226, 169, 82, .14);--bad:#EE887C;--bad-bg:rgba(238, 136, 124, .14);
+  --dv-paper:#CFC9BC;--dv-hit:#3B6B32;--dv-near:#8D6412;--dv-miss:#403C36;--dv-tile-ink:#FAF8F4;--dv-lit:#E6DFC5;--dv-dark:#2B2823;
 }
 @media (prefers-color-scheme:dark){
   :root:not([data-theme]){
-    --bg:#0a0908;--bg-2:#13110e;--ink:#f0ede4;--ink-2:#a8a295;--rule:#2b2723;
-    --accent:#c9a24a;--button:#daa520;--button-ink:#0a0908;--bad:#e0806f;
-    --ghost:rgba(240,237,228,.24);--shadow:rgba(0,0,0,.55);
+    --bg:#151412;--bg-2:#1E1C19;--surface:var(--bg-2);--surface-sunken:#100F0D;
+    --ink:#E6E1D6;--ink-2:#A69F92;--ink-3:#7D766A;--rule:#33302A;--rule-strong:#46413A;
+    --ghost:rgba(230, 225, 214, .22);--shadow:rgba(0, 0, 0, .45);
+    --accent:#D4AC57;--accent-soft:rgba(212, 172, 87, .14);--button:#D4AC57;--button-ink:#151412;
+    --ok:#6FB584;--ok-bg:rgba(111, 181, 132, .14);--warn:#E2A952;--warn-bg:rgba(226, 169, 82, .14);--bad:#EE887C;--bad-bg:rgba(238, 136, 124, .14);
+    --dv-paper:#CFC9BC;--dv-hit:#3B6B32;--dv-near:#8D6412;--dv-miss:#403C36;--dv-tile-ink:#FAF8F4;--dv-lit:#E6DFC5;--dv-dark:#2B2823;
   }
 }
 :root[data-theme="light"]{color-scheme:light}
@@ -49,24 +61,30 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--sans);
   -webkit-font-smoothing:antialiased;overflow-x:clip}
 a{color:inherit;text-underline-offset:.18em;text-decoration-thickness:1px}
 :focus-visible{outline:2px solid var(--ink);outline-offset:3px;border-radius:4px}
-h1,h2,h3{font-family:var(--serif);font-weight:400;margin:0;letter-spacing:-.01em}
+::selection{background:var(--accent-soft)}
+h1,h2,h3{font-family:var(--display);font-weight:400;margin:0;letter-spacing:-.01em}
 p{margin:0}
 [hidden]{display:none!important}
 
-.wrap{width:100%;max-width:1000px;margin:0 auto;padding-inline:var(--gutter)}
-header.bar{display:flex;align-items:center;justify-content:space-between;gap:16px;
-  padding-top:max(20px,env(safe-area-inset-top));padding-bottom:18px}
-.brand{font-family:var(--serif);font-size:clamp(1.45rem,3.4vw,2.1rem);font-weight:600;line-height:1;
+.wrap{width:100%;max-width:1180px;margin:0 auto;padding-inline:var(--gutter)}
+.settings-main{max-width:60rem;margin:0 auto}
+header.masthead{display:flex;flex-direction:column;gap:12px;
+  padding-top:max(20px,env(safe-area-inset-top));padding-bottom:14px}
+.masthead-rail{display:flex;align-items:center;justify-content:space-between;gap:10px 16px;flex-wrap:wrap}
+.rail-left{display:flex;align-items:center;min-width:0;flex:1 1 auto}
+.masthead-plate{display:flex;justify-content:center;padding:2px 0 12px}
+.brand{font-family:var(--display);font-size:clamp(1.45rem,3.4vw,2.1rem);font-weight:600;line-height:1;
   font-variation-settings:"opsz" 144,"SOFT" 0;letter-spacing:-.02em;text-decoration:none}
 .brand .sub{font-weight:400;font-style:italic}
-.bar-right{display:flex;align-items:center;gap:14px;flex:none}
+.bar-right{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap;justify-content:flex-end;max-width:100%;min-width:0}
 .bar-right a,.linkish{font-size:.9rem;color:var(--ink-2);text-decoration:none;background:none;border:0;
   cursor:pointer;padding:0;font-family:var(--sans)}
 .bar-right a:hover,.linkish:hover{color:var(--ink);text-decoration:underline}
+@media (max-width:640px){.masthead-plate{justify-content:flex-start}}
 
 .dateline{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;
-  border-top:2px solid var(--ink);border-bottom:1px solid var(--rule);padding:.55rem 0 .6rem;
-  font:italic .95rem/1.4 var(--serif);color:var(--ink-2)}
+  border-top:3px double var(--ink);border-bottom:1px solid var(--rule);padding:.55rem 0 .6rem;
+  font:italic .95rem/1.4 var(--serif);color:var(--ink-2);font-variant-numeric:tabular-nums}
 .dateline .mid{font-style:normal;font-weight:600;letter-spacing:.02em;text-transform:uppercase;
   font-size:.9rem;color:var(--ink)}
 
@@ -80,6 +98,10 @@ header.bar{display:flex;align-items:center;justify-content:space-between;gap:16p
   cursor:pointer;text-decoration:none}
 .button:hover{opacity:.9}
 .button:disabled{opacity:.45;cursor:wait}
+:root[data-theme="dark"] .button.danger:disabled{color:var(--ink-2);border-color:var(--rule);opacity:1;cursor:not-allowed}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme]) .button.danger:disabled{color:var(--ink-2);border-color:var(--rule);opacity:1;cursor:not-allowed}
+}
 .button.ghost{background:transparent;color:var(--ink);border-color:var(--ghost)}
 .button.small{padding:7px 13px;border-radius:999px;font-size:.84rem}
 .theme-toggle{width:38px;height:38px;padding:0;border:0;border-radius:10px;background:transparent;
@@ -131,10 +153,10 @@ input.bad{border-color:var(--bad)}
 .msg.ok{color:var(--accent)}
 
 /* ── desks (sections) ── */
-.desk{border-top:1px solid var(--ink);padding:16px 0 20px;margin-top:6px}
+.desk{border-top:1px solid var(--ink);padding:20px 0 28px;margin-top:10px}
 .desk-head{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.2fr) minmax(0,1fr) minmax(0,.8fr) auto;
   gap:12px;align-items:end}
-.desk-head .title input{font:500 1.15rem/1.2 var(--serif)}
+.desk-head .title input{font:500 1.15rem/1.2 var(--display)}
 .desk-tools{display:flex;gap:4px;padding-bottom:4px}
 .icon{width:32px;height:32px;border:1px solid var(--rule);border-radius:50%;background:transparent;
   color:var(--ink-2);font:400 .95rem/1 var(--sans);cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
@@ -142,8 +164,8 @@ input.bad{border-color:var(--bad)}
 .icon:disabled{opacity:.3;cursor:default}
 .icon.del:hover{color:var(--bad);border-color:var(--bad)}
 .feeds{margin-top:14px;border-top:1px solid var(--rule)}
-.feed{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,2.3fr) 5.5rem minmax(0,1fr) auto;gap:10px;
-  align-items:center;padding:8px 0;border-bottom:1px solid var(--rule)}
+.feed{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,2.3fr) 5.5rem minmax(0,1fr) auto;gap:12px;
+  align-items:center;padding:12px 0;border-bottom:1px solid var(--rule)}
 .feed input{padding:.45rem .55rem;font-size:.9rem}
 .feed .err{grid-column:1 / -1;font:italic .85rem/1.4 var(--serif);color:var(--bad);overflow-wrap:anywhere}
 .feeds-head{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,2.3fr) 5.5rem minmax(0,1fr) 32px;gap:10px;
@@ -195,19 +217,19 @@ input.bad{border-color:var(--bad)}
 .tab:hover{color:var(--ink);border-color:var(--rule)}
 .tab[aria-selected="true"]{color:var(--ink);border-color:var(--accent);background:var(--bg-2)}
 .linkish.inline{font:inherit;color:var(--ink);text-decoration:underline;text-decoration-color:var(--accent)}
-.sub-h{font:600 1.1rem/1.2 var(--serif);margin-bottom:.4rem}
+.sub-h{font:600 1.1rem/1.2 var(--display);margin-bottom:.4rem}
 
 /* ── categories: order and on/off ── */
 .cats{list-style:none;margin:14px 0 0;padding:0;border-top:1px solid var(--rule)}
 .cat{border-bottom:1px solid var(--rule);background:var(--bg)}
-.cat-row{display:flex;align-items:center;gap:10px;padding:8px 0;min-width:0}
+.cat-row{display:flex;align-items:center;gap:12px;padding:12px 0;min-width:0}
 .grip{flex:none;width:34px;height:34px;border:0;border-radius:8px;background:none;color:var(--ink-2);
   font:400 1.2rem/1 var(--sans);cursor:grab;touch-action:none;display:inline-flex;align-items:center;justify-content:center}
 .grip:hover,.grip:focus-visible{color:var(--ink);background:var(--bg-2)}
 .grip-sample{font-family:var(--sans);font-style:normal}
 .cat-on{display:flex;align-items:center;gap:10px;flex:1 1 auto;min-width:0;cursor:pointer}
 .cat-on input{flex:none;width:17px;height:17px;margin:0;accent-color:var(--accent);cursor:pointer}
-.cat-title{font:500 1.05rem/1.25 var(--serif);overflow-wrap:anywhere}
+.cat-title{font:500 1.05rem/1.25 var(--display);overflow-wrap:anywhere}
 .cat-tag{font:italic .85rem/1.3 var(--serif);color:var(--ink-2)}
 .cat-meta{flex:none;font-size:.82rem;color:var(--ink-2);font-variant-numeric:tabular-nums}
 .cat.off .cat-title,.cat.off .cat-meta{color:var(--ink-2);text-decoration:line-through;text-decoration-color:var(--rule)}
@@ -261,9 +283,9 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
 /* ── Daily Marrow+: account, Audiobookshelf, admin accounts ── */
 .acct{display:inline-flex;align-items:center;gap:7px;min-width:0;max-width:13rem;font:500 .86rem/1.1 var(--sans)}
 .acct-who{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.acct-role{font-size:.64rem;letter-spacing:.1em;text-transform:uppercase;color:var(--accent);border:1px solid var(--accent);border-radius:999px;padding:2px 7px}
+.acct-role{font-size:.72rem;letter-spacing:.08em;font-variant:small-caps;text-transform:none;color:var(--accent);border:1px solid var(--accent);border-radius:999px;padding:2px 7px}
 .account-box{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;border:1px solid var(--rule);background:var(--bg-2);padding:14px 16px;border-radius:10px}
-.account-box strong{font:600 1.05rem/1.3 var(--serif)}
+.account-box strong{font:600 1.05rem/1.3 var(--display)}
 .account-box .role{font:500 .68rem/1.4 var(--sans);letter-spacing:.1em;text-transform:uppercase;color:var(--accent);border:1px solid var(--accent);border-radius:999px;padding:2px 8px}
 .abs-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 24px}
 .abs-grid .wide{grid-column:1 / -1}
@@ -300,20 +322,26 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
 </head>
 <body>
 <div class="wrap">
-  <header class="bar">
-    <a class="brand" href="/" aria-label="Daily Marrow+">Daily <span class="sub">Marrow+</span></a>
-    <div class="bar-right">
-      <span class="acct" id="acct" hidden><span class="acct-who" id="acctWho"></span><span class="acct-role" id="acctRole"></span></span>
-      <a href="/">Front page</a>
-      <button class="linkish" id="logoutBtn" type="button" hidden>Logout</button>
-      <button class="theme-toggle" id="themeBtn" type="button" aria-label="Switch between the day and night editions">
-        <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
-          <path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/>
-        </svg>
-        <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
-          <circle cx="12" cy="12" r="4.2"/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4 17 7M7 17l-1.6 1.6"/>
-        </svg>
-      </button>
+  <header class="masthead">
+    <div class="masthead-rail">
+      <div class="rail-left">
+        <span class="acct" id="acct" hidden><span class="acct-who" id="acctWho"></span><span class="acct-role" id="acctRole"></span></span>
+      </div>
+      <nav class="bar-right" aria-label="Edition controls">
+        <a href="/">Front page</a>
+        <button class="linkish" id="logoutBtn" type="button" hidden>Logout</button>
+        <button class="theme-toggle" id="themeBtn" type="button" aria-label="Switch between the day and night editions">
+          <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+            <path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/>
+          </svg>
+          <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+            <circle cx="12" cy="12" r="4.2"/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4 17 7M7 17l-1.6 1.6"/>
+          </svg>
+        </button>
+      </nav>
+    </div>
+    <div class="masthead-plate">
+      <a class="brand" href="/" aria-label="Daily Marrow+">Daily <span class="sub">Marrow+</span></a>
     </div>
   </header>
 
@@ -323,7 +351,7 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     <span id="lastEdition">&mdash;</span>
   </div>
 
-  <main id="settings" hidden>
+  <main id="settings" class="settings-main" hidden>
     <div class="lede">
       <span class="eyebrow">Settings</span>
       <h1>How the edition is made</h1>
