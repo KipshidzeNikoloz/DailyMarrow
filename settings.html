@@ -98,10 +98,7 @@ header.masthead{display:flex;flex-direction:column;gap:12px;
   cursor:pointer;text-decoration:none}
 .button:hover{opacity:.9}
 .button:disabled{opacity:.45;cursor:wait}
-:root[data-theme="dark"] .button.danger:disabled{color:var(--ink-2);border-color:var(--rule);opacity:1;cursor:not-allowed}
-@media (prefers-color-scheme:dark){
-  :root:not([data-theme]) .button.danger:disabled{color:var(--ink-2);border-color:var(--rule);opacity:1;cursor:not-allowed}
-}
+.button.danger:disabled,.user-actions .button:disabled{color:var(--ink-2);border-color:var(--rule);opacity:1;cursor:not-allowed}
 .button.ghost{background:transparent;color:var(--ink);border-color:var(--ghost)}
 .button.small{padding:7px 13px;border-radius:999px;font-size:.84rem}
 .theme-toggle{width:38px;height:38px;padding:0;border:0;border-radius:10px;background:transparent;
