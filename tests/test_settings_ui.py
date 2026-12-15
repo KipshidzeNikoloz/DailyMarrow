@@ -193,6 +193,65 @@ class SettingsUIStructureTests(unittest.TestCase):
         self.assertEqual(len(re.findall(r"<script\b", self.html)), len(blocks))
         self.assertNotIn("<script type=", self.html)
 
+    def test_round3_tokens_compact_tabs_and_sticky_savebar(self):
+        for token in (
+            "--bg:#F5F1EA", "--surface:#FFFDF9", "--sunken:#ECE6DB",
+            "--ink:#171514", "--accent:#B9402C",
+            "--bg:#1E1D1B", "--surface:#272522", "--sunken:#312E2A",
+            "--ink:#F4F1EA", "--accent:#F3785E", "--border:#7E786E",
+            "--bg-2:", "--surface-sunken:", "--button:", "--button-ink:",
+            "--shadow:", "--dv-paper:", "--dv-dark:",
+        ):
+            self.assertIn(token, self.html, f"settings.html missing {token}")
+        self.assertNotIn("#000000", self.html)
+        self.assertNotRegex(self.html, r"#000(?![0-9A-Fa-f])")
+        self.assertIn("@media (prefers-color-scheme:dark)", self.html)
+        self.assertIn(':root[data-theme="dark"]', self.html)
+        self.assertIn(':root[data-theme="light"]', self.html)
+        tab_rule = re.search(r"\.tab\s*\{([^}]*)\}", self.html)
+        self.assertIsNotNone(tab_rule)
+        rule = re.sub(r"\s+", "", tab_rule.group(1))
+        self.assertIn("padding:.45rem.72rem", rule)
+        self.assertIn("letter-spacing:.06em", rule)
+        self.assertIn("font-size:.74rem", rule)
+        self.assertIn("white-space:nowrap", rule)
+        self.assertRegex(self.html, r"\.tabs\s*\{[^}]*overflow-x:auto")
+        self.assertRegex(self.html, r"\.savebar\s*\{[^}]*position:sticky")
+        self.assertRegex(
+            self.html,
+            r"#savebar\s*\{[^}]*position:sticky;bottom:0;z-index:20",
+        )
+        self.assertRegex(self.html, r"\.tab\s*\{[^}]*min-height:36px")
+        self.assertIn("@media (max-width:640px){.tabs{gap:4px;overflow-x:auto;flex-wrap:nowrap}", self.html)
+        self.assertIn("min-height:40px", self.html)
+
+    def test_rounded_masthead_account_menu_and_no_outline_suppression(self):
+        self.assertIn('<div class="mast-top">', self.html)
+        self.assertIn('<span class="plus">+</span>', self.html)
+        self.assertIn('id="acctMenu"', self.html)
+        self.assertIn('id="acctWho"', self.html)
+        self.assertIn('id="acctRole"', self.html)
+        self.assertIn('id="acctBtnName"', self.html)
+        self.assertIn('id="logoutBtn"', self.html)
+        self.assertIn('<a class="acct-menu-link" href="/settings">Settings</a>', self.html)
+        plus_rule = re.search(r"\.plus\s*\{([^}]*)\}", self.html)
+        self.assertIsNotNone(plus_rule)
+        compact_plus = re.sub(r"\s+", "", plus_rule.group(1))
+        self.assertIn("font-style:normal", compact_plus)
+        self.assertIn("color:var(--accent)", compact_plus)
+        compact = re.sub(r"\s+", "", self.html)
+        self.assertNotIn("outline:none", compact)
+        self.assertIn("outline:2pxsolidvar(--accent)", compact)
+        self.assertNotIn(".theme-toggle{display:none}", compact)
+        self.assertNotIn(".acct-menu{display:none}", compact)
+
+    def test_round3_account_menu_wiring_and_theme_init(self):
+        self.assertIn("acctBtnName", self.js)
+        self.assertIn("acctMenu", self.js)
+        self.assertIn("aria-expanded", self.js)
+        self.assertIn("at-theme", self.html)
+        self.assertIn("prefers-color-scheme: dark", self.html)
+
 
 @unittest.skipUnless(shutil.which("node"), "node is required to syntax-check scripts")
 class SettingsScriptSyntaxTests(unittest.TestCase):
