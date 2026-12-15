@@ -344,6 +344,206 @@ class FrontPageUxTests(unittest.TestCase):
         self.assertIn("unreadCount", INDEX)
         self.assertIn("data-read-row", INDEX)
 
+    def test_press_queue_pill_wired_to_drawer_and_polls_tasks(self):
+        self.assertIn(
+            'class="pill" id="statusPill" type="button" aria-controls="drawer" aria-expanded="false"',
+            INDEX,
+        )
+        self.assertIn("t.closest('#openDrawerBtn,#statusPill,[data-overlay=\"drawer\"]')", INDEX)
+        self.assertIn("if (typeof onDrawerShown === 'function') onDrawerShown();", INDEX)
+        self.assertIn("if (typeof onDrawerHidden === 'function') onDrawerHidden();", INDEX)
+        self.assertIn("fetchTasks();", INDEX)
+        self.assertIn("fetch('/api/tasks'", INDEX)
+        self.assertIn("var TASK_POLL_FAST_MS = 5000;", INDEX)
+        self.assertIn("var TASK_POLL_IDLE_MS = 30000;", INDEX)
+        self.assertIn("var TASKS_INFLIGHT = false", INDEX)
+        self.assertIn("TASKS_REFETCH", INDEX)
+        schedule = block("function scheduleTaskPoll(", "function ingestTasks(")
+        self.assertIn("isOverlayOpen('drawer') || hasLiveTasks()", schedule)
+        self.assertIn("TASK_POLL_FAST_MS", schedule)
+        self.assertIn("TASK_POLL_IDLE_MS", schedule)
+        self.assertIn("setTimeout(function(){", schedule)
+        self.assertIn("fetchTasks();", schedule)
+        fetch = block("function fetchTasks(", "function handleTaskAction(")
+        self.assertIn("if (TASKS_INFLIGHT)", fetch)
+        self.assertIn("TASKS_REFETCH = true", fetch)
+        self.assertIn("TASK_POLL_TIMER", INDEX)
+        self.assertIn("scheduleTaskPoll();", fetch)
+        pill = block("function updatePillFromTasks(", "function hasLiveTasks(")
+        for token in (
+            "pill.classList.add('live')",
+            "pill.classList.add('attn')",
+            "pill.classList.add('idle')",
+            "pill.setAttribute('data-state'",
+            "taskStage(main)",
+            "'1 ' + stageWord + ' · ' + fmtElapsed(currentTaskElapsed(main))",
+            "b.active.length + ' active'",
+            "'Needs attention · ' + n",
+            "if (admin)",
+            "retrying",
+            "Press ready",
+            "Queue idle",
+        ):
+            self.assertIn(token, pill, token)
+        # The edition health bar no longer owns the masthead pill.
+        health = block("function renderHealth(", "function resolveItemRef(")
+        self.assertNotIn("statusPill", health)
+        self.assertNotIn("pillText", health)
+
+    def test_drawer_worker_heartbeat_filter_chips_and_refresh_banner(self):
+        for element_id in (
+            "drawerHealth",
+            "drawerChips",
+            "drawerRefresh",
+            "drawerJobs",
+            "drawerEmpty",
+            "drawerScheduled",
+        ):
+            self.assertIn(f'id="{element_id}"', INDEX, element_id)
+        for token in (
+            'data-f="all"',
+            'data-f="active"',
+            'data-f="failed"',
+            'data-f="scheduled"',
+            "Failed / retry",
+            "Scheduled",
+            "All (0)",
+            "Active (0)",
+        ):
+            self.assertIn(token, INDEX, token)
+        health = block("function renderDrawerHealth(", "function updateDrawerChips(")
+        for token in (
+            "worker.last_heartbeat_at",
+            "workerAgeSeconds(worker)",
+            "Worker online · heartbeat ",
+            "Worker stale",
+            "No worker heartbeat",
+            "if (admin)",
+            "worker.pid",
+            "worker.mode",
+            "r.running",
+            "cooldown_remaining",
+            "Refresh cooldown · next print in ",
+            "dr-refresh-banner live",
+            "drawerRefresh",
+        ):
+            self.assertIn(token, health, token)
+        age = block("function workerAgeSeconds(", "function renderDrawerHealth(")
+        self.assertIn("age_seconds", age)
+        self.assertIn("last_heartbeat_at", age)
+        chips = block("function updateDrawerChips(", "function applyDrawerFilter(")
+        for token in ("all:", "active:", "failed:", "scheduled:", "Failed / retry", "aria-pressed"):
+            self.assertIn(token, chips, token)
+        flt = block("function applyDrawerFilter(", "function renderDrawer(")
+        self.assertIn("#drawerBody [data-state]", flt)
+        self.assertIn("f === 'scheduled'", flt)
+        self.assertIn("el.hidden = !show", flt)
+        self.assertIn("No active jobs.", flt)
+        self.assertIn("No failed or retrying jobs.", flt)
+        self.assertIn("var drawerChip = t.closest('#drawerChips .chip')", INDEX)
+        self.assertIn("DRAWER_FILTER", INDEX)
+
+    def test_drawer_job_cards_timer_progress_and_admin_gating(self):
+        elapsed = block("function fmtElapsed(", "function fmtCountdownSeconds(")
+        self.assertIn("Math.floor(total / 60)", elapsed)
+        self.assertIn("total % 60", elapsed)
+        self.assertIn("':'", elapsed)
+        base = block("function taskElapsedBaseAt(", "function currentTaskElapsed(")
+        self.assertIn("t.elapsed_seconds", base)
+        self.assertIn("t.started_at", base)
+        self.assertIn("t.claimed_at", base)
+        ticker = block("function tickTaskClocks(", "function syncTaskTicker(")
+        for token in ("[data-elapsed-id]", "TASK_ELAPSED_BASE", "fmtElapsed(sec)", "updatePillFromTasks()"):
+            self.assertIn(token, ticker, token)
+        sync = block("function syncTaskTicker(", "function drawerOpen(")
+        self.assertIn("setInterval(function(){ tickTaskClocks(); }, 1000)", sync)
+        self.assertIn("hasLiveTasks()", sync)
+        progress = block("function progressHtml(", "function renderTaskCard(")
+        for token in (
+            "chunk_total > 1",
+            "Math.round((chunk_idx / chunk_total) * 100)",
+            "role=\"progressbar\"",
+            "chunk ",
+            "%",
+            "prog indeterminate",
+            "if (active)",
+            "aria-valuenow",
+        ):
+            self.assertIn(token, progress, token)
+        card = block("function renderTaskCard(", "function fmtRetryCountdown(")
+        for token in (
+            "data-elapsed-id=",
+            "job-elapsed",
+            "progressHtml(t, true)",
+            "if (admin)",
+            "redactErrorText(t.last_error || '')",
+            "taskDiagnosticHint(t)",
+            "Retry now",
+            "data-task-action=\"retry\"",
+            "Dismiss",
+            "data-task-action=\"dismiss\"",
+            "Open AI settings ↗",
+            'href="/settings#ai"',
+            "nonAdminFailureText(t)",
+        ):
+            self.assertIn(token, card, token)
+        non_admin = block("function nonAdminFailureText(", "function progressHtml(")
+        self.assertIn("Transcript delayed — retrying automatically", non_admin)
+        self.assertIn("Transcript unavailable", non_admin)
+        self.assertIn("Article delayed — retrying automatically", non_admin)
+        self.assertIn("Article unavailable", non_admin)
+        diag = block("function taskDiagnosticHint(", "function nonAdminFailureText(")
+        for token in (
+            "prefix_mismatch",
+            "unreachable",
+            "timeout_hint",
+            "Audio path prefix mismatch",
+            "ASR endpoint looks unreachable",
+            "check the ASR timeout",
+        ):
+            self.assertIn(token, diag, token)
+        redact = block("function redactErrorText(", "function taskDiagnosticHint(")
+        self.assertIn("…/", redact)
+        self.assertIn("s.length > 220", redact)
+        action = block("function handleTaskAction(", "function onDrawerShown(")
+        self.assertIn("apiPost('/api/tasks/retry', {task_id: id})", action)
+        self.assertIn("apiPost('/api/tasks/dismiss', {task_id: id})", action)
+        self.assertIn("taskAdmin(TASKS_DATA)", action)
+        self.assertIn("'X-CSRF-Token': CSRF", INDEX)
+        # Recent completed podcast tasks are capped at 5 with a done_count summary.
+        buckets = block("function taskBuckets(", "function taskElapsedBaseAt(")
+        self.assertIn("data.recent.slice(0, 5)", buckets)
+        self.assertIn("podcast_transcribe", buckets)
+        self.assertIn("done_count", buckets)
+        done = block("function doneSummaryHtml(", "function renderSchedulesHtml(")
+        self.assertIn("b.done_count", done)
+        self.assertIn("completed task", done)
+
+    def test_truthful_scheduled_tasks_table(self):
+        self.assertIn('id="drawerScheduled" data-state="scheduled"', INDEX)
+        sched = block("function renderSchedulesHtml(", "function workerAgeSeconds(")
+        for token in (
+            "edition_print",
+            "post_print_retention",
+            "Auto-print",
+            "cadence = 'Off'",
+            "s.interval_minutes",
+            "s.last_run_at",
+            "s.next_run_at",
+            "Post-print retention (runs after auto-print)",
+            "Runs after auto-print",
+            "Never run",
+            "After print",
+            "Scheduled tasks",
+            "table class=\"sched num\"",
+            "Last run",
+            "Next",
+            "State",
+        ):
+            self.assertIn(token, sched, token)
+        self.assertNotIn("Sidecar retention", INDEX)
+        self.assertNotIn("Daily 03:00", INDEX)
+
     def test_source_quality_and_self_contained_scripts(self):
         scripts = re.findall(r"<script(?![^>]*\bsrc=)[^>]*>.*?</script>", INDEX, flags=re.S | re.I)
         self.assertGreaterEqual(len(scripts), 2)

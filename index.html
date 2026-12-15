@@ -108,8 +108,12 @@ header.mast{display:flex;flex-direction:column;gap:0;
   color:var(--ink-2);white-space:nowrap;max-width:100%;min-width:0}
 .pill:hover{border-color:var(--ink);color:var(--ink)}
 .pill.attn{background:var(--warn-bg);color:var(--warn);border-color:currentColor}
+.pill.live{border-color:var(--accent);color:var(--ink);background:var(--accent-soft)}
+.pill.idle .dot{background:var(--ink-3)}
+.pill.live .dot{background:var(--accent);animation:pillPulse 1.4s ease-in-out infinite}
 .pill .dot{width:7px;height:7px;border-radius:50%;background:currentColor;display:inline-block;flex:none}
 .pill .pill-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@keyframes pillPulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(1.28)}}
 .acct-wrap{position:relative;min-width:0}
 .acct{display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:10rem;background:transparent;
   border:1px solid transparent;border-radius:6px;padding:6px 8px;min-height:32px;color:var(--ink-2);
@@ -802,6 +806,53 @@ a.quiet-note:hover{color:var(--ink);border-color:var(--ink)}
 .drawer{width:min(480px,100vw);background:var(--surface);border-left:1px solid var(--border);height:100%;overflow:auto;padding:18px 20px;display:flex;flex-direction:column;gap:12px}
 .dr-head{display:flex;justify-content:space-between;align-items:center;gap:12px;border-bottom:2px solid var(--ink);padding-bottom:10px}
 .dr-head h2{font:700 20px/1 var(--display);margin:0}
+.dr-body{display:flex;flex-direction:column;gap:12px;min-width:0}
+.dr-health{display:flex;flex-direction:column;gap:4px;font:600 11.5px/1.35 var(--sans);color:var(--ink-2)}
+.dr-health-row{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.dr-health-sub{font-weight:500;color:var(--ink-3)}
+.dr-worker{display:inline-flex;align-items:center;gap:6px;min-width:0}
+.dr-worker .dot,.dr-dot{width:7px;height:7px;border-radius:50%;background:var(--ink-3);display:inline-block;flex:none}
+.dr-worker.ok .dot{background:var(--ok)}
+.dr-worker.warn .dot{background:var(--warn)}
+.dr-worker-meta{font:500 11px/1.3 var(--sans);color:var(--ink-3);overflow-wrap:anywhere}
+.dr-refresh{display:grid;gap:6px}
+.dr-refresh-banner{display:flex;align-items:center;gap:6px;border:1px solid var(--border);border-radius:6px;padding:6px 9px;font:500 11.5px/1.35 var(--sans);color:var(--ink-2);background:var(--bg);overflow-wrap:anywhere}
+.dr-refresh-banner.live{border-color:var(--accent);color:var(--ink);background:var(--accent-soft)}
+.dr-refresh-banner.live .dot{background:var(--accent);animation:pillPulse 1.4s ease-in-out infinite}
+.dr-refresh-err{color:var(--bad);font:500 11.5px/1.4 var(--sans);overflow-wrap:anywhere}
+.drawer .chips{display:flex;gap:6px;flex-wrap:wrap}
+.drawer .chip{background:transparent;border:1px solid var(--border);border-radius:999px;padding:5px 10px;font:600 11px/1.1 var(--sans);color:var(--ink-2);cursor:pointer;min-height:30px}
+.drawer .chip:hover{border-color:var(--ink);color:var(--ink)}
+.drawer .chip[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.dr-jobs{display:grid;gap:10px}
+.job{border:1px solid var(--rule);background:var(--bg);padding:11px 12px;border-left:3px solid var(--warn);display:grid;gap:6px;min-width:0}
+.job.active{border-left-color:var(--accent)}
+.job.failed{border-left-color:var(--bad)}
+.job.recent{border-left-color:var(--ok)}
+.job-top{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font:600 11px/1.2 var(--sans);color:var(--ink-2)}
+.job strong{font:600 14px/1.25 var(--serif);overflow-wrap:anywhere}
+.job .mono{font:11.5px/1.4 var(--mono);color:var(--ink-2);overflow-wrap:anywhere}
+.job .job-stage{margin-top:-2px}
+.prog{height:4px;background:var(--rule);overflow:hidden;border-radius:999px}
+.prog span{display:block;height:100%;background:var(--accent);transition:width .3s}
+.prog.indeterminate span{width:35%;background:repeating-linear-gradient(110deg,var(--accent) 0 8px,transparent 8px 16px);animation:progSlide 1.2s linear infinite}
+@keyframes progSlide{from{transform:translateX(-100%)}to{transform:translateX(300%)}}
+.err{background:var(--bad-bg);color:var(--bad);padding:6px 8px;font:11.5px/1.35 var(--mono);border-radius:4px;overflow-wrap:anywhere}
+.callout{font:500 12px/1.45 var(--sans);color:var(--ink-2);border-left:2px solid var(--warn);padding:4px 0 4px 9px;overflow-wrap:anywhere}
+.actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:2px}
+.actions .btn{text-decoration:none}
+.st.bad{background:var(--bad-bg);color:var(--bad)}
+.dr-done{margin-top:2px;border-top:1px solid var(--rule);padding-top:8px;font:500 11.5px/1.4 var(--sans);color:var(--ink-3)}
+.dr-done summary{cursor:pointer;color:var(--ink-2)}
+.dr-done p{margin:6px 0 0}
+.dr-sched-wrap{overflow-x:auto;max-width:100%}
+.dr-sched-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;border-bottom:2px solid var(--ink);padding-bottom:6px;margin-bottom:2px}
+.dr-sched-head h3{font:700 12px/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;margin:0}
+.dr-sched-head .meta{font:500 11px/1.2 var(--sans);color:var(--ink-3)}
+table.sched{width:100%;min-width:420px;border-collapse:collapse;font:12px/1.4 var(--sans);border-top:2px solid var(--ink)}
+table.sched th{text-align:left;padding:7px 4px;font:700 10px/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3);border-bottom:1px solid var(--rule)}
+table.sched td{padding:7px 4px;border-bottom:1px solid var(--rule);vertical-align:top}
+table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(--ink-3);text-transform:none;letter-spacing:0}
 .rd-count{font:500 .7rem/1.2 var(--sans);color:var(--ink-2);font-variant-numeric:tabular-nums;white-space:nowrap}
 .rd-ctl{min-width:38px;height:38px;min-height:38px;padding:0 .45rem}
 .rd-ctl.rd-arrow{min-width:38px}
@@ -832,8 +883,8 @@ a.quiet-note:hover{color:var(--ink);border-color:var(--ink)}
       <span class="mast-left">Daily Edition</span>
       <a class="brand" href="/" aria-label="Daily Marrow+">Daily <span class="sub">Marrow</span><span class="plus">+</span></a>
       <div class="mast-right">
-        <button class="pill" id="statusPill" type="button" aria-controls="edBar" aria-expanded="false" title="Edition status">
-          <span class="dot" aria-hidden="true"></span><span class="pill-text" id="pillText">Edition</span>
+        <button class="pill" id="statusPill" type="button" aria-controls="drawer" aria-expanded="false" title="Open Press Queue" data-state="idle">
+          <span class="dot" aria-hidden="true"></span><span class="pill-text" id="pillText">Press queue</span>
         </button>
         <button class="btn" id="refreshBtn" type="button" aria-label="Refresh edition">&#8635; Refresh</button>
         <button class="btn ghost theme-toggle" id="themeBtn" type="button" aria-label="Switch between the day and night editions">
@@ -928,8 +979,18 @@ a.quiet-note:hover{color:var(--ink);border-color:var(--ink)}
       <h2 id="drTitle">Press Queue</h2>
       <button class="btn" id="closeDrawerBtn" type="button">✕ Close</button>
     </div>
-    <div id="drawerBody">
-      <p class="quiet-note">Press Queue details will appear here. Nothing is being fetched yet.</p>
+    <div id="drawerBody" class="dr-body">
+      <div class="dr-health" id="drawerHealth" role="status" aria-live="polite"></div>
+      <div class="chips" id="drawerChips" role="group" aria-label="Filter jobs">
+        <button class="chip" type="button" data-f="all" aria-pressed="true">All (0)</button>
+        <button class="chip" type="button" data-f="active" aria-pressed="false">Active (0)</button>
+        <button class="chip" type="button" data-f="failed" aria-pressed="false">Failed / retry (0)</button>
+        <button class="chip" type="button" data-f="scheduled" aria-pressed="false">Scheduled (0)</button>
+      </div>
+      <div class="dr-refresh" id="drawerRefresh" hidden></div>
+      <div id="drawerJobs" class="dr-jobs"><p class="quiet-note">Loading press queue&hellip;</p></div>
+      <p class="quiet-note" id="drawerEmpty" hidden></p>
+      <section id="drawerScheduled" data-state="scheduled" aria-label="Scheduled tasks"></section>
     </div>
   </aside>
 </div>
@@ -1021,15 +1082,6 @@ a.quiet-note:hover{color:var(--ink);border-color:var(--ink)}
         if (e.key === 'Escape' && !menu.hidden) { closeMenu(); acct.focus(); }
       });
       window.closeAccountMenu = closeMenu;
-    }
-    var pill = document.getElementById('statusPill');
-    if (pill) {
-      pill.addEventListener('click', function(){
-        var box = document.getElementById('edBar');
-        if (!box) return;
-        box.hidden = !box.hidden;
-        pill.setAttribute('aria-expanded', box.hidden ? 'false' : 'true');
-      });
     }
   })();
 
@@ -1703,12 +1755,18 @@ a.quiet-note:hover{color:var(--ink);border-color:var(--ink)}
         if (el) { el.hidden = false; el.classList.add('open'); }
         var btn = document.getElementById('openDrawerBtn');
         if (btn) btn.setAttribute('aria-expanded', 'true');
+        var pill = document.getElementById('statusPill');
+        if (pill) pill.setAttribute('aria-expanded', 'true');
+        if (typeof onDrawerShown === 'function') onDrawerShown();
       },
       onHide: function(){
         var el = this.el();
         if (el) el.classList.remove('open');
         var btn = document.getElementById('openDrawerBtn');
         if (btn) btn.setAttribute('aria-expanded', 'false');
+        var pill = document.getElementById('statusPill');
+        if (pill) pill.setAttribute('aria-expanded', 'false');
+        if (typeof onDrawerHidden === 'function') onDrawerHidden();
       }
     }
   };
@@ -1800,6 +1858,632 @@ a.quiet-note:hover{color:var(--ink);border-color:var(--ink)}
     }
   }, true);
 
+  /* ── PR 4: Live Press Queue slide-over drawer: /api/tasks polling, heartbeat, filters, job cards & truthful schedules ── */
+  var TASKS_DATA = null;
+  var TASK_BUCKETS = {active: [], retrying: [], failed: [], recent: [], schedules: [], done_count: 0, article_done: 0, podcast_done: 0};
+  var TASKS_SNAPSHOT_AT = 0;
+  var TASK_ELAPSED_BASE = {};
+  var TASKS_INFLIGHT = false, TASKS_PROMISE = null, TASKS_REFETCH = false;
+  var TASK_POLL_TIMER = null, TASK_TICK_TIMER = null;
+  var TASK_POLL_FAST_MS = 5000;
+  var TASK_POLL_IDLE_MS = 30000;
+  var DRAWER_FILTER = 'all';
+
+  function taskAdmin(data){ return !!(data && data.is_admin) || isAdminUser(); }
+  function parseIsoMs(raw){
+    if (!raw) return null;
+    var ms = Date.parse(String(raw));
+    return isNaN(ms) ? null : ms;
+  }
+  function fmtElapsed(sec){
+    var total = Math.max(0, Math.floor(Number(sec) || 0));
+    var m = Math.floor(total / 60);
+    var s = total % 60;
+    return (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+  }
+  function fmtCountdownSeconds(sec){
+    var total = Math.max(0, Math.round(Number(sec) || 0));
+    if (total < 60) return total + 's';
+    if (total < 3600) return Math.floor(total / 60) + 'm ' + (total % 60) + 's';
+    return Math.floor(total / 3600) + 'h ' + Math.floor((total % 3600) / 60) + 'm';
+  }
+  function fmtAgo(sec){
+    if (sec === null || sec === undefined || !isFinite(Number(sec))) return '';
+    var s = Math.max(0, Math.round(Number(sec)));
+    if (s < 60) return s + 's ago';
+    if (s < 3600) return Math.floor(s / 60) + 'm ago';
+    if (s < 86400) return Math.floor(s / 3600) + 'h ago';
+    return Math.floor(s / 86400) + 'd ago';
+  }
+  function fmtSchedTime(raw){
+    if (!raw) return '';
+    var ms = parseIsoMs(raw);
+    if (ms === null) return String(raw);
+    try {
+      return new Date(ms).toLocaleString(undefined, {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'});
+    } catch (e) {
+      return new Date(ms).toISOString().slice(0, 16).replace('T', ' ');
+    }
+  }
+  function taskBuckets(data){
+    data = data || {};
+    var tasks = Array.isArray(data.tasks) ? data.tasks : [];
+    var active = Array.isArray(data.active) ? data.active.slice() : tasks.filter(function(t){
+      return t && (t.active === true || t.status === 'running' || t.status === 'queued' || (t.status === 'pending' && !t.retrying));
+    });
+    var retrying = Array.isArray(data.retrying) ? data.retrying.slice() : tasks.filter(function(t){
+      return t && (t.retrying === true || (t.status === 'pending' && !t.active));
+    });
+    var failed = Array.isArray(data.failed) ? data.failed.slice() : tasks.filter(function(t){
+      return t && t.status === 'failed' && !t.retrying;
+    });
+    var recent = Array.isArray(data.recent) ? data.recent.slice(0, 5) : tasks.filter(function(t){
+      return t && t.status === 'done' && t.type === 'podcast_transcribe';
+    }).slice(0, 5);
+    var schedules = Array.isArray(data.schedules) ? data.schedules.slice() : [];
+    var summary = data.summary || {};
+    var doneCount = Number(data.done_count);
+    if (!isFinite(doneCount)) doneCount = Number(summary.done_count !== undefined ? summary.done_count : summary.done) || 0;
+    return {
+      active: active,
+      retrying: retrying,
+      failed: failed,
+      recent: recent,
+      schedules: schedules,
+      done_count: doneCount,
+      article_done: Number(summary.article_done) || 0,
+      podcast_done: Number(summary.podcast_done) || 0
+    };
+  }
+  function taskElapsedBaseAt(t, atMs){
+    if (!t) return 0;
+    if (t.elapsed_seconds !== undefined && t.elapsed_seconds !== null && isFinite(Number(t.elapsed_seconds))) {
+      return Math.max(0, Number(t.elapsed_seconds));
+    }
+    var anchor = t.started_at || t.claimed_at || t.updated_at || t.created_at;
+    var ms = parseIsoMs(anchor);
+    if (ms !== null) return Math.max(0, (atMs - ms) / 1000);
+    return 0;
+  }
+  function currentTaskElapsed(t){
+    var id = String((t && t.id) || '');
+    var base = Object.prototype.hasOwnProperty.call(TASK_ELAPSED_BASE, id)
+      ? TASK_ELAPSED_BASE[id]
+      : taskElapsedBaseAt(t, TASKS_SNAPSHOT_AT);
+    return Math.max(0, base + Math.max(0, (Date.now() - TASKS_SNAPSHOT_AT) / 1000));
+  }
+  function taskStage(t){
+    t = t || {};
+    var ls = t.live_stage || {};
+    var raw = String(t.stage || ls.stage || t.status || 'running').replace(/_/g, ' ');
+    if (raw === 'running' || raw === 'pending') {
+      if (t.type === 'podcast_transcribe') return 'transcribing';
+      if (t.type === 'article_extract') return 'extracting';
+      return t.status === 'pending' ? 'queued' : 'running';
+    }
+    if (raw === 'queued') return 'queued';
+    if (raw === 'done') return 'ready';
+    return raw;
+  }
+  function taskDisplayTitle(t){
+    t = t || {};
+    var title = t.title || '';
+    if (!title && t.payload && typeof t.payload === 'object') title = t.payload.title || t.payload.episode_title || '';
+    if (!title) title = t.id || 'Untitled task';
+    var prefix = t.type === 'podcast_transcribe' ? 'Transcribe: ' : (t.type === 'article_extract' ? 'Extract: ' : '');
+    return prefix + title;
+  }
+  function redactErrorText(raw){
+    var s = String(raw || '').replace(/\s+/g, ' ').trim();
+    if (!s) return '';
+    s = s.replace(/(?:[A-Za-z]:)?(?:\/(?:[A-Za-z0-9._-]+)){2,}/g, function(m){
+      var idx = m.lastIndexOf('/');
+      return idx >= 0 ? '…/' + m.slice(idx + 1) : m;
+    });
+    if (s.length > 220) s = s.slice(0, 217) + '…';
+    return s;
+  }
+  function taskDiagnosticHint(t){
+    t = t || {};
+    var diag = t.diagnostic;
+    if (diag) {
+      if (typeof diag === 'string') return redactErrorText(diag);
+      if (typeof diag === 'object') {
+        var code = String(diag.code || diag.reason || '').toLowerCase();
+        var msg = diag.hint || diag.message || diag.detail || '';
+        if (code.indexOf('prefix') >= 0 || code.indexOf('mount') >= 0) {
+          return 'Audio path prefix mismatch — check ABS_REMOTE_MEDIA_PREFIX and the mount.';
+        }
+        if (msg) return redactErrorText(msg);
+      }
+    }
+    var err = String(t.last_error || '').toLowerCase();
+    if (err.indexOf('prefix_mismatch') >= 0 || err.indexOf('outside abs_remote_media_prefix') >= 0 || err.indexOf('prefix mismatch') >= 0) {
+      return 'Audio path prefix mismatch — check the Audiobookshelf remote media prefix.';
+    }
+    if (err.indexOf('unreachable') >= 0 || err.indexOf('connection refused') >= 0 || err.indexOf('name or service not known') >= 0 || err.indexOf('max retries exceeded') >= 0) {
+      return 'ASR endpoint looks unreachable — verify the endpoint in AI settings.';
+    }
+    if (t.timeout_hint || err.indexOf('timeout') >= 0 || err.indexOf('timed out') >= 0) {
+      return (t.timeout_hint ? String(t.timeout_hint) + ' — ' : '') + 'check the ASR timeout and proxy timeout before the next attempt.';
+    }
+    if (err.indexOf('http 5') >= 0) {
+      return 'ASR service returned a server error — a retry may fail the same way.';
+    }
+    return '';
+  }
+  function nonAdminFailureText(t){
+    t = t || {};
+    var isPod = t.type === 'podcast_transcribe';
+    if (t.retrying) {
+      return isPod ? 'Transcript delayed — retrying automatically' : 'Article delayed — retrying automatically';
+    }
+    return isPod ? 'Transcript unavailable' : 'Article unavailable';
+  }
+  function progressHtml(t, active){
+    t = t || {};
+    var ls = t.live_stage || {};
+    var chunk_idx = Number(t.chunk_idx !== undefined && t.chunk_idx !== null ? t.chunk_idx : ls.chunk_idx);
+    var chunk_total = Number(t.chunk_total !== undefined && t.chunk_total !== null ? t.chunk_total : ls.chunk_total);
+    if (!isFinite(chunk_idx) || chunk_idx < 0) chunk_idx = 0;
+    if (!isFinite(chunk_total) || chunk_total < 1) chunk_total = 1;
+    var stage = taskStage(t);
+    if (chunk_total > 1) {
+      var pct = Math.max(0, Math.min(100, Math.round((chunk_idx / chunk_total) * 100)));
+      return '<div class="prog" role="progressbar" aria-valuemin="0" aria-valuemax="' + esc(String(chunk_total)) +
+        '" aria-valuenow="' + esc(String(chunk_idx)) + '" aria-label="' + esc(stage + ' progress') +
+        '"><span style="width:' + pct + '%"></span></div>' +
+        '<div class="mono job-stage">' + esc(stage) + ' · chunk ' + esc(String(chunk_idx)) + '/' + esc(String(chunk_total)) + ' · ' + pct + '%</div>';
+    }
+    if (active) {
+      return '<div class="prog indeterminate" role="progressbar" aria-label="' + esc(stage + ' in progress') +
+        '"><span></span></div>' +
+        '<div class="mono job-stage">' + esc(stage) + '</div>';
+    }
+    return '';
+  }
+  function renderTaskCard(t, state, admin){
+    t = t || {};
+    var id = String(t.id || '');
+    var title = taskDisplayTitle(t);
+    var cls = 'job ' + state;
+    if (state === 'failed') cls += ' failed';
+    if (state === 'failed' && t.retrying) cls += ' retrying';
+    var h = '<article class="' + cls + '" data-state="' + state + '" data-task-id="' + esc(id) + '">';
+    if (state === 'active') {
+      var stage = taskStage(t);
+      var statusText = (t.status === 'pending' && !t.retrying) ? ('Queued · ' + stage) : ('Running · ' + stage);
+      h += '<div class="job-top"><span class="st warn">' + esc(statusText) + '</span>' +
+        '<span class="num job-elapsed" data-elapsed-id="' + esc(id) + '">' + esc(fmtElapsed(currentTaskElapsed(t))) + '</span></div>';
+      h += '<strong>' + esc(title) + '</strong>';
+      h += progressHtml(t, true);
+      if (admin) {
+        var meta = [];
+        if (t.model) meta.push(String(t.model));
+        if (t.endpoint) meta.push(String(t.endpoint));
+        if (t.stale) meta.push('worker task stale');
+        if (meta.length) h += '<div class="mono">' + esc(meta.join(' · ')) + '</div>';
+      }
+    } else if (state === 'failed') {
+      var retrying = !!t.retrying;
+      var label, right = '';
+      if (admin) {
+        var attempts = Number(t.attempts) || 0;
+        var maxAttempts = Number(t.max_attempts) || 0;
+        if (retrying) label = 'Retry backoff' + (attempts ? ' · attempt ' + attempts + (maxAttempts ? '/' + maxAttempts : '') : '');
+        else label = 'Failed' + (attempts ? ' · attempt ' + attempts + (maxAttempts ? '/' + maxAttempts : '') : '');
+        if (retrying && t.next_attempt_at) {
+          var cd = fmtRetryCountdown(t.next_attempt_at);
+          if (cd) right = '<span class="num">' + esc(cd) + '</span>';
+        }
+      } else {
+        label = retrying ? 'Retrying' : 'Unavailable';
+      }
+      h += '<div class="job-top"><span class="st ' + (retrying ? 'warn' : 'bad') + '">' + esc(label) + '</span>' + right + '</div>';
+      h += '<strong>' + esc(title) + '</strong>';
+      if (admin) {
+        var err = redactErrorText(t.last_error || '');
+        if (err) h += '<div class="err">' + esc(err) + '</div>';
+        var hint = taskDiagnosticHint(t);
+        if (hint) h += '<div class="callout">' + esc(hint) + '</div>';
+        var metaBits = [];
+        if (t.model) metaBits.push(String(t.model));
+        if (t.endpoint) metaBits.push(String(t.endpoint));
+        if (metaBits.length) h += '<div class="mono">' + esc(metaBits.join(' · ')) + '</div>';
+        h += '<div class="actions">' +
+          '<button class="btn" type="button" data-task-action="retry" data-task-id="' + esc(id) + '">Retry now</button>' +
+          '<button class="btn ghost" type="button" data-task-action="dismiss" data-task-id="' + esc(id) + '">Dismiss</button>' +
+          '<a class="btn ghost" href="/settings#ai">Open AI settings ↗</a>' +
+          '</div>';
+      } else {
+        h += '<div class="callout">' + esc(nonAdminFailureText(t)) + '</div>';
+      }
+    } else {
+      var when = t.updated_at || t.created_at;
+      var whenText = when ? fmtSchedTime(when) : '';
+      h += '<div class="job-top"><span class="st ok">Transcript ready</span>' +
+        (whenText ? '<span class="num">' + esc(whenText) + '</span>' : '') + '</div>';
+      h += '<strong>' + esc(title) + '</strong>';
+      if (admin) {
+        var rmeta = [];
+        if (t.model) rmeta.push(String(t.model));
+        if (t.endpoint) rmeta.push(String(t.endpoint));
+        if (rmeta.length) h += '<div class="mono">' + esc(rmeta.join(' · ')) + '</div>';
+      }
+    }
+    return h + '</article>';
+  }
+  function fmtRetryCountdown(raw){
+    var ms = parseIsoMs(raw);
+    if (ms === null) return '';
+    var diff = (ms - Date.now()) / 1000;
+    if (diff <= 0) return 'due now';
+    return 'in ' + fmtCountdownSeconds(diff);
+  }
+  function doneSummaryHtml(data, b){
+    var done = b.done_count || 0;
+    if (!done) return '';
+    var extra = [];
+    if (b.article_done) extra.push(b.article_done + ' extracted');
+    if (b.podcast_done) extra.push(b.podcast_done + ' podcast' + (b.podcast_done === 1 ? '' : 's'));
+    var summary = done + ' completed task' + (done === 1 ? '' : 's') + (extra.length ? ' · ' + extra.join(' · ') : '');
+    return '<details class="dr-done" data-state="recent"><summary>' + esc(summary) + '</summary>' +
+      '<p>Recent completed podcast transcripts are listed above; article extractions are summarised here.</p></details>';
+  }
+  function renderSchedulesHtml(schedules){
+    if (!Array.isArray(schedules) || !schedules.length) {
+      return '<p class="quiet-note">No scheduled tasks reported.</p>';
+    }
+    var rows = '';
+    schedules.forEach(function(s){
+      s = s || {};
+      var isAuto = s.id === 'edition_print';
+      var isRetention = s.id === 'post_print_retention';
+      var interval = Number(s.interval_minutes);
+      var enabled = s.enabled !== false && String(s.status || '').toLowerCase() !== 'off' && String(s.cadence || '').toLowerCase() !== 'off';
+      var label = isRetention ? 'Post-print retention (runs after auto-print)' : (s.label || s.id || 'Scheduled task');
+      var sub = isAuto ? '<span class="sched-sub">Auto-print</span>' : '';
+      var cadence;
+      if (isAuto) {
+        if (!enabled || !(interval > 0)) cadence = 'Off';
+        else cadence = s.cadence || ('Every ' + interval + ' minute' + (interval === 1 ? '' : 's'));
+      } else if (isRetention) {
+        cadence = s.cadence || 'Runs after auto-print';
+      } else {
+        cadence = s.cadence || s.schedule || '—';
+      }
+      var lastRun = s.last_run_at ? fmtSchedTime(s.last_run_at) : (isRetention ? 'Never run' : 'Never yet');
+      var nextRun;
+      if (isAuto) nextRun = enabled ? (s.next_run_at ? fmtSchedTime(s.next_run_at) : 'Scheduled') : '—';
+      else if (isRetention) nextRun = 'After next print';
+      else nextRun = s.next_run_at ? fmtSchedTime(s.next_run_at) : '—';
+      var stateLabel, stateClass = 'ok';
+      if (isAuto) {
+        stateLabel = enabled ? 'On' : 'Off';
+        if (!enabled) stateClass = 'warn';
+      } else if (isRetention) {
+        stateLabel = 'After print';
+      } else {
+        stateLabel = s.status === 'active' ? 'Alive' : (s.status ? String(s.status) : 'Alive');
+      }
+      rows += '<tr data-schedule-id="' + esc(String(s.id || '')) + '">' +
+        '<td>' + esc(label) + sub + '</td>' +
+        '<td>' + esc(cadence) + '</td>' +
+        '<td>' + esc(lastRun) + '</td>' +
+        '<td>' + esc(nextRun) + '</td>' +
+        '<td><span class="st ' + stateClass + '">' + esc(stateLabel) + '</span></td></tr>';
+    });
+    return '<div class="dr-sched-wrap"><div class="dr-sched-head"><h3>Scheduled tasks</h3>' +
+      '<span class="meta num">' + schedules.length + '</span></div>' +
+      '<table class="sched num"><thead><tr><th scope="col">Scheduled task</th><th scope="col">Cadence</th>' +
+      '<th scope="col">Last run</th><th scope="col">Next</th><th scope="col">State</th></tr></thead><tbody>' +
+      rows + '</tbody></table></div>';
+  }
+  function workerAgeSeconds(worker){
+    if (!worker) return null;
+    if (worker.age_seconds !== undefined && worker.age_seconds !== null && isFinite(Number(worker.age_seconds))) {
+      return Math.max(0, Number(worker.age_seconds));
+    }
+    var ms = parseIsoMs(worker.last_heartbeat_at);
+    if (ms === null) return null;
+    return Math.max(0, (Date.now() - ms) / 1000);
+  }
+  function renderDrawerHealth(data, admin){
+    var el = document.getElementById('drawerHealth');
+    if (!el) return;
+    var worker = (data && data.worker) || {};
+    var age = workerAgeSeconds(worker);
+    var hasHb = !!(worker.last_heartbeat_at);
+    var label, stateCls;
+    if (!hasHb) {
+      label = 'No worker heartbeat';
+      stateCls = 'warn';
+    } else if (worker.stale || worker.alive === false) {
+      label = 'Worker stale' + (age !== null ? ' · heartbeat ' + fmtAgo(age) : '');
+      stateCls = 'warn';
+    } else {
+      label = 'Worker online · heartbeat ' + (age !== null ? fmtAgo(age) : 'now');
+      stateCls = 'ok';
+    }
+    var html = '<div class="dr-health-row"><span class="dr-worker ' + stateCls + '">' +
+      '<span class="dot" aria-hidden="true"></span>' + esc(label) + '</span>';
+    if (admin) {
+      var bits = [];
+      if (worker.pid !== undefined && worker.pid !== null && worker.pid !== '') bits.push('PID ' + worker.pid);
+      if (worker.mode) bits.push(String(worker.mode));
+      if (bits.length) html += '<span class="dr-worker-meta">' + esc(bits.join(' · ')) + '</span>';
+    }
+    html += '</div>';
+    var cutoff = Number(worker.stale_after_seconds);
+    if (isFinite(cutoff) && cutoff > 0) {
+      html += '<div class="dr-health-row dr-health-sub"><span>Stale after ' + esc(String(Math.round(cutoff))) + 's</span></div>';
+    }
+    setSafeHtml(el, html);
+    var rf = document.getElementById('drawerRefresh');
+    if (!rf) return;
+    var r = (data && data.refresh) || {};
+    var rh = '';
+    if (r.running) {
+      rh += '<div class="dr-refresh-banner live"><span class="dot" aria-hidden="true"></span> Edition print running…</div>';
+    }
+    var rem = Number(r.cooldown_remaining) || 0;
+    if (rem > 0) {
+      rh += '<div class="dr-refresh-banner"><span class="dr-dot" aria-hidden="true"></span> Refresh cooldown · next print in ' +
+        esc(fmtCountdownSeconds(rem)) + '</div>';
+    }
+    if (r.last_error) {
+      rh += '<div class="dr-refresh-err">' + esc(admin ? redactErrorText(r.last_error) : String(r.last_error)) + '</div>';
+    }
+    if (rh) {
+      setSafeHtml(rf, rh);
+      rf.hidden = false;
+    } else {
+      rf.hidden = true;
+      rf.innerHTML = '';
+    }
+  }
+  function updateDrawerChips(b){
+    var counts = {
+      all: b.active.length + b.retrying.length + b.failed.length + b.recent.length + b.schedules.length,
+      active: b.active.length,
+      failed: b.retrying.length + b.failed.length,
+      scheduled: b.schedules.length
+    };
+    var labels = {all: 'All', active: 'Active', failed: 'Failed / retry', scheduled: 'Scheduled'};
+    [].forEach.call(document.querySelectorAll('#drawerChips .chip'), function(c){
+      var f = c.getAttribute('data-f') || 'all';
+      var n = counts[f] !== undefined ? counts[f] : 0;
+      c.textContent = labels[f] + ' (' + n + ')';
+      c.setAttribute('aria-pressed', f === DRAWER_FILTER ? 'true' : 'false');
+    });
+  }
+  function applyDrawerFilter(){
+    var f = DRAWER_FILTER || 'all';
+    [].forEach.call(document.querySelectorAll('#drawerChips .chip'), function(c){
+      c.setAttribute('aria-pressed', c.getAttribute('data-f') === f ? 'true' : 'false');
+    });
+    [].forEach.call(document.querySelectorAll('#drawerBody [data-state]'), function(el){
+      var st = el.getAttribute('data-state') || '';
+      var show = f === 'all' ? true : (st === f);
+      if (f === 'scheduled' && st === 'scheduled') show = true;
+      el.hidden = !show;
+    });
+    var empty = document.getElementById('drawerEmpty');
+    if (!empty) return;
+    if (f === 'scheduled') {
+      empty.hidden = true;
+      return;
+    }
+    var visible = [].filter.call(document.querySelectorAll('#drawerJobs [data-state]'), function(el){ return !el.hidden; });
+    if (visible.length) {
+      empty.hidden = true;
+    } else {
+      empty.hidden = false;
+      empty.textContent = f === 'active' ? 'No active jobs.' : (f === 'failed' ? 'No failed or retrying jobs.' : 'Press queue is clear.');
+    }
+  }
+  function renderDrawer(){
+    if (!TASKS_DATA) return;
+    var admin = taskAdmin(TASKS_DATA);
+    renderDrawerHealth(TASKS_DATA, admin);
+    var b = TASK_BUCKETS || taskBuckets(TASKS_DATA);
+    var h = '';
+    b.active.forEach(function(t){ h += renderTaskCard(t, 'active', admin); });
+    b.retrying.forEach(function(t){ h += renderTaskCard(t, 'failed', admin); });
+    b.failed.forEach(function(t){ h += renderTaskCard(t, 'failed', admin); });
+    b.recent.slice(0, 5).forEach(function(t){ h += renderTaskCard(t, 'recent', admin); });
+    h += doneSummaryHtml(TASKS_DATA, b);
+    var jobsEl = document.getElementById('drawerJobs');
+    if (jobsEl) setSafeHtml(jobsEl, h);
+    var schedEl = document.getElementById('drawerScheduled');
+    if (schedEl) setSafeHtml(schedEl, renderSchedulesHtml(b.schedules));
+    updateDrawerChips(b);
+    applyDrawerFilter();
+  }
+  function updatePillFromTasks(){
+    var pill = document.getElementById('statusPill');
+    var pillText = document.getElementById('pillText');
+    if (!pill || !pillText) return;
+    pill.classList.remove('attn', 'live', 'idle');
+    pill.setAttribute('aria-controls', 'drawer');
+    if (!TASKS_DATA) {
+      pill.classList.add('idle');
+      pill.setAttribute('data-state', 'idle');
+      pillText.textContent = 'Press queue';
+      return;
+    }
+    var admin = taskAdmin(TASKS_DATA);
+    var b = TASK_BUCKETS || taskBuckets(TASKS_DATA);
+    if (b.active.length) {
+      pill.classList.add('live');
+      pill.setAttribute('data-state', 'live');
+      var running = b.active.filter(function(t){ return t && t.status === 'running'; });
+      var main = running[0] || b.active[0];
+      if (b.active.length === 1) {
+        var stageWord = taskStage(main);
+        pillText.textContent = '1 ' + stageWord + ' · ' + fmtElapsed(currentTaskElapsed(main));
+      } else {
+        pillText.textContent = b.active.length + ' active';
+      }
+      pill.title = 'Press Queue · ' + pillText.textContent;
+    } else if (b.retrying.length || b.failed.length) {
+      var n = b.retrying.length + b.failed.length;
+      pill.classList.add('attn');
+      pill.setAttribute('data-state', 'attention');
+      pillText.textContent = 'Needs attention · ' + n;
+      if (admin) {
+        var bits = [];
+        if (b.retrying.length) bits.push(b.retrying.length + ' retrying');
+        if (b.failed.length) bits.push(b.failed.length + ' failed');
+        pill.title = 'Press Queue · ' + bits.join(', ');
+      } else {
+        pill.title = 'Press Queue · needs attention';
+      }
+    } else {
+      pill.classList.add('idle');
+      pill.setAttribute('data-state', 'idle');
+      var worker = TASKS_DATA.worker || {};
+      var healthy = worker.alive === true || (!!worker.present && !worker.stale);
+      pillText.textContent = healthy ? 'Press ready' : 'Queue idle';
+      pill.title = healthy ? 'Press Queue · worker online, queue idle' : 'Press Queue · queue idle';
+    }
+  }
+  function hasLiveTasks(){
+    if (TASK_BUCKETS && TASK_BUCKETS.active && TASK_BUCKETS.active.length) return true;
+    var tasks = TASKS_DATA && Array.isArray(TASKS_DATA.tasks) ? TASKS_DATA.tasks : [];
+    return tasks.some(function(t){
+      return t && (t.status === 'running' || t.status === 'queued' || (t.status === 'pending' && !t.retrying));
+    });
+  }
+  function tickTaskClocks(){
+    if (!TASKS_DATA || !hasLiveTasks()) return;
+    var now = Date.now();
+    [].forEach.call(document.querySelectorAll('[data-elapsed-id]'), function(el){
+      var id = el.getAttribute('data-elapsed-id') || '';
+      if (!Object.prototype.hasOwnProperty.call(TASK_ELAPSED_BASE, id)) return;
+      var sec = TASK_ELAPSED_BASE[id] + Math.max(0, (now - TASKS_SNAPSHOT_AT) / 1000);
+      el.textContent = fmtElapsed(sec);
+    });
+    updatePillFromTasks();
+  }
+  function syncTaskTicker(){
+    var want = hasLiveTasks();
+    if (want && !TASK_TICK_TIMER) {
+      TASK_TICK_TIMER = setInterval(function(){ tickTaskClocks(); }, 1000);
+    } else if (!want && TASK_TICK_TIMER) {
+      clearInterval(TASK_TICK_TIMER);
+      TASK_TICK_TIMER = null;
+    }
+  }
+  function drawerOpen(){
+    return typeof isOverlayOpen === 'function' && isOverlayOpen('drawer');
+  }
+  function scheduleTaskPoll(){
+    if (TASK_POLL_TIMER) {
+      clearTimeout(TASK_POLL_TIMER);
+      TASK_POLL_TIMER = null;
+    }
+    var fast = isOverlayOpen('drawer') || hasLiveTasks();
+    var delay = fast ? TASK_POLL_FAST_MS : TASK_POLL_IDLE_MS;
+    TASK_POLL_TIMER = setTimeout(function(){
+      TASK_POLL_TIMER = null;
+      fetchTasks();
+    }, delay);
+  }
+  function ingestTasks(data){
+    TASKS_DATA = data || {};
+    TASKS_SNAPSHOT_AT = Date.now();
+    TASK_BUCKETS = taskBuckets(TASKS_DATA);
+    TASK_ELAPSED_BASE = {};
+    var all = TASK_BUCKETS.active.concat(TASK_BUCKETS.retrying, TASK_BUCKETS.failed, TASK_BUCKETS.recent);
+    all.forEach(function(t){
+      var id = String((t && t.id) || '');
+      if (!id) return;
+      TASK_ELAPSED_BASE[id] = taskElapsedBaseAt(t, TASKS_SNAPSHOT_AT);
+    });
+  }
+  function fetchTasks(){
+    if (TASKS_INFLIGHT) {
+      TASKS_REFETCH = true;
+      return TASKS_PROMISE;
+    }
+    TASKS_INFLIGHT = true;
+    TASKS_PROMISE = fetch('/api/tasks', {credentials: 'same-origin'})
+      .then(function(r){
+        if (r.status === 401) { goLogin(); throw new Error('auth'); }
+        if (!r.ok) throw new Error('tasks ' + r.status);
+        return r.json();
+      })
+      .then(function(data){
+        if (!data || data.ok === false) throw new Error('tasks payload');
+        ingestTasks(data);
+        renderDrawer();
+        updatePillFromTasks();
+        syncTaskTicker();
+        return data;
+      })
+      .catch(function(err){
+        if (err && err.message === 'auth') return;
+        if (!TASKS_DATA) {
+          var jobsEl = document.getElementById('drawerJobs');
+          if (jobsEl) setSafeHtml(jobsEl, '<p class="quiet-note">Press queue is unavailable right now.</p>');
+        }
+        console.error(err);
+      })
+      .then(function(){
+        TASKS_INFLIGHT = false;
+        TASKS_PROMISE = null;
+        if (TASKS_REFETCH) {
+          TASKS_REFETCH = false;
+          return fetchTasks();
+        }
+        scheduleTaskPoll();
+      });
+    return TASKS_PROMISE;
+  }
+  function handleTaskAction(action, id, btn){
+    if (!id || (action !== 'retry' && action !== 'dismiss')) return;
+    if (!TASKS_DATA || !taskAdmin(TASKS_DATA)) return;
+    if (btn) {
+      btn.disabled = true;
+      btn.setAttribute('aria-busy', 'true');
+    }
+    var req = action === 'retry'
+      ? apiPost('/api/tasks/retry', {task_id: id})
+      : apiPost('/api/tasks/dismiss', {task_id: id});
+    req.then(function(res){
+      var d = (res && res.data) || {};
+      if (!res || res.status >= 400 || d.ok === false) {
+        if (btn) {
+          btn.disabled = false;
+          btn.removeAttribute('aria-busy');
+          btn.textContent = d.error || 'Action failed';
+        }
+        return;
+      }
+      return fetchTasks();
+    }).catch(function(err){
+      if (err && err.message === 'auth') return;
+      if (btn) {
+        btn.disabled = false;
+        btn.removeAttribute('aria-busy');
+      }
+      console.error(err);
+    });
+  }
+  function onDrawerShown(){
+    if (TASKS_DATA) {
+      renderDrawer();
+      updatePillFromTasks();
+    }
+    syncTaskTicker();
+    fetchTasks();
+  }
+  function onDrawerHidden(){
+    syncTaskTicker();
+    scheduleTaskPoll();
+  }
+
   function toggleHideGated(){
     hideGated = !hideGated;
     try { localStorage.setItem('dm-hide-gated', hideGated ? '1' : '0'); } catch (e) {}
@@ -1852,27 +2536,13 @@ a.quiet-note:hover{color:var(--ink);border-color:var(--ink)}
     if (desks || total || errs.length || pend || pp) {
       html = '<div class="eb-left">' + left + '</div>' + (right ? '<div class="eb-right">' + right + '</div>' : '');
     }
-    var pill = document.getElementById('statusPill');
-    var pillText = document.getElementById('pillText');
-    if (pill && pillText) {
-      var summary = desks
-        ? (total ? total + ' stor' + (total === 1 ? 'y' : 'ies') : desks + ' desk' + (desks === 1 ? '' : 's'))
-        : 'Edition';
-      if (errs.length) summary = errs.length + ' feed note' + (errs.length === 1 ? '' : 's');
-      else if (pend > 0) summary = 'Extracting ' + pend;
-      else if (pp > 0) summary = 'Transcribing ' + pp;
-      pillText.textContent = summary;
-      pill.classList.toggle('attn', !!(errs.length || pend > 0 || pp > 0));
-    }
     if (!html) {
       box.hidden = true;
       box.innerHTML = '';
-      if (pill) pill.setAttribute('aria-expanded', 'false');
       return;
     }
     setSafeHtml(box, html);
     box.hidden = false;
-    if (pill) pill.setAttribute('aria-expanded', 'true');
     var hg = document.getElementById('hideGatedBtn');
     if (hg) hg.addEventListener('click', toggleHideGated);
   }
@@ -3364,7 +4034,24 @@ a.quiet-note:hover{color:var(--ink);border-color:var(--ink)}
     if (!t) return;
     if (t.id === 'drawer') { closeOverlay('drawer'); return; }
     if (!t.closest) return;
-    var drawerTrigger = t.closest('#openDrawerBtn,[data-overlay="drawer"]');
+    var drawerChip = t.closest('#drawerChips .chip');
+    if (drawerChip) {
+      e.preventDefault();
+      DRAWER_FILTER = drawerChip.getAttribute('data-f') || 'all';
+      applyDrawerFilter();
+      return;
+    }
+    var taskActionBtn = t.closest('[data-task-action]');
+    if (taskActionBtn) {
+      e.preventDefault();
+      handleTaskAction(
+        taskActionBtn.getAttribute('data-task-action'),
+        taskActionBtn.getAttribute('data-task-id') || '',
+        taskActionBtn
+      );
+      return;
+    }
+    var drawerTrigger = t.closest('#openDrawerBtn,#statusPill,[data-overlay="drawer"]');
     if (drawerTrigger) {
       e.preventDefault();
       openDrawerOverlay(drawerTrigger);
@@ -4077,6 +4764,7 @@ a.quiet-note:hover{color:var(--ink);border-color:var(--ink)}
     loadEdition();
     loadWeather();
     loadDiversions();
+    fetchTasks();
   }).catch(function(err){
     if (err && err.message === 'auth') return;
     content.innerHTML = '<div class="loading">Could not sign in &mdash; <a href="/login">sign in again</a>.</div>';
