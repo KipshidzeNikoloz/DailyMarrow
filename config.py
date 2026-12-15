@@ -82,6 +82,7 @@ PODCAST_LOOKBACK_HOURS: float
 SHARED_TRANSCRIPT_CACHE: bool
 ABS_ALLOW_SHARED_DEFAULT_TOKEN: bool
 ABS_ALLOW_PRIVATE_NETWORK: bool
+ABS_ALLOWED_HOSTS: list[str]
 ABS_AUDIO_HTTP_FALLBACK: bool
 ABS_AUDIO_HTTP_MAX_MB: int
 ABS_TOKEN: str
@@ -302,6 +303,11 @@ def reload() -> None:
         "SHARED_TRANSCRIPT_CACHE": env_bool("SHARED_TRANSCRIPT_CACHE", True),
         "ABS_ALLOW_SHARED_DEFAULT_TOKEN": env_bool("ABS_ALLOW_SHARED_DEFAULT_TOKEN", False),
         "ABS_ALLOW_PRIVATE_NETWORK": env_bool("ABS_ALLOW_PRIVATE_NETWORK", True),
+        "ABS_ALLOWED_HOSTS": [
+            part.strip().lower()
+            for part in env_str("ABS_ALLOWED_HOSTS", "").split(",")
+            if part.strip()
+        ],
         "ABS_TOKEN": env_str("ABS_TOKEN", ""),
         # llama.cpp ASR / LLM
         "ASR_BASE_URL": asr_base_url,

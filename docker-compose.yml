@@ -32,6 +32,7 @@ services:
       # Required when Audiobookshelf runs on your LAN/loopback; set false to
       # enforce public-network SSRF checks for ABS requests.
       ABS_ALLOW_PRIVATE_NETWORK: ${ABS_ALLOW_PRIVATE_NETWORK:-true}
+      ABS_ALLOWED_HOSTS: ${ABS_ALLOWED_HOSTS:-}
       ABS_TOKEN_ADMIN: ${ABS_TOKEN_ADMIN:-}
       ABS_RECENT_LIMIT: ${ABS_RECENT_LIMIT:-25}
       # Override to change the canonical ABS episode link template.

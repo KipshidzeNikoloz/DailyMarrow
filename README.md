@@ -102,6 +102,7 @@ Most people only need the settings in `.env.example`. The essentials are:
 | `ABS_HOST_PODCAST_DIR` | Host folder containing your Audiobookshelf podcast library, mounted read-only. |
 | `ABS_LOCAL_MEDIA_DIR` / `ABS_REMOTE_MEDIA_PREFIX` | Where the podcast folder appears inside the container and the path prefix Audiobookshelf reports. |
 | `ABS_TOKEN_<USERNAME>` | Per-user Audiobookshelf token kept in the environment instead of on disk. |
+| `ABS_ALLOWED_HOSTS` | Optional comma-separated host allowlist for Audiobookshelf API URLs; non-admin private-network ABS targets require an entry. |
 | `ASR_BASE_URL` / `ASR_API_MODE` / `ASR_MODEL` | Local transcription server used for podcast episodes. |
 | `LLM_BASE_URL` / `LLM_MODEL` / `LLM_API_KEY` | Local chat model used for podcast summaries and highlights. |
 | `REFRESH_INTERVAL_MINUTES` | How often editions are printed automatically (`0` turns the schedule off). |

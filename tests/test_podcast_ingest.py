@@ -461,6 +461,15 @@ class PodcastIngestTestCase(unittest.TestCase):
             with self.assertRaises(podcast_ingest.AudiobookshelfError) as ctx:
                 client.list_podcast_libraries()
             self.assertEqual(ctx.exception.status, 401)
+            self.assertNotIn("unauthorized", str(ctx.exception))
+
+        # A client explicitly created with allow_private=False rejects loopback.
+        strict_client = podcast_ingest.AudiobookshelfClient(
+            "http://127.0.0.1:1", "tok", timeout=1, allow_private=False
+        )
+        with self.assertRaises(podcast_ingest.AudiobookshelfError) as ctx:
+            strict_client.list_podcast_libraries()
+        self.assertIn("blocked", str(ctx.exception))
 
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
