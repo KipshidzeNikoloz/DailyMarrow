@@ -691,6 +691,138 @@ html.reader-on{overflow:hidden}
   .back-top{right:10px;bottom:max(10px,env(safe-area-inset-bottom));padding:5px 9px;font-size:.64rem}
   .pod-grid{gap:22px}
 }
+
+/* ── PR 3: Round 3 three-column broadsheet, desks, views & overlay coordinator ── */
+html.overlay-on,body.overlay-on{overflow:hidden!important}
+.dateline-stats{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.dateline-stats strong{color:var(--ink)}
+.dateline-actions{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
+.link-btn{background:none;border:0;padding:2px 0;color:var(--ink-2);font:500 .72rem/1.2 var(--sans);cursor:pointer;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:2px}
+.link-btn:hover{color:var(--ink)}
+.page{display:grid;grid-template-columns:240px minmax(0,1fr) 250px;gap:28px;padding:18px 0 26px;border-bottom:2px solid var(--ink);align-items:start}
+.rail-l{border-right:1px solid var(--rule);padding-right:18px;min-width:0}
+.rail-r{border-left:1px solid var(--rule);padding-left:18px;min-width:0}
+.rail-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font:700 10.5px/1 var(--sans);letter-spacing:.1em;text-transform:uppercase;padding-bottom:6px;border-bottom:2px solid var(--ink);margin:0 0 4px}
+.since{font:500 11px/1.4 var(--sans);color:var(--ink-3);margin:6px 0 4px}
+.ix{list-style:none;margin:0;padding:0}
+.ix li{border-bottom:1px solid var(--rule);padding:7px 0;min-width:0}
+.ix li:hover .ix-link{text-decoration:underline}
+.ix h4{font:600 13.5px/1.25 var(--serif);margin:0 0 2px;display:flex;gap:6px;align-items:flex-start}
+.ix li.read h4{font-weight:400}
+.ix-link{text-decoration:none;color:var(--ink);overflow-wrap:anywhere}
+.ix li.read .ix-link,.ix li.read .ix-link:hover{color:var(--ink-2);font-weight:400}
+.ix li.read .unread-mark{visibility:hidden}
+.ix .meta{font:500 11px/1.3 var(--sans);color:var(--ink-3);display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:1px}
+.unread-btn{display:inline-flex;align-items:center;justify-content:center;min-width:28px;min-height:28px;padding:0;flex:none;border:1px solid transparent;border-radius:999px;background:none;color:var(--accent);font:700 12px/1 var(--sans);cursor:pointer}
+.unread-btn:hover{border-color:var(--rule);background:var(--surface-sunken,var(--sunken))}
+.unread-btn[aria-pressed="true"]{color:var(--ink-3)}
+.lead .kicker,.kicker{font:700 10px/1.2 var(--sans);letter-spacing:.1em;text-transform:uppercase;color:var(--accent);display:block;margin-bottom:3px}
+.page .lead{display:block;padding:0;border:0;min-width:0;max-width:none}
+.page .lead .lead-h{font:700 clamp(25px,2.6vw,34px)/1.07 var(--display);letter-spacing:-.02em;margin:0 0 8px}
+.page .lead .lead-h a{text-decoration:none;color:inherit}
+.page .lead .lead-h a:hover{color:var(--accent)}
+.page .lead .lead-deck{font:italic 15.5px/1.38 var(--serif);color:var(--ink-2);margin:0 0 10px}
+.page .lead.lead--noimg .lead-media{display:none}
+.lead-media{margin:10px 0}
+.lead-media .thumb{aspect-ratio:16/8;margin-bottom:6px}
+.lead-media .meta{font:500 11px/1.4 var(--sans);color:var(--ink-3);margin:0}
+.thumb{--h:35;position:relative;display:grid;place-items:center;overflow:hidden;aspect-ratio:16/10;min-width:0;border-radius:3px;background:hsl(var(--h) 32% 24%);color:#F4F1EA;font:700 12px/1 var(--sans);letter-spacing:.1em;text-transform:uppercase}
+.thumb .thumb-mono{position:relative;z-index:1;padding:4px 6px;text-align:center;overflow-wrap:anywhere;max-width:100%}
+.thumb img{position:absolute;inset:0;z-index:2;width:100%;height:100%;object-fit:cover;display:block}
+.thumb.thumb-104{width:104px;height:72px;aspect-ratio:auto}
+.secondaries{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:16px;padding-top:14px;border-top:1px solid var(--rule)}
+.sec{display:grid;gap:8px;min-width:0}
+.sec h3{font:600 16px/1.22 var(--display);margin:0 0 3px}
+.sec h3 a{text-decoration:none;color:inherit}
+.sec h3 a:hover{color:var(--accent)}
+.sec .thumb{aspect-ratio:16/9}
+.sec .meta{font:500 11px/1.3 var(--sans);color:var(--ink-3)}
+.rail-r .pod{border-top:1px solid var(--rule);padding:10px 0}
+.rail-r .pod:first-of-type{border-top:0;padding-top:0}
+.rail-r .pod h4{font:600 14.5px/1.2 var(--display);margin:2px 0 4px}
+.rail-r .pod .row{display:flex;justify-content:space-between;align-items:center;margin-top:6px;gap:8px}
+.rail-r .pod a,.rail-r .pod .pod-link{font:600 11px/1.3 var(--sans);color:var(--accent);text-decoration:none;background:none;border:0;padding:0;text-align:left;cursor:pointer}
+.rail-r .pod a:hover,.rail-r .pod .pod-link:hover{text-decoration:underline}
+.rail-r .pod .pod-link{font:600 14.5px/1.2 var(--display);color:var(--ink)}
+.st{display:inline-block;padding:2px 6px;border-radius:4px;font:600 9.5px/1.1 var(--sans);text-transform:uppercase;letter-spacing:.04em}
+.st.ok{background:var(--ok-bg);color:var(--ok)}
+.st.warn{background:var(--warn-bg);color:var(--warn)}
+.quiet-note{display:block;font:500 11.5px/1.4 var(--sans);color:var(--ink-3);border:1px dashed var(--border);border-radius:6px;padding:7px 9px;margin-top:10px;text-decoration:none}
+a.quiet-note:hover{color:var(--ink);border-color:var(--ink)}
+.sky{border-top:2px solid var(--ink);margin-top:14px;padding-top:8px}
+.sky .meta{color:var(--ink);font-size:12px;line-height:1.5;font-family:var(--sans);margin:4px 0}
+.sky .rail-links{display:flex;flex-wrap:wrap;gap:4px 10px;margin:4px 0}
+.sky .rail-links a{font:500 11.5px/1.4 var(--sans);color:var(--ink-2);text-decoration:none}
+.sky .rail-links a:hover{color:var(--ink);text-decoration:underline}
+.wx-toggle{background:transparent;border:1px solid var(--rule);border-radius:999px;padding:2px 8px;color:var(--ink-2);font:500 10.5px/1.4 var(--sans);cursor:pointer}
+.wx-toggle:hover{color:var(--ink);border-color:var(--ink)}
+.desks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;padding:18px 0 36px}
+.desk{border-top:2px solid var(--ink);padding-top:10px;min-width:0}
+.desk-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:10px}
+.desk-head h2{font:700 19px/1.1 var(--display);margin:0}
+.desk-head .meta,.desk .meta{font:500 11px/1.3 var(--sans);color:var(--ink-3)}
+.desk .top{display:grid;grid-template-columns:104px minmax(0,1fr);gap:12px;padding-bottom:10px;border-bottom:1px solid var(--rule);align-items:start;min-width:0}
+.desk .top h3{font:600 15.5px/1.2 var(--display);margin:0 0 4px}
+.desk .top h3 a{text-decoration:none;color:inherit}
+.desk .top h3 a:hover{color:var(--accent)}
+.desk .row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;padding:8px 0;border-bottom:1px solid var(--rule);align-items:baseline}
+.desk .row h4{font:600 14px/1.25 var(--serif);margin:0 0 2px}
+.desk .row h4 a{text-decoration:none;color:inherit}
+.desk .row h4 a:hover{color:var(--accent)}
+.desk .row .meta{text-align:right;white-space:nowrap;margin:0}
+.desk .row.read h4 a{font-weight:400;color:var(--ink-2)}
+.desk-all{display:inline-block;margin-top:8px;font:600 11.5px/1.4 var(--sans);color:var(--accent);text-decoration:none}
+.desk-all:hover{text-decoration:underline}
+.row-actions{display:flex;grid-column:1/-1;gap:8px;align-items:center;flex-wrap:wrap}
+.view-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px 18px;flex-wrap:wrap;border-top:2px solid var(--ink);padding:14px 0 10px;margin-bottom:6px}
+.view-head h1{font:700 clamp(1.8rem,3vw,2.5rem)/1.05 var(--display);letter-spacing:-.02em;margin:0}
+.view-head .meta,.view-tools .meta{font:500 11px/1.4 var(--sans);color:var(--ink-3)}
+.view-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 14px}
+.view-empty{border:1px dashed var(--border);border-radius:8px;padding:18px;margin:18px 0;color:var(--ink-2);font:italic 1rem/1.5 var(--serif)}
+.view-empty p{margin:0 0 10px}
+.desk-list{display:grid;gap:0}
+.story-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px 16px;align-items:start;border-bottom:1px solid var(--rule);padding:12px 0;min-width:0}
+.story-row .story-main{display:flex;align-items:flex-start;gap:8px;min-width:0}
+.story-row h3{font:600 1.18rem/1.22 var(--display);margin:0 0 4px}
+.story-row h3 a{text-decoration:none;color:inherit}
+.story-row h3 a:hover{color:var(--accent)}
+.story-row .story-summary{font:1rem/1.5 var(--serif);color:var(--ink-2);margin:0 0 4px;overflow-wrap:anywhere}
+.story-row.read h3 a{font-weight:400;color:var(--ink-2)}
+.story-row .story-meta{display:flex;gap:6px 10px;align-items:center;flex-wrap:wrap;font:500 11px/1.3 var(--sans);color:var(--ink-3)}
+.watch-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
+.watch-card{border-top:2px solid var(--ink);padding-top:12px;min-width:0;display:grid;gap:8px;align-content:start}
+.watch-card h3{font:600 1.25rem/1.2 var(--display);margin:0}
+.watch-card h3 a{text-decoration:none;color:inherit}
+.watch-card h3 a:hover{color:var(--accent)}
+.watch-card p{font:1rem/1.5 var(--serif);color:var(--ink-2)}
+.watch-card .card-info{margin-top:0}
+.watch-card.read h3 a{font-weight:400;color:var(--ink-2)}
+.drawer-bg{position:fixed;inset:0;background:rgba(16,14,12,.55);display:none;justify-content:flex-end;z-index:90}
+.drawer-bg.open{display:flex}
+.drawer{width:min(480px,100vw);background:var(--surface);border-left:1px solid var(--border);height:100%;overflow:auto;padding:18px 20px;display:flex;flex-direction:column;gap:12px}
+.dr-head{display:flex;justify-content:space-between;align-items:center;gap:12px;border-bottom:2px solid var(--ink);padding-bottom:10px}
+.dr-head h2{font:700 20px/1 var(--display);margin:0}
+.rd-count{font:500 .7rem/1.2 var(--sans);color:var(--ink-2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.rd-ctl{min-width:38px;height:38px;min-height:38px;padding:0 .45rem}
+.rd-ctl.rd-arrow{min-width:38px}
+.rd-bar{min-height:52px}
+@media (max-width:980px){
+  .page{grid-template-columns:minmax(0,1fr) 230px}
+  .rail-l{grid-column:1/-1;order:3;border-right:0;padding:0;border-top:2px solid var(--ink);padding-top:12px}
+  .rail-l .ix{columns:2;column-gap:24px}
+  .rail-l .ix li{break-inside:avoid}
+  .desks{grid-template-columns:1fr 1fr}
+}
+@media (max-width:640px){
+  .page{grid-template-columns:minmax(0,1fr)}
+  .rail-r{border-left:0;padding-left:0;border-top:2px solid var(--ink);padding-top:12px}
+  .rail-l .ix{columns:1}
+  .desks{grid-template-columns:minmax(0,1fr)}
+  .secondaries{grid-template-columns:minmax(0,1fr)}
+  .watch-grid{grid-template-columns:minmax(0,1fr)}
+  .wx-day:not(:first-child){display:flex}
+  .rd-ctl{min-width:38px;height:38px;min-height:38px}
+}
 </style>
 </head>
 <body>
@@ -732,6 +864,11 @@ html.reader-on{overflow:hidden}
       <span id="dvol">Vol. I</span>
       <span class="mid" id="mdate">&mdash;</span>
       <span id="mupdated">&mdash;</span>
+      <span class="dateline-stats"><strong id="unreadCount" data-unread-count>0</strong> unread</span>
+      <span class="dateline-actions">
+        <button class="link-btn" id="printBtn" type="button">Print</button>
+        <button class="link-btn" id="openDrawerBtn" type="button" aria-controls="drawer" aria-expanded="false">Press queue</button>
+      </span>
     </div>
   </header>
   <div class="ed-bar" id="edBar" hidden></div>
@@ -746,7 +883,7 @@ html.reader-on{overflow:hidden}
 
   <footer><div class="fin">
     <span id="place">Daily Marrow+</span>
-    <nav><a href="/">Front page</a> <a href="#sport" id="sportLink" hidden>Sport</a> <a href="/settings">Settings</a></nav>
+    <nav><a href="#front" data-route="front">Front page</a> <a href="#sport" id="sportLink" hidden>Sport</a> <a href="/settings">Settings</a></nav>
     <span>Printed from your feeds and podcasts</span>
   </div></footer>
 
@@ -764,6 +901,7 @@ html.reader-on{overflow:hidden}
       <div class="rd-bar-left">
         <span class="rd-src" id="rdSrc"></span>
         <a class="rd-orig-head" id="rdOrigHead" href="#" target="_blank" rel="noopener" hidden>Open original ↗</a>
+        <span class="rd-count" id="rdCount" aria-live="polite"></span>
       </div>
       <div class="rd-bar-right">
         <button class="rd-ctl rd-font" id="rdFont" type="button" aria-label="Toggle reading font" aria-pressed="false">Serif</button>
@@ -784,6 +922,18 @@ html.reader-on{overflow:hidden}
     </div>
   </aside>
 </div>
+<div class="drawer-bg" id="drawer" hidden>
+  <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="drTitle" tabindex="-1">
+    <div class="dr-head">
+      <h2 id="drTitle">Press Queue</h2>
+      <button class="btn" id="closeDrawerBtn" type="button">✕ Close</button>
+    </div>
+    <div id="drawerBody">
+      <p class="quiet-note">Press Queue details will appear here. Nothing is being fetched yet.</p>
+    </div>
+  </aside>
+</div>
+
 
 <script>
 (function(){
@@ -1307,6 +1457,348 @@ html.reader-on{overflow:hidden}
 
   var onScreen = '';   // "generated" of the edition being shown
   var lastEdition = null, lastStatsKey = '', pendingPoll = null;
+  var LAST_WEATHER = null, WX_OPEN = false;
+  var CURRENT_ROUTE = {view: 'front', deskId: ''};
+
+  /* ── Read state sync: hydrate from /api/edition read_urls, migrate legacy dm_read_* once, persist via /api/state/read ── */
+  var READ_URLS = new Set();
+  var READ_OPS = [];
+  var READ_QUEUE = Promise.resolve();
+  var READ_MIGRATED = false;
+  function canonicalUrl(raw){
+    if (typeof raw !== 'string') return '';
+    var trimmed = raw.trim();
+    if (!trimmed) return '';
+    try {
+      var u = new URL(trimmed);
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+      var params = [];
+      u.searchParams.forEach(function(v, k){
+        if (!k.toLowerCase().startsWith('utm_')) params.push([k, v]);
+      });
+      params.sort(function(a, b){
+        if (a[0] < b[0]) return -1;
+        if (a[0] > b[0]) return 1;
+        if (a[1] < b[1]) return -1;
+        if (a[1] > b[1]) return 1;
+        return 0;
+      });
+      function enc(v){
+        return encodeURIComponent(v).replace(/%20/g, '+').replace(/[!'()*]/g, function(c){
+          return '%' + c.charCodeAt(0).toString(16).toUpperCase();
+        });
+      }
+      var query = params.map(function(pair){ return enc(pair[0]) + '=' + enc(pair[1]); }).join('&');
+      var path = u.pathname.replace(/\/+$/, '') || '/';
+      return (u.protocol.toLowerCase() + '//' + u.host.toLowerCase() + path + (query ? '?' + query : ''));
+    } catch (e) { return trimmed; }
+  }
+  function readKeyFor(url){
+    var safe = safeHttp(url) || '';
+    return canonicalUrl(safe || url);
+  }
+  function hasReadUrl(url){
+    var raw = safeHttp(url) || url || '';
+    if (!raw) return false;
+    var c = canonicalUrl(raw);
+    return READ_URLS.has(c) || READ_URLS.has(raw);
+  }
+  function addReadUrl(url){
+    var raw = safeHttp(url) || url || '';
+    if (!raw) return;
+    var c = canonicalUrl(raw);
+    if (c) READ_URLS.add(c);
+    READ_URLS.add(raw);
+  }
+  function removeReadUrl(url){
+    var raw = safeHttp(url) || url || '';
+    if (!raw) return;
+    var c = canonicalUrl(raw);
+    READ_URLS.delete(c);
+    READ_URLS.delete(raw);
+  }
+  function computeUnreadCount(){
+    var ed = lastEdition || {};
+    var seen = {}, unread = 0;
+    function visit(it){
+      if (!it || typeof it !== 'object' || isPodcast(it)) return;
+      var u = safeHttp(it.canonical_url);
+      if (!u) return;
+      var c = canonicalUrl(u);
+      if (!c || seen[c]) return;
+      seen[c] = 1;
+      if (!hasReadUrl(u)) unread++;
+    }
+    editionSections(ed).forEach(function(sec){ (sec.items || []).forEach(visit); });
+    curatedItemsOf(ed).forEach(visit);
+    return unread;
+  }
+  function refreshReadUI(){
+    var count = String(computeUnreadCount());
+    [].forEach.call(document.querySelectorAll('#unreadCount,[data-unread-count]'), function(el){
+      el.textContent = count;
+    });
+    [].forEach.call(document.querySelectorAll('[data-read-row]'), function(row){
+      var u = row.getAttribute('data-url') || '';
+      if (!u) return;
+      var read = hasReadUrl(u);
+      row.classList.toggle('read', read);
+      var btn = row.querySelector('.unread-btn');
+      if (btn) {
+        btn.setAttribute('aria-pressed', read ? 'true' : 'false');
+        var title = row.getAttribute('data-title') || 'story';
+        btn.setAttribute('aria-label', (read ? 'Mark unread: ' : 'Mark read: ') + title);
+        btn.title = read ? 'Mark unread' : 'Mark read';
+      }
+    });
+    [].forEach.call(document.querySelectorAll('.unread-btn[data-url]'), function(btn){
+      var row = btn.closest ? btn.closest('[data-read-row]') : null;
+      if (row) return;
+      var read = hasReadUrl(btn.getAttribute('data-url') || '');
+      btn.setAttribute('aria-pressed', read ? 'true' : 'false');
+    });
+  }
+  function queueReadSync(urls, read){
+    var list = [];
+    (Array.isArray(urls) ? urls : [urls]).forEach(function(u){
+      var c = canonicalUrl(safeHttp(u) || u || '');
+      if (c && list.indexOf(c) < 0) list.push(c);
+    });
+    if (!list.length) return Promise.resolve();
+    for (var i = 0; i < list.length; i += 200) {
+      var chunk = list.slice(i, i + 200);
+      var op = {urls: chunk, read: !!read};
+      READ_OPS.push(op);
+      READ_QUEUE = READ_QUEUE.then(function(){
+        var body = chunk.length === 1
+          ? {url: chunk[0], read: !!read}
+          : {urls: chunk, read: !!read};
+        return apiPost('/api/state/read', body).then(function(res){
+          var idx = READ_OPS.indexOf(op);
+          if (idx >= 0) READ_OPS.splice(idx, 1);
+          if (res && res.ok && res.data && Array.isArray(res.data.read_urls)) {
+            var nextSet = new Set();
+            res.data.read_urls.forEach(function(u){
+              var c = canonicalUrl(u);
+              if (c) { nextSet.add(c); nextSet.add(u); }
+            });
+            READ_OPS.forEach(function(o){
+              o.urls.forEach(function(u){
+                if (o.read) {
+                  var c = canonicalUrl(u);
+                  if (c) nextSet.add(c);
+                  nextSet.add(u);
+                } else {
+                  nextSet.delete(canonicalUrl(u));
+                  nextSet.delete(u);
+                }
+              });
+            });
+            READ_URLS = nextSet;
+            refreshReadUI();
+          }
+          return res;
+        }).catch(function(){
+          var idx = READ_OPS.indexOf(op);
+          if (idx >= 0) READ_OPS.splice(idx, 1);
+          return null;
+        });
+      });
+    }
+    return READ_QUEUE;
+  }
+  function markReadUrls(urls, read){
+    var list = (Array.isArray(urls) ? urls : [urls]).map(function(u){ return safeHttp(u) || u || ''; }).filter(Boolean);
+    if (!list.length) return false;
+    var next = (read === undefined) ? !hasReadUrl(list[0]) : !!read;
+    list.forEach(function(u){ if (next) addReadUrl(u); else removeReadUrl(u); });
+    refreshReadUI();
+    queueReadSync(list, next);
+    return next;
+  }
+  function toggleReadUrl(url, read){
+    var next = (read === undefined) ? !hasReadUrl(url) : !!read;
+    return markReadUrls([url], next);
+  }
+  function hydrateReadUrls(ed){
+    var incoming = Array.isArray(ed && ed.read_urls) ? ed.read_urls : [];
+    if (!READ_OPS.length) {
+      var nextSet = new Set();
+      incoming.forEach(function(u){
+        var c = canonicalUrl(u);
+        if (c) { nextSet.add(c); nextSet.add(u); }
+      });
+      READ_URLS = nextSet;
+    }
+    migrateLegacyReadState();
+  }
+  function migrateLegacyReadState(){
+    if (READ_MIGRATED) return;
+    try { if (localStorage.getItem('dm_read_migrated') === '1') { READ_MIGRATED = true; return; } } catch (e) {}
+    READ_MIGRATED = true;
+    var found = [], removeKeys = [];
+    try {
+      var raw = localStorage.getItem('dm_read_urls');
+      if (raw) {
+        var arr = JSON.parse(raw);
+        if (Array.isArray(arr)) arr.forEach(function(u){ if (safeHttp(u)) found.push(u); });
+        removeKeys.push('dm_read_urls');
+      }
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i);
+        if (!k || k.indexOf('dm_read_') !== 0 || k === 'dm_read_urls' || k === 'dm_read_migrated') continue;
+        var v = localStorage.getItem(k) || '';
+        var suffix = k.slice('dm_read_'.length);
+        var cand = '';
+        if (/^https?:\/\//i.test(suffix)) {
+          try { cand = decodeURIComponent(suffix); } catch (e) { cand = suffix; }
+        } else if (suffix.indexOf('url:') === 0) {
+          try { cand = decodeURIComponent(suffix.slice(4)); } catch (e) { cand = suffix.slice(4); }
+        } else if (/^https?:\/\//i.test(v)) {
+          cand = v;
+        }
+        if (cand) { found.push(cand); removeKeys.push(k); }
+      }
+    } catch (e) {}
+    var unique = [], seen = {};
+    found.forEach(function(u){
+      var c = canonicalUrl(u);
+      if (c && !seen[c]) { seen[c] = 1; unique.push(u); }
+    });
+    if (!unique.length) {
+      try { localStorage.setItem('dm_read_migrated', '1'); } catch (e) {}
+      return;
+    }
+    unique.forEach(addReadUrl);
+    refreshReadUI();
+    queueReadSync(unique, true).then(function(){
+      try {
+        localStorage.setItem('dm_read_migrated', '1');
+        removeKeys.forEach(function(k){ localStorage.removeItem(k); });
+      } catch (e) {}
+    });
+  }
+
+  /* ── Shared Overlay Stack Coordinator: #reader + #drawer, mutual inert, scroll lock, topmost Esc, focus return ── */
+  var OVERLAY_STACK = [];
+  var OVERLAY_DEFS = {
+    reader: {
+      el: function(){ return document.getElementById('reader'); },
+      initialFocus: function(){ return document.getElementById('rdX'); },
+      onShow: function(){
+        var el = this.el();
+        if (el) { el.hidden = false; el.classList.add('open'); }
+        document.documentElement.classList.add('reader-on');
+      },
+      onHide: function(){
+        if (typeof rdModalCleanup === 'function') rdModalCleanup();
+        document.documentElement.classList.remove('reader-on');
+      }
+    },
+    drawer: {
+      el: function(){ return document.getElementById('drawer'); },
+      initialFocus: function(){ return document.getElementById('closeDrawerBtn'); },
+      onShow: function(){
+        var el = this.el();
+        if (el) { el.hidden = false; el.classList.add('open'); }
+        var btn = document.getElementById('openDrawerBtn');
+        if (btn) btn.setAttribute('aria-expanded', 'true');
+      },
+      onHide: function(){
+        var el = this.el();
+        if (el) el.classList.remove('open');
+        var btn = document.getElementById('openDrawerBtn');
+        if (btn) btn.setAttribute('aria-expanded', 'false');
+      }
+    }
+  };
+  function overlayTopRec(){ return OVERLAY_STACK.length ? OVERLAY_STACK[OVERLAY_STACK.length - 1] : null; }
+  function isOverlayOpen(id){
+    for (var i = 0; i < OVERLAY_STACK.length; i++) if (OVERLAY_STACK[i].id === id) return true;
+    return false;
+  }
+  function syncOverlayState(){
+    var active = OVERLAY_STACK.length > 0;
+    var top = overlayTopRec();
+    var wrap = document.querySelector('.wrap');
+    if (wrap) wrap.inert = active;
+    [].forEach.call(document.querySelectorAll('.reader-shell,.drawer-bg'), function(el){
+      if (!active) el.inert = false;
+      else el.inert = !!(top && el !== top.el);
+    });
+    document.documentElement.classList.toggle('overlay-on', active);
+    document.documentElement.style.overflow = active ? 'hidden' : '';
+    if (document.body) {
+      document.body.classList.toggle('overlay-on', active);
+      document.body.style.overflow = active ? 'hidden' : '';
+    }
+  }
+  function openOverlay(id, opts){
+    opts = opts || {};
+    var def = OVERLAY_DEFS[id];
+    if (!def || isOverlayOpen(id)) return;
+    var el = opts.el || def.el();
+    if (!el) return;
+    var opener = opts.opener || document.activeElement;
+    var rec = {
+      id: id,
+      el: el,
+      def: def,
+      opener: opener,
+      initialFocus: opts.initialFocus || (def.initialFocus ? def.initialFocus() : null)
+    };
+    OVERLAY_STACK.push(rec);
+    if (def.onShow) def.onShow();
+    el.hidden = false;
+    el.classList.add('open');
+    syncOverlayState();
+    if (opts.pushHistory !== false && !(history.state && history.state.overlay === id)) {
+      history.pushState({overlay: id, routeHash: location.hash}, '');
+    }
+    if (opts.focus !== false) {
+      var focusEl = rec.initialFocus || el.querySelector('button,a,[tabindex]');
+      if (focusEl && typeof focusEl.focus === 'function') {
+        try { focusEl.focus(); } catch (e) {}
+      }
+    }
+  }
+  function hideTopOverlay(){
+    var rec = OVERLAY_STACK.pop();
+    if (!rec) return;
+    if (rec.def && rec.def.onHide) {
+      try { rec.def.onHide(); } catch (e) {}
+    }
+    rec.el.classList.remove('open');
+    rec.el.hidden = true;
+    syncOverlayState();
+    if (rec.opener && document.contains(rec.opener) && typeof rec.opener.focus === 'function') {
+      try { rec.opener.focus(); } catch (e) {}
+    }
+  }
+  function closeTopOverlay(opts){
+    opts = opts || {};
+    var top = overlayTopRec();
+    if (!top) return false;
+    if (!opts.skipHistory && history.state && history.state.overlay === top.id) {
+      history.back();
+    } else {
+      hideTopOverlay();
+    }
+    return true;
+  }
+  function closeOverlay(id, opts){
+    var top = overlayTopRec();
+    if (!top || top.id !== id) return false;
+    return closeTopOverlay(opts);
+  }
+  document.addEventListener('keydown', function(e){
+    if (e.key !== 'Escape' && e.key !== 'Esc') return;
+    if (OVERLAY_STACK.length) {
+      e.preventDefault();
+      e.stopPropagation();
+      closeTopOverlay();
+    }
+  }, true);
 
   function toggleHideGated(){
     hideGated = !hideGated;
@@ -1343,7 +1835,7 @@ html.reader-on{overflow:hidden}
     if (pp > 0) left += '<span class="eb-item eb-pending">Transcribing ' + pp + '\u2026</span>';
     var right = '';
     if (gatedCount > 0) right += '<button type="button" id="hideGatedBtn" class="eb-toggle" aria-pressed="' +
-      (hideGated ? 'true' : 'false') + '">' + (hideGated ? 'Readable only' : 'Hide paywalled') + '</button>';
+      (hideGated ? 'true' : 'false') + '">' + (hideGated ? 'Readable only' : 'Hide paywalled / snippet-only') + '</button>';
     if (errs.length) {
       right += '<details class="eh-errors"><summary>' + errs.length + ' feed notes</summary><ul>';
       errs.forEach(function(e){
@@ -1385,20 +1877,27 @@ html.reader-on{overflow:hidden}
     if (hg) hg.addEventListener('click', toggleHideGated);
   }
 
-  function resolveLeadRef(ed){
-    var ref = ed && ed.lead_story && ed.lead_story.$ref;
+  function resolveItemRef(ed, refObj){
+    var ref = refObj && refObj.$ref;
     if (typeof ref !== 'string' || ref.indexOf('#/') !== 0) return null;
     var parts = ref.slice(2).split('/').map(function(p){
       return decodeURIComponent(p.replace(/~1/g, '/').replace(/~0/g, '~'));
     });
     if (parts.length >= 4 && parts[0] === 'sections' && parts[2] === 'items') {
       var si = Number(parts[1]), ii = Number(parts[3]);
-      var sec = ed.sections && ed.sections[si];
+      var sec = ed && ed.sections && ed.sections[si];
       var it = sec && sec.items && sec.items[ii];
       if (sec && it) return {sec: sec, it: it};
     }
+    if (parts.length >= 3 && parts[0] === 'curated' && parts[1] === 'items') {
+      var cur = ed && ed.curated;
+      var arr = Array.isArray(cur) ? cur : (cur && Array.isArray(cur.items) ? cur.items : []);
+      var ci = Number(parts[2]);
+      if (arr[ci]) return {sec: null, it: arr[ci]};
+    }
     return null;
   }
+  function resolveLeadRef(ed){ return resolveItemRef(ed, ed && ed.lead_story); }
 
   function schedulePendingPoll(ed){
     if (pendingPoll) { clearTimeout(pendingPoll); pendingPoll = null; }
@@ -1419,7 +1918,8 @@ html.reader-on{overflow:hidden}
           if (!fresh || typeof fresh !== 'object') { schedulePendingPoll(lastEdition); return; }
           var freshKey = JSON.stringify(fresh.stats || {});
           var freshId = fresh.generated || fresh.generated_at || fresh.edition_id || '';
-          if (freshKey !== lastStatsKey || freshId !== onScreen) render(fresh);
+          var freshRead = JSON.stringify(fresh.read_urls || []);
+          if (freshKey !== lastStatsKey || freshId !== onScreen || freshRead !== JSON.stringify(Array.from(READ_URLS || []))) render(fresh);
           else schedulePendingPoll(fresh);
         })
         .catch(function(err){
@@ -1427,6 +1927,678 @@ html.reader-on{overflow:hidden}
           schedulePendingPoll(lastEdition);
         });
     }, 15000);
+  }
+
+  /* ── Round 3 broadsheet helpers ── */
+  function editionSections(ed){
+    return ((ed && ed.sections) || []).filter(function(s){ return s && Array.isArray(s.items) && s.kind !== 'curated'; });
+  }
+  function curatedItemsOf(ed){
+    var out = [], raw = ed && ed.curated;
+    if (raw && typeof raw === 'object') {
+      var arr = Array.isArray(raw) ? raw : (Array.isArray(raw.items) ? raw.items : []);
+      arr.forEach(function(it){ if (it && typeof it === 'object') { normItem(it); out.push(it); } });
+    }
+    return out;
+  }
+  function curatedTitleOf(ed){
+    var raw = ed && ed.curated;
+    return (raw && !Array.isArray(raw) && raw.title) ? String(raw.title) : 'Watch & Listen';
+  }
+  function allPodcastsOf(ed){
+    var out = [], seen = {};
+    function add(it, sec){
+      if (!it || !isPodcast(it)) return;
+      var key = (it.sidecar && it.sidecar.id) || safeHttp(it.canonical_url) || it.title || '';
+      if (key) { if (seen[key]) return; seen[key] = 1; }
+      out.push({sec: sec, it: it});
+    }
+    editionSections(ed).forEach(function(sec){
+      if ((sec.kind === 'podcasts' || sec.kind === 'podcast')) {
+        sec.items.forEach(function(it){ if (!it.kind) it.kind = 'podcast'; });
+      }
+      sec.items.forEach(function(it){ if (isPodcast(it)) add(it, sec); });
+    });
+    curatedItemsOf(ed).forEach(function(it){ if (isPodcast(it)) add(it, null); });
+    return out;
+  }
+  function itemMetaBits(it){
+    var bits = [];
+    if (it && it.source) bits.push(esc(it.source));
+    var t = rel(it && it.ts);
+    if (t) bits.push(esc(t + ' ago'));
+    if (it && it.read_time_minutes) bits.push(esc(Number(it.read_time_minutes) + ' min read'));
+    return bits.join(' <span class="dot">&middot;</span> ');
+  }
+  function itemMetaHtml(it){
+    var bits = itemMetaBits(it);
+    return bits ? '<div class="meta">' + bits + '</div>' : '';
+  }
+  function thumbHue(source, title){
+    var s = String(source || '') + '|' + String(title || '');
+    var h = 2166136261;
+    for (var i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return Math.abs(h) % 360;
+  }
+  function thumbLabel(it){
+    var src = (it && (it.source || it.section)) || 'DM';
+    return String(src).slice(0, 12).toUpperCase();
+  }
+  function thumbHtml(it, cls, width, height){
+    it = it || {};
+    var imgUrl = safeHttp(it.image || it.image_url);
+    var attrs = imgUrl
+      ? '<img loading="lazy" src="' + esc(imgUrl).replace(/"/g, '%22') + '" alt=""' +
+        (width ? ' width="' + width + '" height="' + height + '"' : '') + '>'
+      : '';
+    return '<div class="thumb ' + (cls || '') + '" style="--h:' + thumbHue(it.source, it.title) +
+      '" aria-hidden="true"><span class="thumb-mono">' + esc(thumbLabel(it)) + '</span>' + attrs + '</div>';
+  }
+  function wireThumbFallbacks(scope){
+    [].forEach.call((scope || document).querySelectorAll('.thumb img,.pic img'), function(img){
+      img.addEventListener('error', function(){
+        if (img.parentNode && img.parentNode.classList && img.parentNode.classList.contains('thumb')) {
+          img.remove();
+          return;
+        }
+        var frame = img.parentNode;
+        img.remove();
+        var d = document.createElement('span');
+        d.className = 'noimg';
+        d.textContent = 'DM';
+        if (frame) frame.insertBefore(d, frame.firstChild);
+      });
+    });
+  }
+  function itemAnchorAttrs(it){
+    var u = safeHttp(it && it.canonical_url) || '';
+    if (!u) return 'href="#"';
+    if (it.reader === false) {
+      return 'href="' + esc(u) + '" target="_blank" rel="noopener" data-external-read="1" data-url="' + esc(u) + '"';
+    }
+    return 'href="' + esc('/read?url=' + encodeURIComponent(u)) + '" data-url="' + esc(u) + '"';
+  }
+  function unreadBtnHtml(url, title){
+    var read = hasReadUrl(url);
+    return '<button type="button" class="unread-btn" data-url="' + esc(url || '') +
+      '" aria-pressed="' + (read ? 'true' : 'false') + '" aria-label="' +
+      (read ? 'Mark unread: ' : 'Mark read: ') + esc(title || 'story') +
+      '" title="' + (read ? 'Mark unread' : 'Mark read') + '">\u25cf</button>';
+  }
+  function readRowAttrs(it, deskId){
+    var u = safeHttp(it && it.canonical_url) || '';
+    return ' data-read-row="1" data-url="' + esc(u) + '" data-title="' + esc((it && it.title) || '') + '"' +
+      (deskId ? ' data-desk-id="' + esc(deskId) + '"' : '');
+  }
+  function isHiddenByGated(it){ return hideGated && isGatedArticle(it); }
+
+  function pickLead(ed, secs){
+    var info = resolveLeadRef(ed);
+    if (info && info.it && !isPodcast(info.it) && !isHiddenByGated(info.it)) return info;
+    var newsSecs = secs.filter(function(s){ return s.kind !== 'podcasts' && s.kind !== 'podcast'; });
+    var ordered = newsSecs.slice();
+    if (info && info.sec) {
+      var rs = ordered.filter(function(s){ return s === info.sec; })[0];
+      if (rs) ordered = [rs].concat(ordered.filter(function(s){ return s !== rs; }));
+    }
+    var tiers = [
+      function(it){ return isReadableArticle(it) && !!it.image; },
+      function(it){ return isReadableArticle(it); },
+      function(it){ return !!it.image; }
+    ];
+    for (var ti = 0; ti < tiers.length; ti++) {
+      for (var oi = 0; oi < ordered.length; oi++) {
+        var sec = ordered[oi];
+        var cands = sec.items.filter(function(x){ return !isPodcast(x) && !isHiddenByGated(x); });
+        if (info && info.sec === sec && info.it) {
+          cands = cands.filter(function(x){ return x === info.it; })
+            .concat(cands.filter(function(x){ return x !== info.it; }));
+        }
+        for (var ci = 0; ci < cands.length; ci++) {
+          if (!isPodcast(cands[ci]) && tiers[ti](cands[ci])) return {sec: sec, it: cands[ci]};
+        }
+      }
+    }
+    for (var oi2 = 0; oi2 < ordered.length; oi2++) {
+      var s2 = ordered[oi2];
+      var c2 = s2.items.filter(function(x){ return !isPodcast(x) && !isHiddenByGated(x); });
+      if (c2.length) return {sec: s2, it: c2[0]};
+    }
+    return null;
+  }
+
+  function resolveSecondaries(ed, newsSecs, leadSec, leadIt){
+    var out = [], seen = [], usedDesks = {};
+    if (leadIt) seen.push(leadIt);
+    if (leadSec && leadSec.id) usedDesks[leadSec.id] = 1;
+    var refs = (ed && ed.front_layout && Array.isArray(ed.front_layout.secondaries))
+      ? ed.front_layout.secondaries : [];
+    refs.forEach(function(ref){
+      if (out.length >= 2) return;
+      var info = resolveItemRef(ed, ref);
+      if (!info || !info.it || isPodcast(info.it) || isHiddenByGated(info.it)) return;
+      if (seen.indexOf(info.it) >= 0) return;
+      var sid = info.sec && info.sec.id;
+      if (sid && usedDesks[sid]) return;
+      seen.push(info.it);
+      if (sid) usedDesks[sid] = 1;
+      out.push(info);
+    });
+    if (out.length < 2) {
+      newsSecs.forEach(function(sec){
+        if (out.length >= 2) return;
+        if (sec.id && usedDesks[sec.id]) return;
+        var cands = sec.items.filter(function(it){
+          return !isPodcast(it) && !isHiddenByGated(it) && it !== leadIt && seen.indexOf(it) < 0;
+        });
+        if (!cands.length) return;
+        var top = partitionArticles(cands)[0];
+        if (!top) return;
+        seen.push(top);
+        if (sec.id) usedDesks[sec.id] = 1;
+        out.push({sec: sec, it: top});
+      });
+    }
+    return out.slice(0, 2);
+  }
+
+  function buildFrontIndex(secs, leadIt){
+    var desks = [];
+    secs.forEach(function(sec){
+      if (sec.kind === 'podcasts' || sec.kind === 'podcast') return;
+      var items = sec.items.filter(function(it){
+        return !isPodcast(it) && !isHiddenByGated(it) && it !== leadIt;
+      });
+      if (items.length) desks.push({sec: sec, items: items, at: 0});
+    });
+    var out = [], added = true;
+    while (out.length < 10 && added) {
+      added = false;
+      for (var i = 0; i < desks.length && out.length < 10; i++) {
+        while (desks[i].at < desks[i].items.length) {
+          var it = desks[i].items[desks[i].at++];
+          if (it === leadIt) continue;
+          out.push({sec: desks[i].sec, it: it});
+          added = true;
+          break;
+        }
+      }
+    }
+    return out;
+  }
+
+  function leadHtml(sec, it){
+    var noImg = !it.image;
+    var cap = it.image_caption || (it.source ? 'Photo \u00b7 ' + it.source : '');
+    var u = safeHttp(it.canonical_url) || '';
+    var h = '<section class="lead' + (noImg ? ' lead--noimg' : '') + '" id="lead-story" aria-label="Lead stories">';
+    h += '<span class="kicker">' + esc((sec && sec.title) || it.source || 'Front') + ' &middot; Front lead</span>';
+    h += '<h1 class="lead-h"><a ' + itemAnchorAttrs(it) + '>' + esc(it.title || '') + '</a></h1>';
+    if (it.summary || it.excerpt) h += '<p class="lead-deck">' + esc(it.summary || it.excerpt) + '</p>';
+    if (!noImg) {
+      h += '<div class="lead-media">' + thumbHtml(it, 'thumb-lead', 640, 320) +
+        (cap ? '<div class="meta">' + esc(cap) + '</div>' : '') + '</div>';
+    }
+    h += itemMetaHtml(it);
+    var info = articleBadge(it) + (it.reader === false ? readerFalseTag(it) : '');
+    if (info) h += '<div class="card-info lead-status">' + info + '</div>';
+    h += '</section>';
+    return h;
+  }
+
+  function secondaryHtml(info){
+    var it = info.it, sec = info.sec;
+    var u = safeHttp(it.canonical_url) || '';
+    var h = '<article class="sec"' + readRowAttrs(it) + '>';
+    h += thumbHtml(it, 'thumb-sec');
+    h += '<div><span class="kicker">' + esc((sec && sec.title) || it.source || '') + '</span>';
+    h += '<h3><a ' + itemAnchorAttrs(it) + '>' + esc(it.title || '') + '</a></h3>';
+    h += '<div class="meta">' + itemMetaBits(it) + ' ' + unreadBtnHtml(u, it.title) + '</div>';
+    h += '</div></article>';
+    return h;
+  }
+
+  function podcastHealth(it){
+    var sc = (it && it.sidecar) || {};
+    var tr = sc.transcription || {};
+    var raw = String(podFirst(it && it.transcript_status, tr.status, sc.status, it && it.status, '') || '').toLowerCase();
+    var st = podcastStatus(it);
+    var info = st.info || podMetaInfo(it);
+    var reason = info.missingReason || info.statusDetail || '';
+    if (raw === 'error' || raw === 'failed' || raw === 'failure' || raw === 'retry' || raw === 'retrying' ||
+        raw === 'too_large' || raw === 'missing_audio') {
+      return {healthy: false, attention: true, tone: 'warn', label: st.label || 'Needs attention'};
+    }
+    if (raw === 'ok' || raw === 'ready' || raw === 'complete' || (!raw && st.tone === 'ok')) {
+      return {healthy: true, tone: 'ok', label: 'Transcript ready'};
+    }
+    if (raw === 'pending' || raw === 'transcribing' || raw === 'running' || st.label === 'Transcribing') {
+      if (info.asrConfigured === false || reason) return {healthy: false, attention: true, tone: 'warn', label: st.label || 'Needs attention'};
+      return {healthy: true, tone: 'pending', label: 'Transcribing'};
+    }
+    if (!raw) {
+      if (info.lastError || reason) return {healthy: false, attention: true, tone: 'warn', label: st.label || 'Needs attention'};
+      var age = it && it.ts ? (Date.now() / 1000 - it.ts) : Infinity;
+      if (age >= 0 && age <= 48 * 3600) return {healthy: true, tone: 'ok', label: 'New episode'};
+      return {healthy: false, attention: false, tone: 'notes', label: st.label || 'Show notes'};
+    }
+    if (raw === 'unconfigured' || raw === 'missing_audio_unconfigured') {
+      return {healthy: false, attention: false, tone: 'notes', label: st.label || 'Show notes'};
+    }
+    return {healthy: false, attention: true, tone: 'warn', label: st.label || 'Needs attention'};
+  }
+  function podcastNeedsAttention(items){
+    try {
+      return (items || []).some(function(it){
+        var sc = (it && it.sidecar) || {};
+        var tr = sc.transcription || {};
+        var raw = String(podFirst(it && it.transcript_status, tr.status, sc.status, it && it.status, '') || '').toLowerCase();
+        var reason = podFirst(sc.missing_reason, tr.missing_reason, sc.status_detail, tr.status_detail, it && it.missing_reason, '');
+        if (it && (it.last_error || it.missing_reason)) return true;
+        if (sc.last_error || tr.last_error) return true;
+        if (reason) return true;
+        if (['error', 'failed', 'failure', 'retry', 'retrying', 'too_large', 'missing_audio'].indexOf(raw) >= 0) return true;
+        var health = podcastHealth(it);
+        return !!(health.attention);
+      });
+    } catch (e) { return true; }
+  }
+  function railPodcastHtml(it){
+    var key = 'p' + (++podSeq);
+    PODS[key] = it;
+    var health = podcastHealth(it);
+    var show = it.source || (it.abs && it.abs.show_title) || '';
+    var link = safeHttp(it.canonical_url);
+    var dur = it.duration_seconds ? fmtDuration(it.duration_seconds) : '';
+    var h = '<div class="pod">';
+    h += '<div class="meta num" style="display:flex;justify-content:space-between;gap:8px"><span>' + esc(show) + '</span>' +
+      (dur ? '<span>' + esc(dur) + '</span>' : '') + '</div>';
+    h += '<h4><button class="pod-link" type="button" data-pod-transcript="' + esc(key) + '">' + esc(it.title || 'Episode') + '</button></h4>';
+    if (it.summary) h += '<p style="margin:0 0 4px;font:13px/1.35 var(--serif);color:var(--ink-2)">' + esc(String(it.summary).slice(0, 140)) + '</p>';
+    h += '<div class="row"><span class="st ' + (health.tone === 'ok' ? 'ok' : 'warn') + '">' + esc(health.label) + '</span>';
+    if (health.tone === 'ok') h += '<button class="pod-link" type="button" data-pod-transcript="' + esc(key) + '">Read transcript</button>';
+    if (link) h += '<a href="' + esc(link) + '" target="_blank" rel="noopener">Listen \u2197</a>';
+    return h + '</div></div>';
+  }
+  function weatherSummaryHtml(){
+    var w = LAST_WEATHER;
+    if (!w || !w.enabled || w.unavailable || !w.days || !w.days.length) return 'Weather unavailable';
+    var today = w.days[0] || {};
+    var deg = '\u00b0';
+    function n(v){ var x = Number(v); return (v === null || v === undefined || v === '' || !isFinite(x)) ? null : x; }
+    var hi = n(today.hi), lo = n(today.lo);
+    var now = w.now ? n(w.now.temp) : null;
+    var parts = [esc(w.place || '')];
+    if (now != null) parts.push(esc(String(now) + deg + (w.now.sky ? ' ' + w.now.sky : '')));
+    else if (today.sky) parts.push(esc(today.sky));
+    if (hi != null || lo != null) parts.push('(' + (hi != null ? hi + deg : '') + '/' + (lo != null ? lo + deg : '') + ')');
+    return parts.filter(Boolean).join(' ');
+  }
+  function railDiversionsHtml(){
+    var names = {words: 'Wordplay', sudoku: 'Sudoku', onthisday: 'Trivia / On This Day', sky: 'Sky tonight', comic: 'Comic', picture: 'Picture'};
+    var order = (dvData && dvData.enabled && Array.isArray(dvData.order)) ? dvData.order : [];
+    var h = '';
+    order.forEach(function(p){
+      if (!names[p]) return;
+      h += '<a href="#diversions" data-route="diversions" data-dv-target="dv-' + esc(p) + '">' + esc(names[p]) + '</a>';
+    });
+    if (!h) h = '<a href="#diversions" data-route="diversions">Daily Diversions</a>';
+    return h;
+  }
+  function renderRailDiversions(){
+    var box = document.getElementById('railDv');
+    if (box) setSafeHtml(box, railDiversionsHtml());
+  }
+  function weatherAvailable(){
+    var w = LAST_WEATHER;
+    return !!(w && w.enabled && !w.unavailable && w.days && w.days.length);
+  }
+  function applyWxVisibility(){
+    var row = document.getElementById('wx');
+    if (row) row.hidden = !(WX_OPEN && weatherAvailable());
+    [].forEach.call(document.querySelectorAll('[data-wx-toggle]'), function(btn){
+      btn.setAttribute('aria-expanded', WX_OPEN ? 'true' : 'false');
+      btn.textContent = WX_OPEN ? 'Hide 5-day forecast' : '5-day forecast';
+    });
+    var rail = document.getElementById('railWx');
+    if (rail) rail.innerHTML = weatherSummaryHtml();
+  }
+
+  function renderFront(ed){
+    var when = printed(ed);
+    var secs = editionSections(ed);
+    var curated = curatedItemsOf(ed);
+    if (!secs.length && !curated.length) {
+      setSafeHtml(content, '<div class="loading">No edition yet &mdash; press <em>Refresh</em> to print one.</div>');
+      return;
+    }
+    var newsSecs = secs.filter(function(s){ return s.kind !== 'podcasts' && s.kind !== 'podcast'; });
+    var picked = pickLead(ed, secs);
+    var leadSec = picked ? picked.sec : null;
+    var leadIt = picked ? picked.it : null;
+    var secondaries = resolveSecondaries(ed, newsSecs, leadSec, leadIt);
+    var frontIndex = buildFrontIndex(secs, leadIt);
+
+    var left = '<aside class="rail-l" aria-label="Front index">'
+      + '<div class="rail-h"><span>Front Index</span><span class="num">' + frontIndex.length + ' items</span></div>'
+      + '<div class="since num">Top unread across desks &middot; Printed ' + esc(when.time || '') + '</div>'
+      + '<ul class="ix num">';
+    if (frontIndex.length) {
+      frontIndex.forEach(function(row){
+        var it = row.it, sec = row.sec;
+        var u = safeHttp(it.canonical_url) || '';
+        left += '<li' + readRowAttrs(it) + '>'
+          + '<h4>' + unreadBtnHtml(u, it.title)
+          + '<a class="ix-link" ' + itemAnchorAttrs(it) + '>' + esc(it.title || '') + '</a></h4>'
+          + '<div class="meta"><span class="kicker" style="margin:0;display:inline">' + esc(sec.title || it.source || '') + '</span>'
+          + '<span>&middot;</span>' + itemMetaBits(it) + '</div></li>';
+      });
+    } else {
+      left += '<li><div class="view-empty">No stories to index yet.</div></li>';
+    }
+    left += '</ul></aside>';
+
+    var center = '';
+    if (leadIt) {
+      center = leadHtml(leadSec, leadIt);
+    } else {
+      var hiddenGated = secs.some(function(s){
+        return (s.items || []).some(function(it){ return !isPodcast(it) && isHiddenByGated(it); });
+      });
+      center = '<section class="lead lead--noimg" id="lead-story" aria-label="Lead stories">'
+        + '<span class="kicker">Front lead</span><div class="view-empty"><p>No readable lead story in this edition.</p>'
+        + (hiddenGated ? '<button type="button" class="btn" data-reset-gated="1">Show all stories</button>' : '')
+        + '</div></section>';
+    }
+    if (secondaries.length) {
+      center += '<div class="secondaries" aria-label="Secondary stories">';
+      secondaries.forEach(function(info){ center += secondaryHtml(info); });
+      center += '</div>';
+    }
+
+    var podEntries = allPodcastsOf(ed);
+    var podItems = podEntries.map(function(e){ return e.it; });
+    var healthyPods = [], attention = false, checkFailed = false;
+    try {
+      healthyPods = podItems.filter(function(it){ return podcastHealth(it).healthy; });
+      attention = podcastNeedsAttention(podItems);
+    } catch (e) { checkFailed = true; attention = true; }
+    var right = '<aside class="rail-r" aria-label="On the air">'
+      + '<div class="rail-h"><span>On the Air</span><span class="num">Audiobookshelf</span></div>';
+    healthyPods.slice(0, 4).forEach(function(it){ right += railPodcastHtml(it); });
+    if (!healthyPods.length) right += '<p class="quiet-note">No episodes on air right now.</p>';
+    if (attention || checkFailed) {
+      right += '<a class="quiet-note" href="#drawer" data-overlay="drawer">Press Queue · Needs attention</a>';
+    }
+    right += '<div class="sky"><span class="kicker">Sky &amp; Diversions</span>'
+      + '<div class="meta" id="railWx">' + weatherSummaryHtml() + '</div>'
+      + '<button type="button" class="wx-toggle" data-wx-toggle aria-controls="wx" aria-expanded="' + (WX_OPEN ? 'true' : 'false') + '">' + (WX_OPEN ? 'Hide 5-day forecast' : '5-day forecast') + '</button>'
+      + '<div class="rail-links" id="railDv">' + railDiversionsHtml() + '</div>'
+      + '</div></aside>';
+
+    var desksHtml = renderDesksHtml(ed, leadIt, secondaries);
+    setSafeHtml(content, '<div class="front-page"><div class="page">' + left + center + right + '</div>' + desksHtml + '</div>');
+    wireThumbFallbacks(content);
+    renderWeather(LAST_WEATHER);
+    renderRailDiversions();
+    refreshReadUI();
+  }
+
+  function renderDesksHtml(ed, leadIt, secondaries){
+    var secs = editionSections(ed).filter(function(s){ return s.kind !== 'podcasts' && s.kind !== 'podcast'; });
+    if (!secs.length) return '';
+    var secItems = (secondaries || []).map(function(x){ return x.it; });
+    var h = '<section class="desks" aria-label="Desks">';
+    secs.forEach(function(sec){
+      var all = sec.items.filter(function(it){ return !isPodcast(it); });
+      if (!all.length) return;
+      var visible = all.filter(function(it){ return !isHiddenByGated(it); });
+      var remaining = visible.filter(function(it){ return it !== leadIt && secItems.indexOf(it) < 0; });
+      if (!remaining.length && visible.length) remaining = visible.slice();
+      var ordered = partitionArticles(remaining);
+      var top = ordered[0], rest = ordered.slice(1, 5);
+      h += '<div class="desk" id="desk-preview-' + esc(sec.id) + '">';
+      h += '<div class="desk-head"><h2>' + esc(sec.title) + '</h2><span class="meta num">' + all.length +
+        ' stor' + (all.length === 1 ? 'y' : 'ies') + '</span></div>';
+      if (!top) {
+        h += '<div class="view-empty"><p>No readable stories in this desk.</p>' +
+          (all.length ? '<button type="button" class="btn" data-reset-gated="1">Show all stories</button>' : '') + '</div>';
+      } else {
+        var u = safeHttp(top.canonical_url) || '';
+        h += '<article class="top"' + readRowAttrs(top) + '>'
+          + thumbHtml(top, 'thumb-104', 104, 72)
+          + '<div class="top-body"><span class="kicker">' + esc(top.source || sec.title) + '</span>'
+          + '<h3><a ' + itemAnchorAttrs(top) + '>' + esc(top.title || '') + '</a></h3>'
+          + '<div class="meta">' + itemMetaBits(top) + ' ' + unreadBtnHtml(u, top.title) + '</div></div></article>';
+        rest.forEach(function(it){
+          var ru = safeHttp(it.canonical_url) || '';
+          h += '<div class="row"' + readRowAttrs(it) + '>'
+            + '<h4><a ' + itemAnchorAttrs(it) + '>' + esc(it.title || '') + '</a></h4>'
+            + '<span class="meta">' + itemMetaBits(it) + ' ' + unreadBtnHtml(ru, it.title) + '</span></div>';
+        });
+      }
+      h += '<a class="desk-all" href="#desk/' + esc(encodeURIComponent(sec.id)) + '" data-route="desk" data-desk-id="' +
+        esc(sec.id) + '">View all in ' + esc(sec.title) + ' →</a></div>';
+    });
+    return h + '</section>';
+  }
+
+  function storyRowHtml(it, deskId){
+    var u = safeHttp(it.canonical_url) || '';
+    var h = '<article class="story-row"' + readRowAttrs(it, deskId) + '>'
+      + '<div class="story-main">' + unreadBtnHtml(u, it.title)
+      + '<div><h3><a ' + itemAnchorAttrs(it) + '>' + esc(it.title || '') + '</a></h3>';
+    if (it.summary || it.excerpt) h += '<p class="story-summary">' + esc(it.summary || it.excerpt) + '</p>';
+    h += '<div class="story-meta">' + itemMetaBits(it) + ' ' + articleBadge(it) + ' ' + readerFalseTag(it) + '</div>'
+      + '</div></div>';
+    if (it.image) h += thumbHtml(it, 'thumb-104', 104, 72);
+    return h + '</article>';
+  }
+  function renderDesk(ed, deskId){
+    var secs = editionSections(ed);
+    var sec = secs.filter(function(s){ return s.id === deskId; })[0] || null;
+    if (sec && (sec.kind === 'podcasts' || sec.kind === 'podcast')) {
+      renderPodcastsView(ed, sec.title || 'Podcasts', sec);
+      return;
+    }
+    if (!sec) {
+      setSafeHtml(content, '<section class="desk-view"><div class="view-head"><h1>Desk not found</h1></div>'
+        + '<div class="view-empty"><p>That desk is not part of this edition.</p>'
+        + '<a class="btn" href="#front" data-route="front">Back to front page</a></div></section>');
+      refreshReadUI();
+      return;
+    }
+    var all = sec.items.filter(function(it){ return !isPodcast(it); });
+    var visible = all.filter(function(it){ return !isHiddenByGated(it); });
+    var h = '<section class="desk-view" data-desk-id="' + esc(sec.id) + '">'
+      + '<div class="view-head"><h1>' + esc(sec.title) + '</h1><span class="meta num">' +
+      visible.length + ' of ' + all.length + ' ' + (all.length === 1 ? 'story' : 'stories') + '</span></div>';
+    if (visible.length) {
+      h += '<div class="view-tools"><button type="button" class="btn" data-mark-desk="' + esc(sec.id) + '">Mark all read</button>'
+        + '<span class="meta">Use the dot beside each headline to toggle read state.</span></div><div class="desk-list">';
+      visible.forEach(function(it){ h += storyRowHtml(it, sec.id); });
+      h += '</div>';
+    } else if (all.length && hideGated) {
+      h += '<div class="view-empty"><p>Every story in this desk is paywalled or snippet-only, so they are hidden.</p>'
+        + '<button type="button" class="btn" data-reset-gated="1">Show all stories</button></div>';
+    } else {
+      h += '<div class="view-empty"><p>No stories in this desk yet. Press Refresh to print a new edition.</p></div>';
+    }
+    h += '</section>';
+    setSafeHtml(content, h);
+    wireThumbFallbacks(content);
+    refreshReadUI();
+  }
+
+  function renderPodcastsView(ed, title, sec){
+    PODS = {}; podSeq = 0;
+    var pods = sec
+      ? sec.items.filter(function(it){ return isPodcast(it) || it.kind === 'podcast' || !it.kind; })
+      : allPodcastsOf(ed).map(function(e){ return e.it; });
+    if (sec) pods.forEach(normItem);
+    var h = '<section class="podcasts-view"><div class="view-head"><h1>' + esc(title || 'Podcasts') + '</h1>'
+      + '<span class="meta num">' + pods.length + ' episode' + (pods.length === 1 ? '' : 's') + '</span></div>'
+      + '<p class="sec-sub">Audio briefings & transcripts</p>';
+    if (!pods.length) {
+      h += '<div class="view-empty"><p>No podcast episodes in this edition yet. Add shows under '
+        + '<a href="/settings#podcasts">Podcast settings</a> or press Refresh.</p></div>';
+    } else {
+      h += podcastGrid(pods);
+    }
+    h += '</section>';
+    setSafeHtml(content, h);
+    wireThumbFallbacks(content);
+    refreshReadUI();
+  }
+
+  function renderWatch(ed){
+    PODS = {}; podSeq = 0;
+    var curated = curatedItemsOf(ed);
+    var title = curatedTitleOf(ed);
+    var items = [], seen = [];
+    function add(it, fromCurated){
+      if (!it || isPodcast(it)) return;
+      if (!fromCurated && it.reader !== false) return;
+      var u = safeHttp(it.canonical_url);
+      if (!u) return;
+      var key = canonicalUrl(u);
+      if (seen.indexOf(key) >= 0) return;
+      seen.push(key);
+      items.push(it);
+    }
+    curated.forEach(function(it){ add(it, true); });
+    editionSections(ed).forEach(function(sec){
+      (sec.items || []).forEach(function(it){ add(it, false); });
+    });
+    var h = '<section class="watch-view"><div class="view-head"><h1>' + esc(title) + '</h1>'
+      + '<span class="meta num">' + items.length + ' item' + (items.length === 1 ? '' : 's') + '</span></div>';
+    if (!items.length) {
+      h += '<div class="view-empty"><p>No Watch &amp; Listen videos or external links in this edition.</p></div>';
+    } else {
+      h += '<div class="watch-grid">';
+      items.forEach(function(it){
+        var u = safeHttp(it.canonical_url);
+        var external = it.reader === false;
+        var watch = /(youtube\.com|youtu\.be|vimeo\.com)/i.test(u) || it.kind === 'video';
+        h += '<article class="watch-card"' + readRowAttrs(it) + '>'
+          + '<div class="card-info">';
+        if (external) h += '<span class="ext-tag">' + (watch ? 'Watch \u2197' : 'External \u2197') + '</span>';
+        if (it.source) h += '<span class="story-meta">' + esc(it.source) + '</span>';
+        h += '</div>';
+        if (external) {
+          h += '<h3><a href="' + esc(u) + '" target="_blank" rel="noopener" data-external-read="1" data-url="' +
+            esc(u) + '">' + esc(it.title || 'Watch') + '</a></h3>';
+        } else {
+          h += '<h3><a ' + itemAnchorAttrs(it) + '>' + esc(it.title || 'Watch') + '</a></h3>';
+        }
+        if (it.summary) h += '<p>' + esc(it.summary) + '</p>';
+        h += '<div class="story-meta">' + itemMetaBits(it) + ' ' + unreadBtnHtml(u, it.title) + '</div></article>';
+      });
+      h += '</div>';
+    }
+    h += '</section>';
+    setSafeHtml(content, h);
+    refreshReadUI();
+  }
+  function renderChips(ed){
+    var nav = document.getElementById('chips');
+    if (!nav) return;
+    var secs = editionSections(ed);
+    var pods = allPodcastsOf(ed).length;
+    var curatedCount = curatedItemsOf(ed).length;
+    var h = '<a href="#front" data-route="front">Front</a>';
+    secs.forEach(function(sec){
+      if (sec.kind === 'podcasts' || sec.kind === 'podcast') return;
+      h += '<a href="#desk/' + esc(encodeURIComponent(sec.id)) + '" data-route="desk" data-desk-id="' +
+        esc(sec.id) + '">' + esc(sec.title || sec.id) + '</a>';
+    });
+    h += '<a href="#podcasts" data-route="podcasts">Podcasts' + (pods ? ' (' + pods + ')' : '') + '</a>';
+    h += '<a href="#diversions" data-route="diversions">Diversions</a>';
+    if (curatedCount) h += '<a href="#watch" data-route="watch">' + esc(curatedTitleOf(ed)) + '</a>';
+    setSafeHtml(nav, h);
+  }
+  function parseRoute(hash){
+    var h = String(hash || '').replace(/^#/, '');
+    if (!h || h === 'front' || h.indexOf('lead-story') === 0) return {view: 'front', deskId: ''};
+    if (h.indexOf('desk/') === 0) {
+      var id = h.slice(5);
+      try { id = decodeURIComponent(id); } catch (e) {}
+      return {view: 'desk', deskId: id};
+    }
+    if (h === 'podcasts') return {view: 'podcasts', deskId: ''};
+    if (h === 'diversions') return {view: 'diversions', deskId: ''};
+    if (h === 'watch' || h === 'watch-curated') return {view: 'watch', deskId: ''};
+    return {view: 'front', deskId: ''};
+  }
+  function updateDeskRailActive(route){
+    var nav = document.getElementById('chips');
+    if (!nav) return;
+    [].forEach.call(nav.querySelectorAll('a'), function(a){
+      var rv = a.getAttribute('data-route') || 'front';
+      var active = rv === route.view && (rv !== 'desk' || a.getAttribute('data-desk-id') === route.deskId);
+      a.classList.toggle('active', active);
+      if (active) {
+        a.setAttribute('aria-current', 'page');
+        var ar = a.getBoundingClientRect(), nr = nav.getBoundingClientRect();
+        var left = nav.scrollLeft + (ar.left - nr.left) - (nav.clientWidth - ar.width) / 2;
+        try { nav.scrollTo({ left: Math.max(0, left), behavior: 'smooth' }); } catch (e) {}
+      } else {
+        a.removeAttribute('aria-current');
+      }
+    });
+  }
+  function navigateRoute(view, deskId, opts){
+    opts = opts || {};
+    var hash = view === 'front' ? '#front' : (view === 'desk' ? '#desk/' + encodeURIComponent(deskId || '') : '#' + view);
+    if (location.hash !== hash) {
+      if (opts.replace) history.replaceState({route: view, deskId: deskId || ''}, '', hash);
+      else history.pushState({route: view, deskId: deskId || ''}, '', hash);
+    }
+    applyRoute({scroll: true});
+  }
+  function paintRouteView(route){
+    if (!lastEdition) return;
+    if (route.view === 'front') renderFront(lastEdition);
+    else if (route.view === 'desk') renderDesk(lastEdition, route.deskId);
+    else if (route.view === 'podcasts') renderPodcastsView(lastEdition);
+    else if (route.view === 'watch') renderWatch(lastEdition);
+  }
+  function applyRoute(opts){
+    opts = opts || {};
+    var route = parseRoute(location.hash);
+    CURRENT_ROUTE = route;
+    updateDeskRailActive(route);
+    var dv = document.getElementById('diversions');
+    if (route.view === 'diversions') {
+      if (content) content.hidden = true;
+      if (dv) {
+        if (dvData && dvData.enabled) {
+          if (!dv.innerHTML) renderDiversions(dvData);
+          dv.hidden = false;
+          renderRailDiversions();
+        } else if (dvData && !dvData.enabled) {
+          dv.hidden = false;
+          setSafeHtml(dv, '<div class="sec-head"><h2 id="dvTitle">Diversions</h2></div>'
+            + '<div class="view-empty"><p>Diversions are turned off. Enable them under <a href="/settings">Settings</a>.</p></div>');
+        } else if (!dvDate) {
+          dv.hidden = false;
+          setSafeHtml(dv, '<div class="loading">Fetching today\u2019s diversions\u2026</div>');
+          loadDiversions();
+        } else {
+          dv.hidden = false;
+          setSafeHtml(dv, '<div class="sec-head"><h2 id="dvTitle">Diversions</h2></div>'
+            + '<div class="view-empty"><p>Daily Diversions are not available right now.</p></div>');
+        }
+      }
+    } else {
+      if (dv) dv.hidden = true;
+      if (content) content.hidden = false;
+      paintRouteView(route);
+    }
+    if (opts.scroll) { try { window.scrollTo(0, 0); } catch (e) {} }
   }
 
   function render(ed){
@@ -1448,84 +2620,21 @@ html.reader-on{overflow:hidden}
     rdCache = {}; podCache = {};
     RD_DESK_NAV = {};
 
-    var secs = (ed.sections || []).filter(function(s){ return s.items && s.items.length && s.kind !== 'curated'; });
-    var curatedItems = [];
-    var curatedTitle = 'Watch & Listen';
-    var curRaw = ed.curated;
-    if (curRaw && typeof curRaw === 'object') {
-      if (!Array.isArray(curRaw) && curRaw.title) curatedTitle = String(curRaw.title);
-      var curArr = Array.isArray(curRaw) ? curRaw : (Array.isArray(curRaw.items) ? curRaw.items : []);
-      curArr.forEach(function(it){
-        if (!it || typeof it !== 'object') return;
+    var secs = editionSections(ed);
+    var curated = curatedItemsOf(ed);
+    secs.forEach(function(sec){
+      sec.items.forEach(function(it){
+        if ((sec.kind === 'podcasts' || sec.kind === 'podcast') && !it.kind) it.kind = 'podcast';
         normItem(it);
-        curatedItems.push(it);
         if (!isPodcast(it) && safeHttp(it.canonical_url)) LINKS[it.canonical_url] = it;
       });
-    }
-    if(!secs.length && !curatedItems.length){
-      renderHealth(ed, [], curatedItems);
-      content.innerHTML = '<div class="loading">No edition yet &mdash; press <em>Refresh</em> to print one.</div>';
-      var emptyChips = '<a href="#lead-story">Front</a>' + ((dvBox && !dvBox.hidden) ? '<a href="#diversions">Diversions</a>' : '');
-      setSafeHtml(document.getElementById('chips'), emptyChips);
-      trackActive();
-      schedulePendingPoll(ed);
-      return;
-    }
-    secs.forEach(function(sec){ sec.items.forEach(function(it){
-      if ((sec.kind === 'podcasts' || sec.kind === 'podcast') && !it.kind) it.kind = 'podcast';
-      normItem(it);
-      if(!isPodcast(it) && safeHttp(it.canonical_url)) LINKS[it.canonical_url] = it;
-    }); });
-    renderHealth(ed, secs, curatedItems);
-
-    var chips = '<a href="#lead-story">Front</a>', body = '';
-    var leadSec = null, leadIt = null;
-    var refInfo = resolveLeadRef(ed);
-    var refSec = null;
-    if (refInfo) {
-      refSec = secs.filter(function(s){ return s === refInfo.sec; })[0] || null;
-      if (!refSec) {
-        refSec = secs.filter(function(s){ return s.items && s.items.indexOf(refInfo.it) >= 0; })[0] || null;
-      }
-    }
-    var orderedSecs = refSec ? [refSec].concat(secs.filter(function(s){ return s !== refSec; })) : secs.slice();
-    function pickLead(){
-      var tiers = [
-        function(it){ return isReadableArticle(it) && !!it.image && !isGatedArticle(it); },
-        function(it){ return isReadableArticle(it) && !isGatedArticle(it); },
-        function(it){ return !!it.image && !isGatedArticle(it); }
-      ];
-      for (var ti = 0; ti < tiers.length; ti++) {
-        for (var oi = 0; oi < orderedSecs.length; oi++) {
-          var sec = orderedSecs[oi];
-          if (sec.kind === 'podcasts' || sec.kind === 'podcast') continue;
-          var cands = sec.items.filter(function(x){ return !isPodcast(x); });
-          if (refInfo && refSec === sec) {
-            cands = cands.filter(function(x){ return x === refInfo.it; })
-              .concat(cands.filter(function(x){ return x !== refInfo.it; }));
-          }
-          for (var ci = 0; ci < cands.length; ci++) {
-            if (tiers[ti](cands[ci])) return {sec: sec, it: cands[ci]};
-          }
-        }
-      }
-      if (refInfo && refInfo.it && !isPodcast(refInfo.it)) {
-        return {sec: refSec || orderedSecs[0], it: refInfo.it};
-      }
-      for (var oi2 = 0; oi2 < orderedSecs.length; oi2++) {
-        var s2 = orderedSecs[oi2];
-        if (s2.kind === 'podcasts' || s2.kind === 'podcast') continue;
-        var c2 = s2.items.filter(function(x){ return !isPodcast(x); });
-        if (c2.length) return {sec: s2, it: c2[0]};
-      }
-      return null;
-    }
-    var picked = pickLead();
-    if (picked) { leadSec = picked.sec; leadIt = picked.it; }
-    if (leadIt) body += lead(leadSec, leadIt);
-
+    });
+    curated.forEach(function(it){
+      if (!isPodcast(it) && safeHttp(it.canonical_url)) LINKS[it.canonical_url] = it;
+    });
     secs.forEach(function(sec){
-      var deskNav = sec.items.filter(function(x){ return !isPodcast(x) && !(hideGated && isGatedArticle(x)); });
+      if (sec.kind === 'podcasts' || sec.kind === 'podcast') return;
+      var deskNav = sec.items.filter(function(x){ return !isPodcast(x) && !isHiddenByGated(x); });
       deskNav.forEach(function(x, idx){
         var xurl = safeHttp(x.canonical_url);
         if (!xurl) return;
@@ -1537,76 +2646,14 @@ html.reader-on{overflow:hidden}
           desk: sec.title || '', index: idx + 1, total: deskNav.length
         };
       });
-      var items = sec.items.filter(function(x){
-        return x !== leadIt && !(hideGated && isGatedArticle(x));
-      });
-      if(!items.length) return;
-      chips += '<a href="#' + esc(sec.id) + '">' + esc(sec.title) + '</a>';
-      var podcasts = items.filter(isPodcast);
-      var articles = items.filter(function(x){ return !isPodcast(x); });
-      var inner = '';
-      if (articles.length) {
-        var ordered = partitionArticles(articles);
-        var pics = ordered.filter(function(x){ return x.image; });
-        var words = ordered.filter(function(x){ return !x.image; });
-        var headN = 3;
-        var head = pics.slice(0, headN);
-        var colItems = pics.slice(headN).concat(words);
-        inner += (head.length ? cards(head) : '') + (colItems.length ? columns(colItems, sec.title) : '');
-      }
-      if (podcasts.length) inner += podcastGrid(podcasts);
-      var sub = '';
-      if (podcasts.length || sec.kind === 'podcasts' || sec.kind === 'podcast') {
-        var tally = podcastTally(podcasts);
-        sub = '<p class="sec-sub">Audio briefings & transcripts' + (tally ? ' \u00b7 ' + esc(tally) : '') + '</p>';
-      }
-      var collapsed = !!collapsedSecs[sec.id];
-      body += '<section id="' + esc(sec.id) + '"' + (collapsed ? ' class="sec-collapsed"' : '') + '>'
-        + '<div class="sec-head"><h2>' + esc(sec.title) + '</h2>'
-        + '<span class="count">' + items.length + ' ' + (items.length === 1 ? 'item' : 'items') + '</span>'
-        + '<button class="sec-toggle" type="button" data-sec="' + esc(sec.id) + '" aria-expanded="' + (collapsed ? 'false' : 'true') + '" aria-label="' + (collapsed ? 'Expand ' : 'Collapse ') + esc(sec.title) + '">' + (collapsed ? '+' : '\u2212') + '</button>'
-        + sub + '</div>'
-        + '<div class="sec-body"' + (collapsed ? ' hidden' : '') + '>' + inner + '</div></section>';
     });
-
-    if (curatedItems.length) {
-      chips += '<a href="#watch-curated">' + esc(curatedTitle) + '</a>';
-      var cArticles = partitionArticles(curatedItems.filter(function(x){ return !isPodcast(x); }));
-      var cPics = cArticles.filter(function(x){ return x.image; });
-      var cWords = cArticles.filter(function(x){ return !x.image; });
-      var cHead = cPics.slice(0, 3);
-      var cRest = cPics.slice(3).concat(cWords);
-      var cInner = (cHead.length ? cards(cHead) : '') + (cRest.length ? columns(cRest, curatedTitle) : '');
-      if (curatedItems.length !== cArticles.length) cInner += podcastGrid(curatedItems.filter(isPodcast));
-      var cc = !!collapsedSecs['watch-curated'];
-      body += '<section id="watch-curated"' + (cc ? ' class="sec-collapsed"' : '') + '>'
-        + '<div class="sec-head"><h2>' + esc(curatedTitle) + '</h2>'
-        + '<span class="count">' + curatedItems.length + ' ' +
-          (curatedItems.length === 1 ? 'item' : 'items') + '</span>'
-        + '<button class="sec-toggle" type="button" data-sec="watch-curated" aria-expanded="' + (cc ? 'false' : 'true') + '" aria-label="' + (cc ? 'Expand ' : 'Collapse ') + esc(curatedTitle) + '">' + (cc ? '+' : '\u2212') + '</button></div>'
-        + '<div class="sec-body"' + (cc ? ' hidden' : '') + '>' + cInner + '</div></section>';
-    }
-
-    // Diversions may have arrived first: keep its chip at the end
-    if (dvBox && !dvBox.hidden) chips += '<a href="#diversions">Diversions</a>';
-    setSafeHtml(document.getElementById('chips'), chips);
-    setSafeHtml(content, body);
-    // the footer's Sport shortcut only when there is a sport desk to jump to
-    document.getElementById('sportLink').hidden = !document.getElementById('sport');
-
-    trackActive();
+    hydrateReadUrls(ed);
+    renderHealth(ed, secs, curated);
+    renderChips(ed);
+    applyRoute({scroll: false});
+    document.getElementById('sportLink').hidden = !secs.some(function(s){ return s.id === 'sport'; });
     schedulePendingPoll(ed);
-
-    content.querySelectorAll('.pic img').forEach(function(img){
-      img.addEventListener('error', function(){
-        var frame = img.parentNode;
-        img.remove();
-        var d = document.createElement('span');
-        d.className = 'noimg';
-        d.textContent = 'DM';
-        frame.insertBefore(d, frame.firstChild);
-      });
-    });
+    refreshReadUI();
   }
 
   /* ── reader modal: the story re-set in house style, fetched through
@@ -1672,36 +2719,39 @@ html.reader-on{overflow:hidden}
       rdNextBtn.disabled = !(n && n.next);
       rdNextBtn.setAttribute('aria-label', n && n.next ? 'Next story: ' + n.nextTitle : 'No next story');
     }
+    var countEl = document.getElementById('rdCount');
+    if (countEl) countEl.textContent = (rdKind === 'article' && n) ? (n.index + ' / ' + n.total) : '';
   }
   function rdGo(delta){
     if (reader.hidden || rdKind !== 'article' || !rdCurrentUrl) return;
     var n = RD_DESK_NAV[rdCurrentUrl]; if (!n) return;
     var u = delta < 0 ? n.prev : n.next;
     if (!u) return;
-    rdOpenArticle(u, rdLast);
+    rdOpenArticle(u, rdLast, {fromStep: true});
   }
   if (rdPrevBtn) rdPrevBtn.addEventListener('click', function(){ rdGo(-1); });
   if (rdNextBtn) rdNextBtn.addEventListener('click', function(){ rdGo(1); });
 
-  /* a real modal: focus moves in, and the page behind goes inert so Tab
-     cannot wander out to links the reader is covering */
-  function rdShow(){
-    reader.hidden = false; reader.classList.add('open');
-    document.documentElement.classList.add('reader-on');
-    page.inert = true;
-    rdX.focus();
-  }
-  function rdHide(){
+  function rdModalCleanup(){
     rdToken++;
     if (rdKind === 'podcast' && rdCurrentItem && rdCurrentItem.sidecar && rdCurrentItem.sidecar.id) {
       var st = POD_UI_STATE[rdCurrentItem.sidecar.id];
       if (st) st.scrollTop = rdBody.scrollTop;
     }
-    reader.classList.remove('open'); reader.hidden = true;
-    document.documentElement.classList.remove('reader-on');
-    page.inert = false;
-    if(rdLast){ try { rdLast.focus(); } catch (e) {} rdLast = null; }
+    rdLast = null;
   }
+  /* a real modal: focus moves in, and the page behind goes inert so Tab
+     cannot wander out to links the reader is covering */
+  function rdShow(opts){
+    opts = opts || {};
+    if (!isOverlayOpen('reader')) {
+      openOverlay('reader', {opener: rdLast, initialFocus: rdX, focus: false});
+      if (opts.focus !== false) rdX.focus();
+    } else {
+      reader.hidden = false; reader.classList.add('open');
+    }
+  }
+  function rdHide(){ closeOverlay('reader'); }
   /* Sanitize extracted article HTML before injecting it into the reader.
      The server's extractor already strips chrome, but the frontend keeps its
      own small allow-list as a second line of defence. */
@@ -1937,13 +2987,16 @@ html.reader-on{overflow:hidden}
     rdUpdateProgress();
     rdLoadRead(it, u, tok, true);
   }
-  function rdOpenArticle(u, anchor){
+  function rdOpenArticle(u, anchor, opts){
+    opts = opts || {};
+    var fromStep = !!opts.fromStep;
     rdKind = 'article';
     rdCurrentUrl = u;
     var it = LINKS[u] || {};
     rdCurrentItem = it;
-    rdLast = anchor; rdShow();
-    if(!rdInHistory()) history.pushState({reader:true}, '');
+    if (!isOverlayOpen('reader') && !fromStep) rdLast = anchor || document.activeElement;
+    rdShow({focus: !fromStep});
+    markReadUrls([u], true);
     var navInfo = RD_DESK_NAV[u];
     var crumb = [];
     if (it.source) crumb.push(it.source);
@@ -2261,11 +3314,12 @@ html.reader-on{overflow:hidden}
     rdUpdateProgress();
   }
   function openPodcast(it, startSec, anchor){
+    var alreadyOpen = isOverlayOpen('reader');
     rdKind = 'podcast';
     rdCurrentItem = it;
     rdCurrentUrl = safeHttp(it.canonical_url) || '';
-    rdLast = anchor; rdShow();
-    if(!rdInHistory()) history.pushState({reader:true}, '');
+    if (!alreadyOpen) rdLast = anchor || document.activeElement;
+    rdShow({focus: !alreadyOpen});
     var show = it.source || (it.abs && it.abs.show_title) || '';
     rdSrc.textContent = 'Podcast \u00b7 ' + show;
     rdTitle.textContent = it.title || '';
@@ -2298,43 +3352,94 @@ html.reader-on{overflow:hidden}
       });
   }
 
-  content.addEventListener('click', function(e){
-    var secBtn = e.target && e.target.closest ? e.target.closest('.sec-toggle') : null;
-    if (secBtn && content.contains(secBtn)) {
+  function openDrawerOverlay(trigger){
+    openOverlay('drawer', {
+      opener: trigger || document.getElementById('openDrawerBtn'),
+      initialFocus: document.getElementById('closeDrawerBtn')
+    });
+  }
+
+  document.addEventListener('click', function(e){
+    var t = e.target;
+    if (!t) return;
+    if (t.id === 'drawer') { closeOverlay('drawer'); return; }
+    if (!t.closest) return;
+    var drawerTrigger = t.closest('#openDrawerBtn,[data-overlay="drawer"]');
+    if (drawerTrigger) {
       e.preventDefault();
-      var sid = secBtn.getAttribute('data-sec');
-      var secEl = sid ? document.getElementById(sid) : secBtn.closest('section');
-      if (secEl) {
-        var collapsedNow = secEl.classList.toggle('sec-collapsed');
-        var bodyEl = secEl.querySelector('.sec-body');
-        if (bodyEl) bodyEl.hidden = collapsedNow;
-        if (collapsedNow) collapsedSecs[sid] = 1; else delete collapsedSecs[sid];
-        try { localStorage.setItem('dm-collapsed-secs', JSON.stringify(Object.keys(collapsedSecs))); } catch (err) {}
-        secBtn.textContent = collapsedNow ? '+' : '\u2212';
-        secBtn.setAttribute('aria-expanded', collapsedNow ? 'false' : 'true');
-        var headEl = secEl.querySelector('.sec-head h2');
-        var secTitle = headEl ? headEl.textContent : 'section';
-        secBtn.setAttribute('aria-label', (collapsedNow ? 'Expand ' : 'Collapse ') + secTitle);
+      openDrawerOverlay(drawerTrigger);
+      return;
+    }
+    if (t.closest('#closeDrawerBtn')) {
+      e.preventDefault();
+      closeOverlay('drawer');
+      return;
+    }
+    var routeA = t.closest('a[data-route]');
+    if (routeA) {
+      if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      var rv = routeA.getAttribute('data-route') || 'front';
+      var did = routeA.getAttribute('data-desk-id') || '';
+      var dvTarget = routeA.getAttribute('data-dv-target') || '';
+      navigateRoute(rv, did);
+      if (rv === 'diversions' && dvTarget) {
+        setTimeout(function(){
+          var target = document.getElementById(dvTarget);
+          if (target && target.scrollIntoView) target.scrollIntoView({block: 'start'});
+        }, 80);
       }
       return;
     }
-    var moreBtn = e.target && e.target.closest ? e.target.closest('.np-more-btn') : null;
-    if (moreBtn && content.contains(moreBtn)) {
+    var unreadBtn = t.closest('.unread-btn');
+    if (unreadBtn) {
       e.preventDefault();
-      var np = moreBtn.previousElementSibling;
-      var more = np ? np.querySelector('.np-more') : null;
-      if (more) {
-        var showMore = !!more.hidden;
-        more.hidden = !showMore;
-        moreBtn.setAttribute('aria-expanded', showMore ? 'true' : 'false');
-        var nMore = moreBtn.getAttribute('data-np-more') || '';
-        var desk = moreBtn.getAttribute('data-np-desk') || 'this desk';
-        moreBtn.textContent = showMore ? ('Show fewer in ' + desk) : ('Show ' + nMore + ' more in ' + desk);
+      e.stopPropagation();
+      var ubUrl = unreadBtn.getAttribute('data-url') || '';
+      var ubRow = unreadBtn.closest ? unreadBtn.closest('[data-read-row]') : null;
+      if (!ubUrl && ubRow) ubUrl = ubRow.getAttribute('data-url') || '';
+      if (ubUrl) toggleReadUrl(ubUrl);
+      return;
+    }
+    var markDesk = t.closest('[data-mark-desk]');
+    if (markDesk) {
+      e.preventDefault();
+      var deskId = markDesk.getAttribute('data-mark-desk');
+      var sec = editionSections(lastEdition).filter(function(x){ return x.id === deskId; })[0];
+      if (sec) {
+        var urls = sec.items.filter(function(it){ return !isPodcast(it) && !isHiddenByGated(it) && safeHttp(it.canonical_url); })
+          .map(function(it){ return safeHttp(it.canonical_url); });
+        if (urls.length) {
+          var allRead = urls.every(function(u){ return hasReadUrl(u); });
+          markReadUrls(urls, !allRead);
+          markDesk.textContent = !allRead ? 'Mark all unread' : 'Mark all read';
+        }
       }
       return;
     }
-    var podBtn = e.target && e.target.closest ? e.target.closest('button[data-pod-transcript]') : null;
-    if (podBtn && content.contains(podBtn)) {
+    var resetGated = t.closest('[data-reset-gated]');
+    if (resetGated) {
+      e.preventDefault();
+      if (hideGated) {
+        hideGated = false;
+        try { localStorage.setItem('dm-hide-gated', '0'); } catch (err) {}
+        if (lastEdition) {
+          var y = window.scrollY;
+          render(lastEdition);
+          window.scrollTo(0, y);
+        }
+      }
+      return;
+    }
+    var wxBtn = t.closest('[data-wx-toggle]');
+    if (wxBtn) {
+      e.preventDefault();
+      WX_OPEN = !WX_OPEN;
+      applyWxVisibility();
+      return;
+    }
+    var podBtn = t.closest('button[data-pod-transcript],[data-pod-transcript]');
+    if (podBtn) {
       var key = podBtn.getAttribute('data-pod-transcript');
       var pod = PODS[key];
       if (pod) {
@@ -2345,32 +3450,82 @@ html.reader-on{overflow:hidden}
       }
       return;
     }
-    if(e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-    var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
-    if(!a || !content.contains(a)) return;
+    var extA = t.closest('a[data-external-read]');
+    if (extA) {
+      if (e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
+        var extUrl = extA.getAttribute('data-url') || extA.getAttribute('href') || '';
+        if (extUrl) markReadUrls([extUrl], true);
+      }
+      return;
+    }
+    var storyA = t.closest('a[data-url]');
+    if (storyA) {
+      if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+      if (storyA.getAttribute('target') === '_blank' || storyA.getAttribute('data-external-read')) return;
+      var su = storyA.getAttribute('data-url') || '';
+      if (!safeHttp(su)) return;
+      e.preventDefault();
+      if (LINKS[su] && LINKS[su].reader === false) {
+        markReadUrls([su], true);
+        window.open(su, '_blank', 'noopener');
+        return;
+      }
+      rdOpenArticle(su, storyA);
+      return;
+    }
+    if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    var a = t.closest('a[href]');
+    if (!a || !content || !content.contains(a)) return;
     var u = a.getAttribute('href') || '';
-    // the fetcher marks links the reader skips (video, discussion, code)
-    if(u.indexOf('http') !== 0 || !LINKS[u] || LINKS[u].reader === false) return;
+    if (u.indexOf('http') !== 0 || !LINKS[u] || LINKS[u].reader === false) return;
     e.preventDefault();
     rdOpenArticle(u, a);
   });
-  /* the open reader is a step in the browser's history, so Back (the
-     Android back button or gesture, a mouse's back button) closes it
-     instead of leaving the page. Closing it any other way steps back too,
-     so the history does not fill up with spent reader entries. */
-  function rdInHistory(){ return !!(history.state && history.state.reader); }
+
+  document.addEventListener('keydown', function(e){
+    if (e.key !== 'm' && e.key !== 'M') return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    var tgt = e.target || {};
+    var tag = String(tgt.tagName || '').toLowerCase();
+    if (tgt.isContentEditable || tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    var row = tgt.closest ? tgt.closest('[data-read-row]') : null;
+    if (!row) return;
+    var u = row.getAttribute('data-url') || '';
+    if (!u) return;
+    e.preventDefault();
+    toggleReadUrl(u);
+  });
+
+  function rdInHistory(){ return !!(history.state && (history.state.overlay === 'reader' || history.state.reader)); }
   function rdClose(){
-    if(reader.hidden) return;
-    if(rdInHistory()) history.back();   // popstate below does the hiding
-    else rdHide();
+    if (!isOverlayOpen('reader')) return;
+    closeOverlay('reader');
+  }
+  function routesEqual(a, b){
+    return !!a && !!b && a.view === b.view && (a.deskId || '') === (b.deskId || '');
   }
   window.addEventListener('popstate', function(){
-    if(!reader.hidden){ rdHide(); return; }
-    // came forward onto a spent reader entry: skip back over it
-    if(rdInHistory()) history.back();
+    if (OVERLAY_STACK.length) {
+      var top = overlayTopRec();
+      if (!(history.state && history.state.overlay === top.id)) hideTopOverlay();
+      return;
+    }
+    if (history.state && history.state.overlay) {
+      // came forward onto a spent overlay entry: skip back over it
+      history.back();
+      return;
+    }
+    var route = parseRoute(location.hash);
+    if (!routesEqual(route, CURRENT_ROUTE)) applyRoute({scroll: false});
   });
-  // a reload while the reader was open leaves its entry behind: clear it
-  if(rdInHistory()) history.replaceState(null, '');
+  window.addEventListener('hashchange', function(){
+    if (!OVERLAY_STACK.length) {
+      var route = parseRoute(location.hash);
+      if (!routesEqual(route, CURRENT_ROUTE)) applyRoute({scroll: false});
+    }
+  });
+  // a reload while an overlay was open leaves its entry behind: clear it
+  if (history.state && history.state.overlay) history.replaceState(null, '', location.hash || '#front');
 
   rdX.addEventListener('click', rdClose);
   document.getElementById('rbDro').addEventListener('click', rdClose);
@@ -2381,11 +3536,11 @@ html.reader-on{overflow:hidden}
     if (go) { e.preventDefault(); rdGo(Number(go.getAttribute('data-rd-go'))); return; }
   });
   document.addEventListener('keydown', function(e){
-    if (reader.hidden) return;
+    var top = overlayTopRec();
+    if (!top || top.id !== 'reader' || reader.hidden) return;
     var tgt = e.target || {};
     var tag = String(tgt.tagName || '').toLowerCase();
     var inInput = !!tgt.isContentEditable || tag === 'input' || tag === 'textarea' || tag === 'select';
-    if (e.key === 'Escape' || e.key === 'Esc') { rdClose(); return; }
     if (inInput) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (rdKind !== 'article') return;
@@ -2418,9 +3573,14 @@ html.reader-on{overflow:hidden}
     return isNaN(dt.getTime()) ? '' : dt.toLocaleDateString(undefined, {weekday:'short'});
   }
   function renderWeather(w){
+    LAST_WEATHER = w || null;
     var row = document.getElementById('wx');
-    if (!w || !w.enabled || w.unavailable || !w.days || !w.days.length) { row.hidden = true; return; }
-    var deg = '°';
+    if (!w || !w.enabled || w.unavailable || !w.days || !w.days.length) {
+      if (row) { row.hidden = true; row.innerHTML = ''; }
+      applyWxVisibility();
+      return;
+    }
+    var deg = '\u00b0';
     function wxNum(v){
       if (v === null || v === undefined || v === '') return null;
       var n = Number(v);
@@ -2438,9 +3598,11 @@ html.reader-on{overflow:hidden}
         (rain != null ? '<span class="wx-rain">' + esc(String(rain)) + '% rain</span>' : '') + '</li>';
     });
     html += '</ul><a class="wx-src" href="https://open-meteo.com/" rel="noopener" target="_blank">Weather: Open-Meteo</a>';
-    setSafeHtml(row, html);
-    row.setAttribute('aria-label', 'Weather for ' + (w.place || 'your area') + ', in ' + (w.unit === 'F' ? 'Fahrenheit' : 'Celsius'));
-    row.hidden = false;
+    if (row) {
+      setSafeHtml(row, html);
+      row.setAttribute('aria-label', 'Weather for ' + (w.place || 'your area') + ', in ' + (w.unit === 'F' ? 'Fahrenheit' : 'Celsius'));
+    }
+    applyWxVisibility();
   }
   function loadWeather(){
     if (document.hidden) return;
@@ -2493,7 +3655,7 @@ html.reader-on{overflow:hidden}
   }
 
   function dvDay(o){
-    var h = head('On this day · ' + (o.date || ''), '') + '<ol class="otd">';
+    var h = head('Trivia / On this day · ' + (o.date || ''), '') + '<ol class="otd">';
     (o.events || []).forEach(function(e){
       h += '<li><span class="yr">' + esc(String(e.year)) + '</span>' +
         (safeUrl(e.url) ? '<a href="' + esc(e.url) + '" target="_blank" rel="noopener">' + esc(e.text) + '</a>'
@@ -2658,7 +3820,7 @@ html.reader-on{overflow:hidden}
     var guesses = (saved.guesses || []).filter(function(g){ return /^[a-z]{5}$/.test(g); }).slice(0, 6), typing = '';
     var rows = '', keys = ['qwertyuiop', 'asdfghjkl', '+zxcvbnm-'];
     for (var r = 0; r < 6; r++) rows += '<div class="wg-row">' + new Array(6).join('<div class="wg-t"></div>') + '</div>';
-    setSafeHtml(el, head('Five-letter word · No. ' + (+w.no), '') +
+    setSafeHtml(el, head('Wordplay / Crossword clues · Five-letter word · No. ' + (+w.no), '') +
       '<div class="wg" tabindex="0" aria-label="Five-letter word game. Type a word and press Enter.">' +
       '<div class="wg-board">' + rows + '</div><p class="dv-msg" role="status"></p><div class="wg-keys">' +
       keys.map(function(line){
@@ -2726,12 +3888,37 @@ html.reader-on{overflow:hidden}
     paint();
   }
 
+  var DAILY_QUOTES = [
+    'The most important thing in communication is hearing what isn\u2019t said.',
+    'It is not the answer that enlightens, but the question.',
+    'A word after a word after a word is power.',
+    'We are what we repeatedly do; excellence, then, is not an act but a habit.',
+    'The art of newspaper writing is to say difficult things simply.',
+    'Attention is the rarest and purest form of generosity.',
+    'What we do not see, we do not fear.'
+  ];
+  function quoteOfDay(){
+    var s = String(dvDate || localDate()), h = 0;
+    for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+    return DAILY_QUOTES[h % DAILY_QUOTES.length];
+  }
   function renderDiversions(d){
     dvData = d;
-    var names = {comic:'Comic', sudoku:'Sudoku', words:'Word', onthisday:'On this day', sky:'Sky', picture:'Picture'};
-    if (!d || !d.enabled || !d.order || !d.order.length) { dvBox.hidden = true; dvBox.innerHTML = ''; addDvChip(false); return; }
-    var h = '<div class="sec-head"><h2 id="dvTitle">Diversions</h2><span class="count">' +
-      esc(d.order.map(function(p){ return names[p]; }).join(' · ')) + '</span></div><div class="dv-grid">';
+    var names = {comic:'Comic strip', sudoku:'Sudoku', words:'Wordplay / Crossword clues', onthisday:'Trivia / On This Day', sky:'Sky tonight', picture:'Picture of the day'};
+    if (!d || !d.enabled || !d.order || !d.order.length) {
+      if (CURRENT_ROUTE.view === 'diversions' && dvBox) {
+        dvBox.hidden = false;
+        setSafeHtml(dvBox, '<div class="sec-head"><h2 id="dvTitle">Daily Diversions</h2></div>'
+          + '<div class="view-empty"><p>Diversions are turned off. Enable them under <a href="/settings">Settings</a>.</p></div>');
+      } else if (dvBox) {
+        dvBox.hidden = true;
+        dvBox.innerHTML = '';
+      }
+      renderRailDiversions();
+      return;
+    }
+    var h = '<div class="sec-head"><h2 id="dvTitle">Daily Diversions</h2><span class="count">' +
+      esc(d.order.map(function(p){ return names[p] || p; }).join(' \u00b7 ')) + '</span></div><div class="dv-grid">';
     function isWide(p){ return p === 'comic' || p === 'picture'; }
     var lastWide = -1;
     d.order.forEach(function(p, i){ if (isWide(p)) lastWide = i; });
@@ -2741,6 +3928,11 @@ html.reader-on{overflow:hidden}
       var cls = 'dv-item' + (isWide(p) ? ' dv-wide' : '') + (oddTail && i === d.order.length - 1 ? ' dv-tail' : '');
       h += '<article class="' + cls + '" id="dv-' + p + '"></article>';
     });
+    h += '<article class="dv-item" id="dv-chess"><span class="eyebrow">Chess puzzle</span>'
+      + '<p class="dv-note">Take on today\u2019s daily puzzle at '
+      + '<a href="https://lichess.org/training/daily" target="_blank" rel="noopener">Lichess daily puzzle \u2197</a>.</p></article>';
+    h += '<article class="dv-item" id="dv-quote"><span class="eyebrow">Quote</span>'
+      + '<p class="dv-note">\u201c' + esc(quoteOfDay()) + '\u201d</p></article>';
     setSafeHtml(dvBox, h + '</div>');
     var fill = {comic: dvComic, onthisday: dvDay, sky: dvSky, picture: dvPicture};
     d.order.forEach(function(p){
@@ -2751,19 +3943,11 @@ html.reader-on{overflow:hidden}
         else setSafeHtml(el, fill[p](d[p]));
       } catch (e) { el.remove(); }
     });
-    dvBox.hidden = false;
-    addDvChip(true);
+    dvBox.hidden = CURRENT_ROUTE.view !== 'diversions';
+    renderRailDiversions();
   }
   function addDvChip(on){
-    var nav = document.getElementById('chips'), a = nav.querySelector('a[href="#diversions"]');
-    if (on && !a) {
-      a = document.createElement('a');
-      a.setAttribute('href', '#diversions');
-      a.textContent = 'Diversions';
-      nav.appendChild(a);
-    }
-    if (!on && a) a.remove();
-    trackActive();
+    if (typeof renderRailDiversions === 'function') renderRailDiversions();
   }
   function loadDiversions(){
     if (document.hidden) return;
@@ -2772,7 +3956,13 @@ html.reader-on{overflow:hidden}
     fetch('/diversions.json?date=' + today, {credentials:'same-origin'})
       .then(function(r){ if (!r.ok) throw new Error(r.status); return r.json(); })
       .then(function(d){ dvDate = today; renderDiversions(d); })
-      .catch(function(){});
+      .catch(function(){
+        if (CURRENT_ROUTE.view === 'diversions' && dvBox) {
+          dvBox.hidden = false;
+          setSafeHtml(dvBox, '<div class="sec-head"><h2 id="dvTitle">Daily Diversions</h2></div>'
+            + '<div class="view-empty"><p>Daily Diversions could not be fetched right now.</p></div>');
+        }
+      });
   }
   document.addEventListener('visibilitychange', loadDiversions);
   setInterval(loadDiversions, 15 * 60 * 1000);
@@ -2856,6 +4046,10 @@ html.reader-on{overflow:hidden}
     if (window.closeAccountMenu) window.closeAccountMenu();
     apiPost('/logout', {}).then(goLogin).catch(goLogin);
   });
+  (function(){
+    var pb = document.getElementById('printBtn');
+    if (pb) pb.addEventListener('click', function(){ try { window.print(); } catch (e) {} });
+  })();
 
   /* subtle back-to-top control once the reader has scrolled into the edition */
   (function(){
@@ -2879,6 +4073,7 @@ html.reader-on{overflow:hidden}
 
   /* boot: confirm the session, then load edition/weather/diversions */
   ensureAuth().then(function(){
+    if (!location.hash) history.replaceState(null, '', '#front');
     loadEdition();
     loadWeather();
     loadDiversions();
