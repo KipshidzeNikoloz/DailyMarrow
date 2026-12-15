@@ -344,3 +344,14 @@ class BacklogTests(_StorageTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class PermissionTests(_StorageTestCase):
+    def test_data_files_are_private_and_dirs_use_private_mode(self):
+        path = storage.news_dir() / "users" / "alice" / "settings.json"
+        storage.atomic_write_json(path, {"ok": True})
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(path.parent.stat().st_mode & 0o777, 0o700)
+        storage.atomic_write_json(path, {"ok": False})
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+
