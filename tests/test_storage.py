@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import io
 import os
 import sys
 import tempfile
@@ -74,6 +76,42 @@ class FileLockTests(_StorageTestCase):
             with self.assertRaises(TimeoutError):
                 with storage.locked_json(path, {}, timeout=0.05):
                     pass
+
+
+class JsonSafetyTests(_StorageTestCase):
+    def test_read_json_quarantines_corrupt_file_and_locked_json_recovers(self):
+        path = storage.news_dir() / "users.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{not valid json", encoding="utf-8")
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            data = storage.read_json(path, {"users": {}})
+        self.assertEqual(data, {"users": {}})
+        self.assertFalse(path.exists())
+        corrupt = list(path.parent.glob("users.json.corrupt-*"))
+        self.assertEqual(len(corrupt), 1)
+        self.assertEqual(corrupt[0].read_text("utf-8"), "{not valid json")
+        self.assertIn("quarantined corrupt JSON", stderr.getvalue())
+
+        with storage.locked_json(path, {"users": {}}) as (doc, save):
+            doc["users"]["alice"] = {"role": "admin"}
+            save()
+        self.assertEqual(storage.read_json(path), {"users": {"alice": {"role": "admin"}}})
+        self.assertEqual(len(list(path.parent.glob("users.json.corrupt-*"))), 1)
+
+    def test_critical_json_writes_keep_one_backup(self):
+        settings_path = storage.news_dir() / "users" / "alice" / "settings.json"
+        storage.atomic_write_json(settings_path, {"version": 1})
+        storage.atomic_write_json(settings_path, {"version": 2})
+        backup = settings_path.with_name("settings.json.bak")
+        self.assertEqual(storage.read_json(backup), {"version": 1})
+        self.assertEqual(storage.read_json(settings_path), {"version": 2})
+        self.assertEqual(backup.stat().st_mode & 0o777, 0o600)
+
+        other_path = storage.news_dir() / "scratch.json"
+        storage.atomic_write_json(other_path, {"a": 1})
+        storage.atomic_write_json(other_path, {"a": 2})
+        self.assertFalse(other_path.with_name("scratch.json.bak").exists())
 
 
 class SidecarTests(_StorageTestCase):
