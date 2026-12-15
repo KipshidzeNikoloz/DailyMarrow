@@ -402,22 +402,89 @@ def _jsonld_not_free(html_text: str, doc: dict | None = None) -> bool:
     return False
 
 
+def _jsonld_types(obj: dict) -> list[str]:
+    raw = obj.get("@type")
+    if raw is None:
+        raw = obj.get("type")
+    if raw is None:
+        raw = obj.get("_jsonld_types")
+    values = raw if isinstance(raw, list) else [raw]
+    names: list[str] = []
+    for value in values:
+        if not isinstance(value, str):
+            continue
+        name = value.strip().lower().rstrip("/").rsplit("/", 1)[-1]
+        if name:
+            names.append(name)
+    return names
+
+
+def _jsonld_body_text(value) -> str:
+    if isinstance(value, list):
+        value = "\n\n".join(str(x) for x in value if x)
+    if not isinstance(value, str) or not value.strip():
+        return ""
+    if _looks_like_html(value):
+        return _strip_html_to_text(value)
+    return _normalize_body_text(value)
+
+
+def _jsonld_liveblog_body(obj: dict) -> str:
+    updates = obj.get("liveBlogUpdate")
+    if not isinstance(updates, list):
+        return ""
+    blocks: list[str] = []
+    for update in updates:
+        if not isinstance(update, dict):
+            continue
+        parts: list[str] = []
+        headline = update.get("headline") or update.get("name")
+        if isinstance(headline, str) and headline.strip():
+            headline_text = (
+                _strip_html_to_text(headline)
+                if _looks_like_html(headline)
+                else _clean_inline_text(html_lib.unescape(headline))
+            )
+            if headline_text:
+                parts.append(headline_text)
+        body_text = _jsonld_body_text(update.get("articleBody"))
+        if body_text:
+            parts.append(body_text)
+        if parts:
+            blocks.append("\n\n".join(parts))
+    return "\n\n".join(blocks)
+
+
+def _looks_truncated_jsonld(obj: dict, body_text: str) -> bool:
+    text = (body_text or "").strip()
+    if not text:
+        return True
+    lower = text.lower()
+    if text.endswith("...") or text.endswith("\u2026"):
+        return True
+    if text.endswith("[...]") or lower.endswith("(more)"):
+        return True
+    if not re.search(r"[.!?\u2026\"\u201d')\]]$", text):
+        return True
+    if "liveblogposting" in _jsonld_types(obj or {}) and len(text.split()) < 400:
+        return True
+    return False
+
+
 def _extract_jsonld(html_text: str, doc: dict | None = None) -> dict | None:
     best: dict | None = None
     best_len = 0
     for obj in _iter_jsonld_objects(html_text, doc):
         if not _is_article_object(obj):
             continue
-        body = obj.get("articleBody")
-        if isinstance(body, list):
-            body = "\n\n".join(str(x) for x in body if x)
-        if not isinstance(body, str) or not body.strip():
+        body_text = _jsonld_body_text(obj.get("articleBody"))
+        updates_text = _jsonld_liveblog_body(obj)
+        if updates_text:
+            if not body_text or len(body_text.split()) < len(updates_text.split()):
+                body_text = updates_text
+        if not body_text:
             continue
-        if _looks_like_html(body):
-            body_text = _strip_html_to_text(body)
-        else:
-            body_text = _normalize_body_text(body)
-        if len(body_text) <= best_len or not body_text:
+        if len(body_text) <= best_len:
             continue
         best_len = len(body_text)
         title_raw = obj.get("headline") or obj.get("name") or ""
@@ -428,6 +495,7 @@ def _extract_jsonld(html_text: str, doc: dict | None = None) -> dict | None:
             "body_html": _text_to_html(body_text),
             "word_count": len(body_text.split()),
             "_html_sanitized": True,
+            "_jsonld_types": _jsonld_types(obj),
         }
     return best
 
@@ -1812,6 +1880,7 @@ def _run_extract(
     tried: list[str] = []
     candidates: list[tuple[str, dict]] = []
     accepted: tuple[str, dict] | None = None
+    truncated_jsonld_words: int | None = None
     needs_tree = any(
         name in ("readability_stdlib", "dailymarrow_legacy") for name in chain_names
     )
@@ -1841,9 +1910,18 @@ def _run_extract(
         if not body_text:
             continue
         extracted["body_text"] = body_text
-        extracted["word_count"] = len(body_text.split())
+        words = len(body_text.split())
+        extracted["word_count"] = words
         candidates.append((name, extracted))
-        if len(body_text.split()) >= min_words:
+        if words >= min_words:
+            if name == "jsonld":
+                if _looks_truncated_jsonld(extracted, body_text):
+                    truncated_jsonld_words = words
+                    continue
+                accepted = (name, extracted)
+                break
+            if truncated_jsonld_words is not None and words <= truncated_jsonld_words:
+                continue
             accepted = (name, extracted)
             break
 
@@ -1856,6 +1934,9 @@ def _run_extract(
             best_name = name
             best_res = candidate
             best_words = words
+
+    if accepted is None and best_res is not None and best_words >= min_words:
+        accepted = (best_name, best_res)
 
     if _has_paywall_marker(html_text) and best_words < min_words:
         tried_paywall = [*tried, "rss_summary"] if "rss_summary" not in tried else tried

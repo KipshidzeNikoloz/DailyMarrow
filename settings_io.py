@@ -38,6 +38,21 @@ def _dm(name):
     return f"{{{DM_NS}}}{name}"
 
 
+def _bool_setting(value, default: bool = True) -> bool:
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return default
+    if isinstance(value, str):
+        raw = value.strip().lower()
+        if raw in ("true", "1", "yes", "on"):
+            return True
+        if raw in ("false", "0", "no", "off"):
+            return False
+        return default
+    return bool(value)
+
+
 def _load_default_sections():
     try:
         return news_fetch.sections_to_json(news_fetch.DEFAULT_SECTIONS)
@@ -361,6 +376,8 @@ def _effective_settings(data: dict) -> dict:
     return {
         "refresh_cooldown_seconds": cd,
         "sections": sections,
+        "hide_unreadable_articles": _bool_setting(data.get("hide_unreadable_articles"), True),
+        "require_full_text": _bool_setting(data.get("require_full_text"), True),
         "weather": weather.weather_location(data),
         "diversions": diversions.settings_from(data),
     }
@@ -376,6 +393,8 @@ def _settings_xml(data: dict) -> bytes:
     )
     settings_attrs = {
         "refreshCooldownSeconds": str(eff["refresh_cooldown_seconds"]),
+        "hideUnreadableArticles": "true" if eff["hide_unreadable_articles"] else "false",
+        "requireFullText": "true" if eff["require_full_text"] else "false",
     }
     if data.get("timezone"):
         settings_attrs["timezone"] = str(data.get("timezone"))
@@ -484,6 +503,22 @@ def _parse_settings_xml(raw: bytes):
                 draft["refresh_cooldown_seconds"] = cd
             if st.get("timezone") is not None:
                 draft["timezone"] = st.get("timezone")
+            if st.get("hideUnreadableArticles") is not None:
+                raw_flag = st.get("hideUnreadableArticles")
+                if str(raw_flag).strip().lower() in ("true", "false"):
+                    draft["hide_unreadable_articles"] = (
+                        str(raw_flag).strip().lower() == "true"
+                    )
+                else:
+                    draft["hide_unreadable_articles"] = raw_flag
+            if st.get("requireFullText") is not None:
+                raw_flag = st.get("requireFullText")
+                if str(raw_flag).strip().lower() in ("true", "false"):
+                    draft["require_full_text"] = (
+                        str(raw_flag).strip().lower() == "true"
+                    )
+                else:
+                    draft["require_full_text"] = raw_flag
         pf_el = head.find(_dm("podcastFilters"))
         if pf_el is not None and pf_el.get("json"):
             try:
@@ -649,4 +684,17 @@ def _check_import(draft):
         tz, tz_errors = _validate_timezone(draft.get("timezone"))
         errors += tz_errors
         out["timezone"] = tz
+    for key, label in (
+        ("hide_unreadable_articles", "Hide unreadable articles"),
+        ("require_full_text", "Require full text"),
+    ):
+        if key in draft:
+            raw = draft.get(key)
+            if isinstance(raw, bool):
+                out[key] = raw
+            elif isinstance(raw, str) and raw.strip().lower() in ("true", "false"):
+                out[key] = raw.strip().lower() == "true"
+            else:
+                errors.append(f"{label} must be true or false.")
+                out[key] = True
     return (None if errors else out), errors

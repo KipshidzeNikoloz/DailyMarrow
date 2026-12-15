@@ -296,6 +296,7 @@ def _empty_edition(user_id: str) -> dict:
             "articles_fulltext_ok": 0,
             "articles_degraded": 0,
             "articles_pending": 0,
+            "articles_filtered": 0,
             "podcasts_total": 0,
             "podcasts_transcribed": 0,
             "podcasts_pending": 0,
@@ -629,6 +630,12 @@ def _settings_view(
         "podcast_filters": data.get("podcast_filters") or {},
         "timezone": str(data.get("timezone") or ""),
         "timezones": timezones,
+        "hide_unreadable_articles": settings_io._bool_setting(
+            data.get("hide_unreadable_articles"), True
+        ),
+        "require_full_text": settings_io._bool_setting(
+            data.get("require_full_text"), True
+        ),
         "feed_errors": feed_errors,
         "feed_error_list": raw_feed_errors,
         "edition_generated": generated,
@@ -1642,6 +1649,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             tz, tz_errors = _validate_timezone(payload.get("timezone"))
             errors += tz_errors
             clean["timezone"] = tz
+        for key, label in (
+            ("hide_unreadable_articles", "Hide unreadable articles"),
+            ("require_full_text", "Require full text"),
+        ):
+            if key in payload:
+                value = payload.get(key)
+                if not isinstance(value, bool):
+                    errors.append(f"{label} must be true or false.")
+                else:
+                    clean[key] = value
 
         token_value = ""
         clear_token = bool(payload.get("clear_abs_token") or payload.get("abs_token_clear"))

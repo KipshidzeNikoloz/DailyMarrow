@@ -73,12 +73,104 @@ def _item_matches(item: dict, sidecar_id: str, canonical_url: str | None, kind: 
     return False
 
 
+def _item_sidecar_status(item: dict):
+    sc_raw = item.get("sidecar")
+    if not isinstance(sc_raw, dict):
+        return item.get("status")
+    return sc_raw.get("status") or item.get("status")
+
+
+def _edition_urls(edition: dict) -> set[str]:
+    urls: set[str] = set()
+    containers = []
+    sections = edition.get("sections")
+    if isinstance(sections, list):
+        containers.extend(sections)
+    curated = edition.get("curated")
+    if isinstance(curated, dict):
+        containers.append(curated)
+    for container in containers:
+        if not isinstance(container, dict):
+            continue
+        items = container.get("items")
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            for key in ("canonical_url", "link"):
+                raw = item.get(key)
+                if isinstance(raw, str) and raw.strip():
+                    urls.add(storage.canonicalize_url(raw.strip()))
+    return urls
+
+
+def _pop_reserve_replacement(
+    uid: str, section: dict, excluded: set[str], existing_urls: set[str]
+) -> bool:
+    """Pop the next usable reserve candidate into ``section``."""
+    sec_id = str(section.get("id") or "")
+    now_ts = time.time()
+    chosen = None
+    enqueue_info = None
+    with storage.locked_json(storage.user_reserve_path(uid), {}) as (reserve, save_reserve):
+        bucket = reserve.get(sec_id)
+        if not isinstance(bucket, list):
+            return False
+        mutated = False
+        while bucket:
+            candidate = bucket.pop(0)
+            mutated = True
+            if not isinstance(candidate, dict):
+                continue
+            raw_url = candidate.get("canonical_url") or candidate.get("link") or ""
+            if not isinstance(raw_url, str) or not raw_url.strip():
+                continue
+            key = storage.canonicalize_url(raw_url)
+            if key in existing_urls:
+                continue
+            sid = storage.article_sidecar_id(raw_url)
+            sidecar = storage.read_article_sidecar(sid)
+            if news_fetch._cache_hit(sid, sidecar, now_ts):
+                status = news_fetch._sidecar_status(sidecar)
+                if candidate.get("reader") is not False and status in excluded:
+                    continue
+                news_fetch._attach_article_sidecar(
+                    candidate, sid, sidecar, storage.now_iso()
+                )
+                chosen = candidate
+                existing_urls.add(key)
+                break
+            if candidate.get("reader") is False:
+                chosen = candidate
+                existing_urls.add(key)
+                break
+            pending = news_fetch._make_pending_sidecar(sid, raw_url, candidate)
+            storage.write_article_sidecar(sid, pending)
+            news_fetch._attach_article_sidecar(candidate, sid, pending, storage.now_iso())
+            chosen = candidate
+            enqueue_info = (sid, raw_url, candidate)
+            existing_urls.add(key)
+            break
+        if mutated:
+            reserve[sec_id] = bucket
+            save_reserve()
+    if chosen is None:
+        return False
+    section.setdefault("items", []).append(chosen)
+    if enqueue_info is not None:
+        sid, raw_url, candidate = enqueue_info
+        news_fetch._enqueue_article(uid, sid, raw_url, candidate)
+    return True
+
+
 def _patch_editions(
     sidecar_id: str,
     updater,
     candidate_users=None,
     canonical_url: str | None = None,
     kind: str | None = None,
+    article_status: str | None = None,
 ) -> list[str]:
     """Apply ``updater(item)`` to matching items in referencing editions."""
     users: list[str] = []
@@ -95,28 +187,105 @@ def _patch_editions(
             continue
         changed = False
         try:
+            excluded = (
+                news_fetch.excluded_statuses(storage.load_user_settings(uid))
+                if kind == "article"
+                else set()
+            )
             with storage.locked_json(path, {}) as (edition, save):
                 if not isinstance(edition, dict) or not edition:
                     continue
-                for section in edition.get("sections") or []:
+                evicted_count = 0
+                existing_urls = _edition_urls(edition) if kind == "article" else set()
+                sections_raw = edition.get("sections") or []
+                kept_sections = []
+                for section in sections_raw:
                     if not isinstance(section, dict):
+                        kept_sections.append(section)
                         continue
-                    for item in section.get("items") or []:
+                    items = section.get("items")
+                    if not isinstance(items, list):
+                        kept_sections.append(section)
+                        continue
+                    remaining = []
+                    removed_here = 0
+                    for item in list(items):
                         if not isinstance(item, dict):
+                            remaining.append(item)
                             continue
-                        if _item_matches(item, sidecar_id, canonical_url, kind) and updater(item):
+                        if not _item_matches(item, sidecar_id, canonical_url, kind):
+                            remaining.append(item)
+                            continue
+                        old_status = _item_sidecar_status(item)
+                        evict = (
+                            kind == "article"
+                            and article_status in excluded
+                            and old_status == "pending"
+                            and item.get("reader") is not False
+                        )
+                        if evict:
                             changed = True
+                            removed_here += 1
+                            evicted_count += 1
+                            continue
+                        if updater(item):
+                            changed = True
+                        remaining.append(item)
+                    if removed_here:
+                        section["items"] = remaining
+                        if str(section.get("kind") or "news") == "news":
+                            for _ in range(removed_here):
+                                _pop_reserve_replacement(
+                                    uid, section, excluded, existing_urls
+                                )
+                        if not section.get("items"):
+                            continue
+                    kept_sections.append(section)
+                if kind == "article":
+                    edition["sections"] = kept_sections
                 curated_raw = edition.get("curated")
                 if isinstance(curated_raw, dict):
-                    for item in curated_raw.get("items") or []:
-                        if not isinstance(item, dict):
-                            continue
-                        if _item_matches(item, sidecar_id, canonical_url, kind) and updater(item):
-                            changed = True
+                    citems = curated_raw.get("items")
+                    if isinstance(citems, list):
+                        new_cur = []
+                        for item in list(citems):
+                            if not isinstance(item, dict):
+                                new_cur.append(item)
+                                continue
+                            if not _item_matches(item, sidecar_id, canonical_url, kind):
+                                new_cur.append(item)
+                                continue
+                            old_status = _item_sidecar_status(item)
+                            evict = (
+                                kind == "article"
+                                and article_status in excluded
+                                and old_status == "pending"
+                                and item.get("reader") is not False
+                            )
+                            if evict:
+                                changed = True
+                                evicted_count += 1
+                                continue
+                            if updater(item):
+                                changed = True
+                            new_cur.append(item)
+                        if len(new_cur) != len(citems):
+                            curated_raw["items"] = new_cur
                 if changed:
+                    prev_stats = edition.get("stats")
+                    prev_filtered = 0
+                    if isinstance(prev_stats, dict):
+                        try:
+                            prev_filtered = int(prev_stats.get("articles_filtered") or 0)
+                        except (TypeError, ValueError):
+                            prev_filtered = 0
                     edition["stats"] = news_fetch._compute_stats(
                         edition.get("sections") or [],
                         edition.get("feed_errors") or [],
+                        prev_filtered + evicted_count,
+                    )
+                    edition["lead_story"] = news_fetch._lead_ref(
+                        edition.get("sections") or []
                     )
                     save()
         except Exception as exc:  # noqa: BLE001 - one bad edition must not stop others
@@ -153,9 +322,11 @@ def _patch_article_edition(sidecar_id: str, sidecar: dict, payload: dict, candid
         return True
 
     canonical_url = payload.get("canonical_url") or payload.get("url")
+    article_status = news_fetch._sidecar_status(sidecar)
     _patch_editions(
         sidecar_id, updater, candidate_users=candidate_users,
         canonical_url=str(canonical_url) if canonical_url else None, kind="article",
+        article_status=article_status,
     )
 
 

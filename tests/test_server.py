@@ -764,6 +764,99 @@ class SettingsTests(ServerTestCase):
             [f["url"] for f in r.json["feeds"]],
         )
 
+    def test_filter_settings_defaults_validation_and_roundtrip(self):
+        cookie, csrf = self.login(ADMIN, ADMIN_PW)
+        r = self.request("GET", "/api/settings", cookie=cookie)
+        self.assertEqual(r.status, 200)
+        self.assertIs(r.json["hide_unreadable_articles"], True)
+        self.assertIs(r.json["require_full_text"], True)
+
+        r = self.request(
+            "POST",
+            "/api/settings",
+            {"hide_unreadable_articles": "false"},
+            cookie=cookie,
+            csrf=csrf,
+        )
+        self.assertEqual(r.status, 400)
+        r = self.request(
+            "POST",
+            "/api/settings",
+            {"require_full_text": "no"},
+            cookie=cookie,
+            csrf=csrf,
+        )
+        self.assertEqual(r.status, 400)
+
+        r = self.request(
+            "POST",
+            "/api/settings",
+            {"hide_unreadable_articles": False, "require_full_text": False},
+            cookie=cookie,
+            csrf=csrf,
+        )
+        self.assertEqual(r.status, 200, r.body[:400])
+        self.assertIs(r.json["hide_unreadable_articles"], False)
+        self.assertIs(r.json["require_full_text"], False)
+        saved = json.loads(
+            storage.user_settings_path(ADMIN).read_text("utf-8")
+        )
+        self.assertIs(saved["hide_unreadable_articles"], False)
+        self.assertIs(saved["require_full_text"], False)
+
+        exported = self.request("GET", "/api/settings/export", cookie=cookie)
+        self.assertEqual(exported.status, 200)
+        self.assertIn(b'hideUnreadableArticles="false"', exported.body)
+        self.assertIn(b'requireFullText="false"', exported.body)
+        import xml.etree.ElementTree as ET
+
+        root = ET.fromstring(exported.body)
+        settings_el = root.find(
+            ".//{urn:daily-marrow:settings:1}settings"
+        )
+        self.assertIsNotNone(settings_el)
+        self.assertEqual(settings_el.get("hideUnreadableArticles"), "false")
+        self.assertEqual(settings_el.get("requireFullText"), "false")
+
+        imported_xml = exported.body.replace(
+            b'hideUnreadableArticles="false"',
+            b'hideUnreadableArticles="true"',
+        )
+        r = self.request(
+            "POST",
+            "/api/settings/import",
+            imported_xml,
+            cookie=cookie,
+            csrf=csrf,
+            headers={"Content-Type": "application/xml"},
+        )
+        self.assertEqual(r.status, 200, r.body[:400])
+        self.assertIs(r.json["draft"]["hide_unreadable_articles"], True)
+        self.assertIs(r.json["draft"]["require_full_text"], False)
+        r = self.request("GET", "/api/settings", cookie=cookie)
+        self.assertIs(r.json["hide_unreadable_articles"], True)
+        self.assertIs(r.json["require_full_text"], False)
+
+        bad_opml = (
+            b'<?xml version="1.0" encoding="UTF-8"?>'
+            b'<opml version="2.0" xmlns:dm="urn:daily-marrow:settings:1">'
+            b'<head><dm:settings hideUnreadableArticles="maybe" requireFullText="true"/></head>'
+            b'<body><outline text="Imported">'
+            b'<outline type="rss" text="Imported Feed" '
+            b'xmlUrl="https://import.example.org/feed.xml"/>'
+            b'</outline></body></opml>'
+        )
+        r = self.request(
+            "POST",
+            "/api/settings/import",
+            bad_opml,
+            cookie=cookie,
+            csrf=csrf,
+            headers={"Content-Type": "application/xml"},
+        )
+        self.assertEqual(r.status, 400)
+        self.assertIn("true or false", json.dumps(r.json))
+
     def test_change_password(self):
         cookie, csrf = self.login(ADMIN, ADMIN_PW)
         r = self.request(
