@@ -318,6 +318,91 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
 .role-pill{font:500 .64rem/1.4 var(--sans);letter-spacing:.08em;text-transform:uppercase;border:1px solid var(--rule);border-radius:999px;padding:2px 8px;color:var(--ink-2)}
 .role-pill.admin{border-color:var(--accent);color:var(--accent)}
 @media (max-width:700px){.abs-grid,.admin-create{grid-template-columns:minmax(0,1fr)}.abs-grid .wide,.admin-create .wide{grid-column:auto}.user-table thead{display:none}.user-table tr{display:block;border-bottom:1px solid var(--rule);padding:10px 0}.user-table td{display:block;border:0;padding:3px 0}.user-actions{justify-content:flex-start}}
+
+/* ── settings IA: 6 tabs, dirty dots, dialogs ── */
+.tab-divider{display:inline-flex;align-items:center;align-self:center;margin-left:4px;padding-left:10px;border-left:1px solid var(--rule, #d6d0c5);min-height:1.6rem}
+.admin-badge{font:600 .6rem/1 var(--sans);letter-spacing:.12em;text-transform:uppercase;color:var(--accent, #735619);border:1px solid var(--accent, #735619);border-radius:999px;padding:3px 7px;white-space:nowrap}
+.dirty-dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--accent, #735619);margin-left:6px;vertical-align:middle}
+.tab-dirty{color:var(--ink)}
+
+/* ── content filtering toggles ── */
+.toggle-list{display:grid;gap:10px;margin-top:14px}
+.toggle-row{display:flex;align-items:flex-start;gap:12px;border:1px solid var(--rule, #d6d0c5);background:var(--surface, var(--bg-2));border-radius:10px;padding:12px 14px;cursor:pointer}
+.toggle-row:hover{border-color:var(--ink)}
+.toggle-row input{flex:none;width:17px;height:17px;margin:.15rem 0 0;accent-color:var(--accent, #735619);cursor:pointer}
+.toggle-row strong{display:block;font:500 .96rem/1.35 var(--sans)}
+.toggle-row em{display:block;font:italic .88rem/1.45 var(--serif);color:var(--ink-2);margin-top:.15rem}
+
+/* ── feed search / filter toolbar & collapsible desks ── */
+.feed-toolbar{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px 16px;margin:6px 0 4px;padding:14px;border:1px solid var(--rule, #d6d0c5);border-radius:10px;background:var(--surface, var(--bg-2))}
+.feed-search{flex:1 1 16rem;margin:0}
+.feed-filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.filter-chip{background:none;font:600 .78rem/1 var(--sans);letter-spacing:.04em;color:var(--ink-2)}
+.filter-chip[aria-pressed="true"]{border-color:var(--accent, #735619);background:var(--accent-soft, rgba(115,86,25,.10));color:var(--ink)}
+.count-badge{display:inline-block;min-width:1.1rem;text-align:center;border-radius:999px;background:var(--bad-bg, rgba(166,43,33,.09));color:var(--bad, #a62b21);padding:1px 5px;font-size:.68rem;margin-left:4px}
+.feed-expand{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}
+.desk{border-top:1px solid var(--ink);padding:12px 0 18px;margin-top:8px}
+.desk-summary{display:flex;align-items:center;gap:10px;min-width:0}
+.desk-toggle{display:flex;align-items:center;gap:10px;flex:1 1 auto;min-width:0;background:none;border:0;padding:6px 2px;color:var(--ink);cursor:pointer;text-align:left;font-family:var(--sans)}
+.desk-toggle:hover .desk-summary-title{text-decoration:underline;text-underline-offset:.18em}
+.desk-caret{flex:none;width:1rem;color:var(--ink-2);font-size:.9rem;text-align:center}
+.desk-summary-title{font:500 1.1rem/1.25 var(--serif);overflow-wrap:anywhere}
+.desk-summary-meta{font:italic .85rem/1.3 var(--serif);color:var(--ink-2)}
+.desk-badge{flex:none;font:600 .64rem/1.2 var(--sans);letter-spacing:.08em;text-transform:uppercase;border:1px solid var(--rule, #d6d0c5);border-radius:999px;padding:3px 8px;color:var(--ink-2);white-space:nowrap}
+.desk-badge.bad{border-color:var(--bad, #a62b21);color:var(--bad, #a62b21);background:var(--bad-bg, rgba(166,43,33,.09))}
+.desk-body{margin-top:10px}
+.desk.collapsed .desk-body{display:none}
+#feedFilterStatus{margin-top:8px}
+
+/* ── ABS 3-step connection check & library chips ── */
+.abs-test-result{margin-top:14px;display:grid;gap:10px}
+.abs-step{border:1px solid var(--rule, #d6d0c5);border-radius:10px;padding:11px 13px;background:var(--surface, var(--bg-2));min-width:0}
+.abs-step.ok{border-color:var(--ok, #2b623c)}
+.abs-step.bad{border-color:var(--bad, #a62b21)}
+.abs-step.warn{border-color:var(--warn, #915b12)}
+.abs-step-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-bottom:4px}
+.abs-step-k{font:500 .68rem/1.4 var(--sans);letter-spacing:.12em;text-transform:uppercase;color:var(--ink-2)}
+.abs-step-v{font:400 .92rem/1.45 var(--sans);overflow-wrap:anywhere}
+.abs-step-v.ok{color:var(--ok, #2b623c)}
+.abs-step-v.bad{color:var(--bad, #a62b21)}
+.abs-step-v.warn{color:var(--warn, #915b12)}
+.lib-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.lib-chip{background:none;font:500 .84rem/1.2 var(--sans)}
+.lib-chip.on{border-color:var(--accent, #735619);background:var(--accent-soft, rgba(115,86,25,.10));color:var(--ink)}
+.abs-sample{margin-top:10px;border-top:1px dashed var(--rule, #d6d0c5);padding-top:9px;display:grid;gap:4px}
+.abs-path-line{font:400 .86rem/1.45 var(--sans);overflow-wrap:anywhere;color:var(--ink-2)}
+.abs-path-line code{color:var(--ink);font:500 .8rem/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;word-break:break-all}
+.abs-sample.bad .abs-sample-status{color:var(--bad, #a62b21)}
+.abs-sample.ok .abs-sample-status{color:var(--ok, #2b623c)}
+
+/* ── AI cards & system diagnostics ── */
+.ai-card{border:1px solid var(--rule, #d6d0c5);border-top:2px solid var(--ink);border-radius:10px;background:var(--surface, var(--bg-2));padding:16px 16px 18px;margin-top:16px}
+.ai-card h3{margin-bottom:12px}
+.key-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.key-row input{flex:1 1 14rem;min-width:0}
+.key-note{display:block;margin-top:6px;font-size:.86rem}
+.ai-row-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;margin-top:4px}
+.ai-details{margin-top:14px;border-top:1px solid var(--rule, #d6d0c5);padding-top:11px}
+.ai-details summary{cursor:pointer;font:600 .82rem/1.3 var(--sans);letter-spacing:.04em;color:var(--ink-2)}
+.ai-details[open] summary{margin-bottom:11px}
+.row3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 20px}
+@media (max-width:700px){.row3{grid-template-columns:minmax(0,1fr)}.feed-expand{margin-left:0}}
+.diag-item.warn{border-color:var(--warn, #915b12)}
+.diag-item.warn .diag-v{color:var(--warn, #915b12)}
+.diag-item.full{grid-column:1 / -1}
+.diag-samples{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center}
+.diag-samples-label{font:italic .82rem/1.4 var(--serif);color:var(--ink-2)}
+.diag-sample{font:500 .74rem/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;border:1px solid var(--rule, #d6d0c5);border-radius:5px;padding:1px 5px;background:var(--surface, var(--bg-2))}
+.diag-traces{display:grid;gap:8px;margin-top:9px}
+.diag-trace{border:1px solid var(--rule, #d6d0c5);border-radius:8px;padding:8px 10px;background:var(--bg)}
+.diag-trace.bad{border-color:var(--bad, #a62b21)}
+.diag-trace.ok{border-color:var(--ok, #2b623c)}
+.diag-trace-title{font:500 .86rem/1.4 var(--sans);margin-bottom:3px;overflow-wrap:anywhere}
+.diag-trace-line{font:400 .8rem/1.45 var(--sans);color:var(--ink-2);overflow-wrap:anywhere}
+.diag-trace-line code{color:var(--ink);font:500 .76rem/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;word-break:break-all}
+.diag-badge{display:inline-block;font:600 .66rem/1.3 var(--sans);letter-spacing:.08em;text-transform:uppercase;border-radius:999px;padding:2px 8px;border:1px solid var(--rule, #d6d0c5);color:var(--ink-2)}
+.diag-badge.ok{border-color:var(--ok, #2b623c);color:var(--ok, #2b623c)}
+.diag-badge.bad{border-color:var(--bad, #a62b21);color:var(--bad, #a62b21)}
 </style>
 </head>
 <body>
@@ -359,27 +444,52 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     </div>
 
     <div class="tabs" role="tablist" aria-label="Settings">
-      <button class="tab" type="button" role="tab" id="tabBasic" aria-controls="panelBasic" aria-selected="true">Basic</button>
-      <button class="tab" type="button" role="tab" id="tabAdvanced" aria-controls="panelAdvanced" aria-selected="false" tabindex="-1">Advanced</button>
-      <button class="tab" type="button" role="tab" id="tabAccount" aria-controls="panelAccount" aria-selected="false" tabindex="-1">Account</button>
+      <button class="tab" type="button" role="tab" id="tabEdition" aria-controls="panelEdition" aria-selected="true">Front Page &amp; Feeds<span class="dirty-dot" hidden></span></button>
+      <button class="tab" type="button" role="tab" id="tabSources" aria-controls="panelSources" aria-selected="false" tabindex="-1">Sources &amp; Categories<span class="dirty-dot" hidden></span></button>
+      <button class="tab" type="button" role="tab" id="tabPodcasts" aria-controls="panelPodcasts" aria-selected="false" tabindex="-1">Podcasts &amp; ABS<span class="dirty-dot" hidden></span></button>
+      <button class="tab" type="button" role="tab" id="tabAccount" aria-controls="panelAccount" aria-selected="false" tabindex="-1">Account &amp; Security</button>
+      <span class="tab-divider" id="tabAdminDivider" aria-hidden="true" hidden><span class="admin-badge">Admin</span></span>
+      <button class="tab" type="button" role="tab" id="tabSystem" aria-controls="panelSystem" aria-selected="false" tabindex="-1" hidden>AI &amp; System<span class="dirty-dot" hidden></span></button>
       <button class="tab" type="button" role="tab" id="tabAccounts" aria-controls="panelAccounts" aria-selected="false" tabindex="-1" hidden>Accounts</button>
     </div>
 
-    <div class="panel" role="tabpanel" id="panelBasic" aria-labelledby="tabBasic">
+    <div class="panel" role="tabpanel" id="panelEdition" aria-labelledby="tabEdition">
     <section class="block" aria-labelledby="hCats">
       <div class="sec-head"><h2 id="hCats">Categories</h2></div>
-      <p class="note">Tick what goes in the edition and drag <span class="grip-sample" aria-hidden="true">⠿</span> to set the order on the front page (or focus the handle and use the arrow keys). Open a category to choose its feeds. New categories and feeds are added under <button class="linkish inline" type="button" id="toAdvanced">Advanced</button>.</p>
+      <p class="note">Tick what goes in the edition and drag <span class="grip-sample" aria-hidden="true">⠿</span> to set the order on the front page (or focus the handle and use the arrow keys). Open a category to choose its feeds. New categories and feeds are added under <button class="linkish inline" type="button" id="toAdvanced">Sources &amp; Categories</button>.</p>
       <ol class="cats" id="cats"></ol>
       <p class="sr-only" id="catLive" aria-live="polite"></p>
     </section>
 
     <section class="block" aria-labelledby="hPicks" id="picksBlock">
       <div class="sec-head"><h2 id="hPicks">Countries &amp; sports</h2></div>
-      <p class="note">Tick a country to add a category for it, and the sports you follow to fill the Sport category. Their feeds are built in; edit them under Advanced.</p>
+      <p class="note">Tick a country to add a category for it, and the sports you follow to fill the Sport category. Their feeds are built in; edit them under Sources &amp; Categories.</p>
       <div class="picks">
         <fieldset><legend>Countries</legend><div class="chips" id="countryPicks"></div></fieldset>
         <fieldset><legend>Sports</legend><div class="chips" id="sportPicks"></div></fieldset>
       </div>
+    </section>
+
+    <section class="block" aria-labelledby="hFilters" id="filterBlock">
+      <div class="sec-head"><h2 id="hFilters">Content filtering</h2></div>
+      <p class="note">Decide how strict the edition is when an article cannot be read in full. These apply to every print and refresh.</p>
+      <div class="toggle-list">
+        <label class="toggle-row">
+          <input type="checkbox" id="hideUnreadable">
+          <span>
+            <strong>Skip paywalled and blocked articles</strong>
+            <em>Leave out stories the extractor cannot read because of a paywall, consent wall or blocked request.</em>
+          </span>
+        </label>
+        <label class="toggle-row">
+          <input type="checkbox" id="requireFullText">
+          <span>
+            <strong>Require full text — hide RSS summary-only fallbacks</strong>
+            <em>When an article page cannot be extracted, hide the item instead of printing the feed&rsquo;s short summary.</em>
+          </span>
+        </label>
+      </div>
+      <p class="note" style="margin-top:10px">With both off, unreadable stories stay in the edition with whatever text the feed supplied.</p>
     </section>
 
     <section class="block" aria-labelledby="hWeather">
@@ -429,21 +539,20 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
         </div>
       </div>
     </section>
-
     </div>
 
-    <div class="panel" role="tabpanel" id="panelAdvanced" aria-labelledby="tabAdvanced" hidden>
+    <div class="panel" role="tabpanel" id="panelSources" aria-labelledby="tabSources" hidden>
     <section class="block" aria-labelledby="hAdd">
       <div class="sec-head"><h2 id="hAdd">Add a feed</h2></div>
       <form class="add-form" id="addForm" autocomplete="off" novalidate>
         <label class="f add-url"><span>Feed address</span><input type="url" id="addUrl" placeholder="https://example.com/feed.xml" spellcheck="false"></label>
-        <label class="f"><span>Name</span><input type="text" id="addName" maxlength="80" placeholder="Taken from the address if blank"></label>
+        <label class="f"><span>Name</span><input type="text" id="addName" maxlength="80" placeholder="Source name (optional)"></label>
         <label class="f"><span>Category</span><select id="addCat"></select></label>
         <label class="f" id="addNewWrap" hidden><span>New category</span><input type="text" id="addNew" maxlength="60" placeholder="e.g. Science"></label>
         <div class="add-go"><button class="button small" type="submit">Add feed</button></div>
       </form>
       <p class="msg" id="addMsg" role="status"></p>
-      <p class="note">Add as many as you like, up to 1,000 feeds in 100 categories. New feeds and categories start switched on; untick them under Basic.</p>
+      <p class="note">Add as many as you like, up to 1,000 feeds in 100 categories. New feeds and categories start switched on; untick them on the Front Page &amp; Feeds tab.</p>
     </section>
 
     <section class="block" aria-labelledby="hDesks">
@@ -452,6 +561,20 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
         <span class="aside"><button class="linkish" type="button" id="restoreBtn">Restore the built-in feeds</button></span>
       </div>
       <p class="note" id="feedSource"></p>
+      <div class="feed-toolbar" id="feedToolbar">
+        <label class="f feed-search"><span>Search categories &amp; feeds</span>
+          <input type="search" id="feedSearch" maxlength="120" placeholder="Category, feed name or URL" spellcheck="false" autocomplete="off"></label>
+        <div class="feed-filters" role="group" aria-label="Filter categories and feeds">
+          <button class="chip filter-chip" type="button" data-filter="all" id="feedFilterAll" aria-pressed="true">All</button>
+          <button class="chip filter-chip" type="button" data-filter="failed" id="feedFilterFailed" aria-pressed="false">Failed last print<span class="count-badge" id="failedCountBadge">0</span></button>
+          <button class="chip filter-chip" type="button" data-filter="disabled" id="feedFilterDisabled" aria-pressed="false">Disabled</button>
+        </div>
+        <div class="feed-expand">
+          <button class="button ghost small" type="button" id="expandAllBtn">Expand all</button>
+          <button class="button ghost small" type="button" id="collapseAllBtn">Collapse all</button>
+        </div>
+      </div>
+      <p class="note" id="feedFilterStatus" role="status"></p>
       <div id="desks"></div>
       <p style="margin-top:18px"><button class="button ghost small" type="button" id="addDesk">+ Add a category</button></p>
     </section>
@@ -480,7 +603,46 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
         </div>
       </div>
     </section>
+    </div>
 
+    <div class="panel" role="tabpanel" id="panelPodcasts" aria-labelledby="tabPodcasts" hidden>
+      <section class="block" aria-labelledby="hAbs">
+        <div class="sec-head"><h2 id="hAbs">Audiobookshelf connection</h2></div>
+        <p class="note">Connect your Audiobookshelf server to discover recent podcast episodes. The API URL can be an internal address; the Public URL is used for links back to Audiobookshelf.</p>
+        <div class="abs-grid" style="margin-top:16px">
+          <label class="f"><span>Audiobookshelf API URL</span>
+            <input type="url" id="absUrl" placeholder="http://audiobookshelf:80" spellcheck="false" autocomplete="off"></label>
+          <label class="f"><span>Audiobookshelf public URL</span>
+            <input type="url" id="absPublicUrl" placeholder="https://abs.example.com" spellcheck="false" autocomplete="off"></label>
+          <label class="f"><span>Library IDs (optional, comma-separated)</span>
+            <input type="text" id="absLibIds" placeholder="lib_podcast1, lib_podcast2" spellcheck="false" autocomplete="off"></label>
+          <label class="f"><span>Token variable name (optional)</span>
+            <input type="text" id="absTokenEnv" placeholder="ABS_TOKEN_USERNAME" spellcheck="false" autocomplete="off"></label>
+          <label class="f wide"><span>Audiobookshelf API token</span>
+            <input type="password" id="absToken" placeholder="Paste a token to save or replace it" autocomplete="new-password" spellcheck="false"></label>
+          <p class="note wide" id="absVaultNote"></p>
+          <p class="abs-token-state wide" id="absTokenState"></p>
+        </div>
+        <div class="abs-actions">
+          <button class="button ghost small" type="button" id="absTestBtn">Test connection</button>
+          <button class="button ghost small" type="button" id="absClearBtn">Clear stored token</button>
+          <span class="msg" id="absMsg" role="status"></span>
+        </div>
+        <p class="note" style="margin-top:8px">Test uses the form values above, falling back to the saved settings and token, so you can test before saving.</p>
+        <div class="abs-test-result" id="absTestResult" role="status"></div>
+        <p class="note" style="margin-top:12px">Leave the token field blank to keep the saved token.</p>
+      </section>
+
+      <section class="block" aria-labelledby="hShowFilters">
+        <div class="sec-head"><h2 id="hShowFilters">Podcast show filters</h2></div>
+        <p class="note">Limit which shows from Audiobookshelf become podcast sections in the edition. Leave blank to include every show.</p>
+        <div class="abs-grid" style="margin-top:16px">
+          <label class="f wide"><span>Only include these shows (optional)</span>
+            <textarea id="podAllow" rows="2" placeholder="One show name per line or comma-separated" spellcheck="false"></textarea></label>
+          <label class="f wide"><span>Exclude these shows (optional)</span>
+            <textarea id="podDeny" rows="2" placeholder="One show name per line or comma-separated" spellcheck="false"></textarea></label>
+        </div>
+      </section>
     </div>
 
     <div class="panel" role="tabpanel" id="panelAccount" aria-labelledby="tabAccount" hidden>
@@ -506,48 +668,106 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
           <p class="msg" id="pwMsg" role="status"></p>
         </form>
       </section>
+    </div>
 
-      <section class="block" aria-labelledby="hAbs">
-        <div class="sec-head"><h2 id="hAbs">Audiobookshelf &amp; podcasts</h2></div>
-        <p class="note">Connect your Audiobookshelf server to discover recent podcast episodes. The API URL can be an internal address; the Public URL is used for links back to Audiobookshelf.</p>
-        <div class="abs-grid" style="margin-top:16px">
-          <label class="f"><span>Audiobookshelf API URL</span>
-            <input type="url" id="absUrl" placeholder="http://audiobookshelf:80" spellcheck="false" autocomplete="off"></label>
-          <label class="f"><span>Audiobookshelf public URL</span>
-            <input type="url" id="absPublicUrl" placeholder="https://abs.example.com" spellcheck="false" autocomplete="off"></label>
-          <label class="f"><span>Library IDs (optional, comma-separated)</span>
-            <input type="text" id="absLibIds" placeholder="lib_podcast1, lib_podcast2" spellcheck="false" autocomplete="off"></label>
-          <label class="f"><span>Token variable name (optional)</span>
-            <input type="text" id="absTokenEnv" placeholder="ABS_TOKEN_USERNAME" spellcheck="false" autocomplete="off"></label>
-          <label class="f wide"><span>Audiobookshelf API token</span>
-            <input type="password" id="absToken" placeholder="Paste a token to save or replace it" autocomplete="new-password" spellcheck="false"></label>
-          <p class="note wide" id="absVaultNote"></p>
-          <p class="abs-token-state wide" id="absTokenState"></p>
-          <label class="f wide"><span>Podcast show filters &mdash; only include these shows (optional)</span>
-            <textarea id="podAllow" rows="2" placeholder="One show name per line or comma-separated" spellcheck="false"></textarea></label>
-          <label class="f wide"><span>Podcast show filters &mdash; exclude these shows (optional)</span>
-            <textarea id="podDeny" rows="2" placeholder="One show name per line or comma-separated" spellcheck="false"></textarea></label>
+    <div class="panel" role="tabpanel" id="panelSystem" aria-labelledby="tabSystem" hidden>
+      <section class="block" aria-labelledby="hAi">
+        <div class="sec-head"><h2 id="hAi">AI &amp; System</h2><span class="aside note" id="aiEnvNote"></span></div>
+        <p class="note">Configure speech-to-text and transcript summarization for podcasts, then check the audio mount and server diagnostics. These settings are server-wide and only administrators can change them.</p>
+
+        <div class="ai-card" id="asrCard">
+          <h3 class="sub-h">Speech-to-text (ASR)</h3>
+          <div class="abs-grid">
+            <label class="f"><span>ASR base URL</span>
+              <input type="url" id="asrBaseUrl" placeholder="http://host.docker.internal:8081" spellcheck="false" autocomplete="off"></label>
+            <label class="f"><span>API mode</span>
+              <select id="asrApiMode">
+                <option value="openai">OpenAI compatible</option>
+                <option value="whisper_cpp">whisper.cpp</option>
+                <option value="llama_chat">llama.cpp chat</option>
+              </select></label>
+            <label class="f wide"><span>ASR API key (optional)</span>
+              <div class="key-row">
+                <input type="password" id="asrApiKey" placeholder="Leave blank to keep the saved key" autocomplete="new-password" spellcheck="false">
+                <button class="button ghost small" type="button" id="asrKeyReveal" aria-pressed="false">Show</button>
+                <button class="button ghost small" type="button" id="asrKeyClear">Clear</button>
+              </div>
+              <span class="key-note note" id="asrKeyNote"></span></label>
+            <label class="f"><span>Model picker</span>
+              <select id="asrModelSelect" aria-label="Discovered ASR models"><option value="">Discover models…</option></select></label>
+            <label class="f"><span>Custom model name</span>
+              <input type="text" id="asrModelCustom" placeholder="e.g. whisper-large-v3" spellcheck="false" autocomplete="off"></label>
+            <div class="wide ai-row-actions">
+              <button class="button ghost small" type="button" id="asrDiscoverBtn">Discover models</button>
+              <button class="button ghost small" type="button" id="testAsrBtn">Test ASR</button>
+              <span class="msg" id="asrMsg" role="status"></span>
+            </div>
+          </div>
+          <details class="ai-details">
+            <summary>Timeouts &amp; limits</summary>
+            <div class="row3">
+              <label class="f"><span>Timeout (seconds)</span><input type="number" id="asrTimeout" min="1" max="86400" step="1"></label>
+              <label class="f"><span>Max file size (MB)</span><input type="number" id="asrMaxMb" min="1" max="100000" step="1"></label>
+              <label class="f"><span>Chunk seconds (0 = off)</span><input type="number" id="asrChunkSeconds" min="0" max="86400" step="1"></label>
+            </div>
+          </details>
         </div>
+
+        <div class="ai-card" id="llmCard">
+          <div class="sec-head" style="border:0;padding:0;margin-bottom:12px">
+            <h3 class="sub-h" style="margin:0">Transcript summarization (LLM)</h3>
+            <span class="aside"><button class="linkish" type="button" id="llmSameAsAsrBtn">Same server as ASR</button></span>
+          </div>
+          <div class="abs-grid">
+            <label class="f"><span>LLM base URL</span>
+              <input type="url" id="llmBaseUrl" placeholder="http://host.docker.internal:8082" spellcheck="false" autocomplete="off"></label>
+            <label class="f"><span>LLM API key (optional)</span>
+              <div class="key-row">
+                <input type="password" id="llmApiKey" placeholder="Leave blank to keep the saved key" autocomplete="new-password" spellcheck="false">
+                <button class="button ghost small" type="button" id="llmKeyReveal" aria-pressed="false">Show</button>
+                <button class="button ghost small" type="button" id="llmKeyClear">Clear</button>
+              </div>
+              <span class="key-note note" id="llmKeyNote"></span></label>
+            <label class="f"><span>Model picker</span>
+              <select id="llmModelSelect" aria-label="Discovered LLM models"><option value="">Discover models…</option></select></label>
+            <label class="f"><span>Custom model name</span>
+              <input type="text" id="llmModelCustom" placeholder="e.g. qwen2.5-7b-instruct" spellcheck="false" autocomplete="off"></label>
+            <div class="wide ai-row-actions">
+              <button class="button ghost small" type="button" id="llmDiscoverBtn">Discover models</button>
+              <button class="button ghost small" type="button" id="testLlmBtn">Test LLM</button>
+              <span class="msg" id="llmMsg" role="status"></span>
+            </div>
+          </div>
+          <details class="ai-details">
+            <summary>Timeouts &amp; limits</summary>
+            <div class="row2">
+              <label class="f"><span>Timeout (seconds)</span><input type="number" id="llmTimeout" min="1" max="86400" step="1"></label>
+              <label class="f"><span>Max input characters</span><input type="number" id="llmMaxChars" min="1000" max="10000000" step="1000"></label>
+            </div>
+          </details>
+        </div>
+
+        <details class="ai-details" id="aiNetworkDetails">
+          <summary>Network &amp; audio fallback</summary>
+          <div class="toggle-list">
+            <label class="toggle-row"><input type="checkbox" id="aiAllowPrivate">
+              <span><strong>Allow private network addresses</strong><em>Permit local/LAN model servers (links, link-local and metadata addresses remain blocked).</em></span></label>
+            <label class="toggle-row"><input type="checkbox" id="absAudioFallback">
+              <span><strong>Download audio over HTTP when the mount path is missing</strong><em>Uses the Audiobookshelf API to fetch episodes directly into a temporary file for transcription.</em></span></label>
+          </div>
+        </details>
+
         <div class="abs-actions">
-          <button class="button ghost small" type="button" id="absTestBtn">Test connection</button>
-          <button class="button ghost small" type="button" id="absClearBtn">Clear stored token</button>
-          <span class="msg" id="absMsg" role="status"></span>
+          <button class="button" type="button" id="saveAiBtn">Save AI settings</button>
+          <span class="msg" id="aiMsg" role="status"></span>
         </div>
-        <p class="note" style="margin-top:8px">Test uses the form values above, falling back to the saved settings and token, so you can test before saving.</p>
-        <p class="msg" id="absTestResult" role="status"></p>
-        <p class="note" style="margin-top:12px">Leave the token field blank to keep the saved token.</p>
       </section>
 
-      <section class="block" aria-labelledby="hSystem">
-        <div class="sec-head"><h2 id="hSystem">System &amp; Integrations Status</h2></div>
-        <p class="note">Live status from the server: Audiobookshelf, ASR, LLM, the local audio mount and the backlog queue.</p>
+      <section class="block" aria-labelledby="hDiag">
+        <div class="sec-head"><h2 id="hDiag">Audio mount &amp; server diagnostics</h2><span class="aside"><button class="linkish" type="button" id="refreshDiagBtn">Refresh status</button></span></div>
+        <p class="note">Four checks on the local podcast mount and path translation, plus the backlog queue, extraction tools and recent feed errors.</p>
         <div class="diag-grid" id="systemStatus"><p class="note">Loading status&hellip;</p></div>
-        <div class="abs-actions">
-          <button class="button ghost small" type="button" id="testAsrBtn">Test ASR</button>
-          <button class="button ghost small" type="button" id="testLlmBtn">Test LLM</button>
-          <button class="linkish" type="button" id="refreshDiagBtn">Refresh status</button>
-          <span class="msg" id="diagMsg" role="status"></span>
-        </div>
+        <span class="msg" id="diagMsg" role="status"></span>
       </section>
     </div>
 
@@ -572,9 +792,11 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     <div class="savebar" id="savebar">
       <span class="status" id="saveStatus">All changes saved.</span>
       <a class="linkish" id="savedHome" href="/" hidden>Back to front page</a>
+      <button class="button ghost small" type="button" id="discardBtn" hidden>Discard changes</button>
       <button class="button ghost" type="button" id="saveBtn">Save</button>
       <button class="button" type="button" id="saveRefreshBtn">Save &amp; re-print now</button>
     </div>
+
     <div class="errors" id="errors" role="alert" hidden></div>
   </main>
 
@@ -593,6 +815,15 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     </div>
     <p class="msg" id="resetPwMsg" role="status"></p>
   </form>
+</dialog>
+
+<dialog class="pw-dialog" id="confirmDialog" aria-labelledby="confirmTitle">
+  <h2 id="confirmTitle">Please confirm</h2>
+  <p class="note" id="confirmBody"></p>
+  <div class="abs-actions">
+    <button class="button small" type="button" id="confirmOk">Continue</button>
+    <button class="button ghost small" type="button" id="confirmCancel">Cancel</button>
+  </div>
 </dialog>
 
 <script>
@@ -666,9 +897,55 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
   var availableTimezones = [];
   var catalog = {countries:[], sports:[], sport_desk:null};
   var dirty = false;
+  var dirtyTabs = {};
   var resetPwTarget = null;
+  var activeTab = 'Edition';
+  var openDesks = [];
+  var deskFilter = {q:'', mode:'all'};
+  var aiView = null;
+  var aiDirty = false;
+  var renderingAi = false;
+  var discoveredAsrModels = [];
+  var discoveredLlmModels = [];
+  var clearAsrKey = false;
+  var clearLlmKey = false;
+  var confirmResolver = null;
 
   function isAdmin(){ return !!(CURRENT_USER && CURRENT_USER.role === 'admin'); }
+
+  /* ── editorial confirm dialog ── */
+  function askConfirm(message, opts){
+    opts = opts || {};
+    return new Promise(function(resolve){
+      var dlg = $('confirmDialog');
+      if (!dlg) { resolve(true); return; }
+      if (confirmResolver) { var prev = confirmResolver; confirmResolver = null; prev(false); }
+      $('confirmTitle').textContent = opts.title || 'Please confirm';
+      $('confirmBody').textContent = message || '';
+      var okBtn = $('confirmOk');
+      okBtn.textContent = opts.okText || 'Continue';
+      okBtn.className = 'button small' + (opts.danger ? ' danger' : '');
+      confirmResolver = resolve;
+      if (typeof dlg.showModal === 'function') { if (!dlg.open) dlg.showModal(); }
+      else dlg.setAttribute('open', '');
+      try { okBtn.focus(); } catch (e) {}
+    });
+  }
+  function resolveConfirm(result){
+    var r = confirmResolver;
+    confirmResolver = null;
+    var dlg = $('confirmDialog');
+    if (dlg) {
+      if (typeof dlg.close === 'function' && dlg.open) dlg.close();
+      else dlg.removeAttribute('open');
+    }
+    if (r) r(!!result);
+  }
+  $('confirmOk').addEventListener('click', function(){ resolveConfirm(true); });
+  $('confirmCancel').addEventListener('click', function(){ resolveConfirm(false); });
+  $('confirmDialog').addEventListener('close', function(){
+    if (confirmResolver) { var r = confirmResolver; confirmResolver = null; r(false); }
+  });
   function renderMe(user){
     var name = user.username || user.user_id || '';
     var role = user.role || 'user';
@@ -698,15 +975,14 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
         }
         apply(d);
         $('settings').hidden = false;
+        updateAdminVisibility();
         if (isAdmin()) {
-          $('tabAccounts').hidden = false;
-          if (TABS.indexOf('Accounts') < 0) TABS.push('Accounts');
           loadAdminUsers();
+          loadAiConfig();
+          loadDiagnostics();
         }
-        var hash = location.hash || '';
-        if (hash === '#advanced') showTab('Advanced');
-        else if (hash === '#account') showTab('Account');
-        else if (hash === '#accounts' && isAdmin()) showTab('Accounts');
+        var wanted = tabFromHash(location.hash || '');
+        showTab(wanted && isVisibleTab(wanted) ? wanted : 'Edition');
       });
     }).catch(function(){
       $('lastEdition').textContent = 'Could not reach the server.';
@@ -738,15 +1014,29 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
       vaultEnabled: ('vault_enabled' in d) ? !!d.vault_enabled : !!prev.vaultEnabled,
       podcastFilters: d.podcast_filters ? JSON.parse(JSON.stringify(d.podcast_filters))
         : (prev.podcastFilters ? JSON.parse(JSON.stringify(prev.podcastFilters)) : {}),
-      timezone: ('timezone' in d) ? (d.timezone || '') : (prev.timezone || '')
+      timezone: ('timezone' in d) ? (d.timezone || '') : (prev.timezone || ''),
+      hideUnreadable: ('hide_unreadable_articles' in d) ? (d.hide_unreadable_articles !== false)
+        : (prev.hideUnreadable !== undefined ? prev.hideUnreadable : true),
+      requireFullText: ('require_full_text' in d) ? (d.require_full_text !== false)
+        : (prev.requireFullText !== undefined ? prev.requireFullText : true)
     };
     if (d.diversions_options) divOptions = d.diversions_options;
     feedErrors = d.feed_errors || {};
     feedErrorList = Array.isArray(d.feed_error_list) ? d.feed_error_list : [];
     if (Array.isArray(d.timezones)) availableTimezones = d.timezones;
     if (d.catalog) catalog = d.catalog;
+    deskFilter = {q:'', mode:'all'};
+    var searchEl = $('feedSearch');
+    if (searchEl) searchEl.value = '';
+    var failedSections = state.sections.filter(function(sec){
+      return (sec.feeds || []).some(function(f){
+        return !!feedErrors[(sec.id || '') + '/' + (f.name || '')];
+      });
+    });
+    openDesks = state.sections.length > 5 ? failedSections.slice() : state.sections.slice();
     $('cooldown').value = state.cooldown;
     $('lastEdition').textContent = d.edition_generated ? 'Last printed ' + printedAt(d) : 'No edition yet';
+    renderFilters();
     renderDesks();
     renderWeather();
     renderDiversions();
@@ -755,7 +1045,7 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     renderPodcastFilters();
     setDirty(false);
     $('errors').hidden = true;
-    loadDiagnostics();
+    if (isAdmin()) loadDiagnostics();
   }
   function renderTimezone(){
     var list = $('tzList');
@@ -798,6 +1088,11 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
   function absLibraryList(){
     return $('absLibIds').value.split(/[,\n]/).map(function(s){ return s.trim(); }).filter(Boolean);
   }
+  function renderFilters(){
+    var hu = $('hideUnreadable'), rf = $('requireFullText');
+    if (hu) hu.checked = state.hideUnreadable !== false;
+    if (rf) rf.checked = state.requireFullText !== false;
+  }
 
   /* ── admin accounts ── */
   function adminMsg(text, ok){
@@ -818,6 +1113,7 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
       box.appendChild(el('p', {'class':'note', text:'No accounts found.'}));
       return;
     }
+    var adminCount = list.filter(function(x){ return (x.role || 'user') === 'admin'; }).length;
     var thead = el('thead', {}, [el('tr', {}, [
       el('th', {text:'Username'}), el('th', {text:'Role'}), el('th', {text:'Created'}), el('th', {text:''})
     ])]);
@@ -832,6 +1128,11 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
       var roleBtn = el('button', {'class':'button ghost small', type:'button',
         text:u.role === 'admin' ? 'Make user' : 'Make admin',
         on:{click:function(){ adminToggleRole(u); }}});
+      if (self && u.role === 'admin' && adminCount <= 1) {
+        roleBtn.disabled = true;
+        roleBtn.title = 'You are the only administrator. Promote another account before changing your role.';
+        roleBtn.setAttribute('aria-label', roleBtn.title);
+      }
       var resetBtn = el('button', {'class':'button ghost small', type:'button', text:'Reset password', on:{click:function(){ adminResetPassword(u); }}});
       var delBtn = el('button', {'class':'button danger small', type:'button', text:'Delete', on:{click:function(){ adminDelete(u); }}});
       if (self) delBtn.disabled = true;
@@ -863,6 +1164,8 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
         if (CURRENT_USER && (CURRENT_USER.user_id === u.user_id || CURRENT_USER.username === u.username)) {
           CURRENT_USER.role = nextRole;
           renderMe(CURRENT_USER);
+          updateAdminVisibility();
+          if (!isAdmin() && ADMIN_TABS.indexOf(activeTab) >= 0) showTab('Edition');
         }
         loadAdminUsers();
       } else adminMsg(errText(d, 'Could not change the role.'), false);
@@ -911,19 +1214,23 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
   });
   $('resetPwCancel').addEventListener('click', closeResetPassword);
   function adminDelete(u){
-    if (!window.confirm('Delete account "' + (u.username || u.user_id) + '"? Their settings and editions will also be removed.')) return;
-    adminMsg('Deleting…', true);
-    var uid = encodeURIComponent(u.user_id || u.username || '');
-    fetch('/api/admin/users/' + uid, {
-      method:'DELETE', credentials:'same-origin',
-      headers:{'X-CSRF-Token':CSRF, 'X-Daily-Marrow':'1'}
-    }).then(function(r){
-      if (r.status === 401) { goLogin(); return; }
-      return r.json().catch(function(){ return {}; }).then(function(d){
-        if (r.ok && d.ok !== false) { adminMsg('Deleted ' + (u.username || u.user_id) + '.', true); loadAdminUsers(); }
-        else adminMsg(errText(d, 'Could not delete the account.'), false);
-      });
-    }).catch(function(){ adminMsg('Could not delete the account.', false); });
+    var label = u.username || u.user_id;
+    askConfirm('Delete account "' + label + '"? Their settings and editions will also be removed.',
+      {title:'Delete account', okText:'Delete', danger:true}).then(function(ok){
+      if (!ok) return;
+      adminMsg('Deleting…', true);
+      var uid = encodeURIComponent(u.user_id || u.username || '');
+      fetch('/api/admin/users/' + uid, {
+        method:'DELETE', credentials:'same-origin',
+        headers:{'X-CSRF-Token':CSRF, 'X-Daily-Marrow':'1'}
+      }).then(function(r){
+        if (r.status === 401) { goLogin(); return; }
+        return r.json().catch(function(){ return {}; }).then(function(d){
+          if (r.ok && d.ok !== false) { adminMsg('Deleted ' + label + '.', true); loadAdminUsers(); }
+          else adminMsg(errText(d, 'Could not delete the account.'), false);
+        });
+      }).catch(function(){ adminMsg('Could not delete the account.', false); });
+    });
   }
   $('adminCreateForm').addEventListener('submit', function(e){
     e.preventDefault();
@@ -953,20 +1260,93 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
 
   function feedSourceNote(){
     $('feedSource').textContent = state.custom
-      ? 'Using your own feed list. Order and on/off are set under Basic. Categories of kind “curated” are collected but not shown on the page.'
-      : 'Using the built-in feed list from news_fetch.py. Saving here makes it your own copy. Order and on/off are set under Basic.';
+      ? 'Using your own feed list. Order and on/off are set on the Front Page & Feeds tab. Categories of kind “curated” are collected but not shown on the page.'
+      : 'Using the built-in feed list from news_fetch.py. Saving here makes it your own copy. Order and on/off are set on the Front Page & Feeds tab.';
   }
 
   /* ── desks ── */
   function slug(s){ return (s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32); }
-
+  function feedErrorFor(sec, f){ return feedErrors[((sec && sec.id) || '') + '/' + ((f && f.name) || '')]; }
+  function sectionFailedCount(sec){
+    return (sec.feeds || []).filter(function(f){ return !!feedErrorFor(sec, f); }).length;
+  }
+  function deskIsOpen(sec){ return openDesks.indexOf(sec) >= 0; }
+  function feedVisibleInFilter(sec, f){
+    var q = (deskFilter.q || '').trim().toLowerCase();
+    var mode = deskFilter.mode || 'all';
+    var titleMatch = !q || String(sec.title || '').toLowerCase().indexOf(q) >= 0 ||
+      String(sec.id || '').toLowerCase().indexOf(q) >= 0;
+    var feedMatch = !q || String(f.name || '').toLowerCase().indexOf(q) >= 0 ||
+      String(f.url || '').toLowerCase().indexOf(q) >= 0;
+    if (!(titleMatch || feedMatch)) return false;
+    if (mode === 'failed') return !!feedErrorFor(sec, f);
+    if (mode === 'disabled') return sec.enabled === false || f.enabled === false;
+    return true;
+  }
+  function deskVisibleInFilter(sec){
+    var q = (deskFilter.q || '').trim().toLowerCase();
+    var mode = deskFilter.mode || 'all';
+    var titleMatch = !!q && (String(sec.title || '').toLowerCase().indexOf(q) >= 0 ||
+      String(sec.id || '').toLowerCase().indexOf(q) >= 0);
+    var feeds = sec.feeds || [];
+    if (mode === 'failed') return feeds.some(function(f){ return feedVisibleInFilter(sec, f); });
+    if (mode === 'disabled') {
+      return sec.enabled === false || feeds.some(function(f){ return feedVisibleInFilter(sec, f); });
+    }
+    if (!q) return true;
+    return titleMatch || !feeds.length || feeds.some(function(f){ return feedVisibleInFilter(sec, f); });
+  }
+  function autoOpenMatchingDesks(){
+    var q = (deskFilter.q || '').trim();
+    if (!q && deskFilter.mode === 'all') return;
+    state.sections.forEach(function(sec){
+      if (deskVisibleInFilter(sec) && openDesks.indexOf(sec) < 0) openDesks.push(sec);
+    });
+  }
+  function renderFeedToolbarState(shown){
+    var mode = deskFilter.mode || 'all';
+    ['All', 'Failed', 'Disabled'].forEach(function(label){
+      var btn = $('feedFilter' + label);
+      if (!btn) return;
+      var key = label === 'All' ? 'all' : (label === 'Failed' ? 'failed' : 'disabled');
+      var on = key === mode;
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    var bad = 0;
+    state.sections.forEach(function(sec){
+      (sec.feeds || []).forEach(function(f){ if (feedErrorFor(sec, f)) bad++; });
+    });
+    var badge = $('failedCountBadge');
+    if (badge) badge.textContent = String(bad);
+    var status = $('feedFilterStatus');
+    if (status) {
+      var total = state.sections.length;
+      var bits = ['Showing ' + shown + ' of ' + total + ' categor' + (total === 1 ? 'y' : 'ies')];
+      if ((deskFilter.q || '').trim()) bits.push('matching “' + deskFilter.q.trim() + '”');
+      if (mode === 'failed') bits.push('with failed feeds');
+      else if (mode === 'disabled') bits.push('with disabled categories or feeds');
+      status.textContent = bits.join(' ') + '.';
+    }
+  }
   function renderDesks(){
     feedSourceNote();
     var box = $('desks'); box.innerHTML = '';
-    state.sections.forEach(function(sec, i){ box.appendChild(deskNode(sec, i)); });
+    var shown = 0;
+    state.sections.forEach(function(sec, i){
+      if (!deskVisibleInFilter(sec)) return;
+      box.appendChild(deskNode(sec, i));
+      shown++;
+    });
+    if (!shown) {
+      var emptyText = deskFilter.mode === 'failed' ? 'No feeds failed their last print.' :
+        (deskFilter.mode === 'disabled' ? 'No disabled categories or feeds.' : 'No categories or feeds match that search.');
+      box.appendChild(el('p', {'class':'note', text:emptyText}));
+    }
     renderPicks();
     renderCats();
     renderAddCats();
+    renderFeedToolbarState(shown);
   }
 
   /* ── country & sport picks: shortcuts that add or remove catalog feeds ── */
@@ -1006,6 +1386,11 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     $('picksBlock').hidden = !catalog.countries.length && !catalog.sports.length;
   }
 
+  function removeSectionRef(sec){
+    var idx = state.sections.indexOf(sec);
+    if (idx >= 0) state.sections.splice(idx, 1);
+    openDesks = openDesks.filter(function(x){ return x !== sec; });
+  }
   function toggleCountry(c, on){
     var i = deskIndex(c.id);
     if (on && i < 0) {
@@ -1013,14 +1398,26 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
       var at = 0;
       state.sections.forEach(function(s, j){ if (s.id === 'world' || isCountry(s.id)) at = j + 1; });
       state.sections.splice(at, 0, {id:c.id, title:c.title, kind:'news', cap:c.cap, enabled:true, feeds:clone(c.feeds)});
-    } else if (!on && i >= 0) {
-      var known = urlsOf(c.feeds);
-      var own = state.sections[i].feeds.filter(function(f){ return known.indexOf(f.url) < 0; }).length;
-      if (own && !confirmRemove('the ' + state.sections[i].title + ' category, including ' + own +
-                                (own === 1 ? ' feed' : ' feeds') + ' you added')) { renderPicks(); return; }
-      state.sections.splice(i, 1);
+      renderDesks(); setDirty(true, 'Edition');
+      return;
     }
-    renderDesks(); setDirty(true);
+    if (!on && i >= 0) {
+      var sec = state.sections[i];
+      var known = urlsOf(c.feeds);
+      var own = sec.feeds.filter(function(f){ return known.indexOf(f.url) < 0; }).length;
+      var remove = function(){ removeSectionRef(sec); renderDesks(); setDirty(true, 'Edition'); };
+      if (own) {
+        confirmRemove('the ' + sec.title + ' category, including ' + own +
+          (own === 1 ? ' feed' : ' feeds') + ' you added').then(function(ok){
+          if (!ok) { renderPicks(); return; }
+          remove();
+        });
+        return;
+      }
+      remove();
+      return;
+    }
+    renderDesks(); setDirty(true, 'Edition');
   }
 
   function toggleSport(sp, on){
@@ -1044,14 +1441,16 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
       });
     } else if (desk) {
       desk.feeds = desk.feeds.filter(function(f){ return urls.indexOf(f.url) < 0; });
-      if (!desk.feeds.length) state.sections.splice(deskIndex(sd.id), 1);
+      if (!desk.feeds.length) removeSectionRef(desk);
     }
-    renderDesks(); setDirty(true);
+    renderDesks(); setDirty(true, 'Edition');
   }
 
   function field(label, input, cls){ return el('label', {'class':'f' + (cls ? ' ' + cls : '')}, [el('span', {text:label}), input]); }
 
   function deskNode(sec, i){
+    var failedCount = sectionFailedCount(sec);
+    var open = deskIsOpen(sec);
     var title = el('input', {type:'text', maxlength:'60', value:sec.title || '', 'aria-label':'Category title'});
     var idIn = el('input', {type:'text', maxlength:'32', value:sec.id || '', spellcheck:'false', 'class':'mono'});
     var kind = el('select', {}, [
@@ -1065,35 +1464,71 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
       var auto = !sec.id || sec.id === slug(sec.title);
       sec.title = title.value;
       if (auto) { sec.id = slug(title.value); idIn.value = sec.id; }
-      setDirty(true);
+      setDirty(true, 'Sources');
     });
-    idIn.addEventListener('input', function(){ sec.id = idIn.value.trim(); setDirty(true); });
-    kind.addEventListener('change', function(){ sec.kind = kind.value; setDirty(true); });
-    cap.addEventListener('input', function(){ sec.cap = Number(cap.value); setDirty(true); });
+    idIn.addEventListener('input', function(){ sec.id = idIn.value.trim(); setDirty(true, 'Sources'); });
+    kind.addEventListener('change', function(){ sec.kind = kind.value; setDirty(true, 'Sources'); });
+    cap.addEventListener('input', function(){ sec.cap = Number(cap.value); setDirty(true, 'Sources'); });
 
     var tools = el('div', {'class':'desk-tools'}, [
       el('button', {'class':'icon del', type:'button', title:'Remove category', 'aria-label':'Remove category', on:{click:function(){
         var nf = (sec.feeds || []).length;
-        if (nf && !confirmRemove('the ' + (sec.title || 'untitled') + ' category and its ' + nf + (nf === 1 ? ' feed' : ' feeds'))) return;
-        state.sections.splice(i, 1); renderDesks(); setDirty(true);
+        var remove = function(){ removeSectionRef(sec); renderDesks(); setDirty(true, 'Sources'); };
+        if (!nf) { remove(); return; }
+        confirmRemove('the ' + (sec.title || 'untitled') + ' category and its ' + nf + (nf === 1 ? ' feed' : ' feeds'))
+          .then(function(ok){ if (ok) remove(); });
       }}}, [document.createTextNode('×')])
     ]);
 
     var feeds = el('div', {'class':'feeds'}, [el('div', {'class':'feeds-head'}, [
       el('span', {text:'Source'}), el('span', {text:'Feed URL'}), el('span', {text:'Max age (h)'}),
       el('span', {text:'Category'}), el('span')])]);
-    (sec.feeds = sec.feeds || []).forEach(function(f, j){ feeds.appendChild(feedNode(sec, f, j, i)); });
+    (sec.feeds = sec.feeds || []).forEach(function(f, j){
+      var row = feedNode(sec, f, j, i);
+      if (!feedVisibleInFilter(sec, f)) row.hidden = true;
+      feeds.appendChild(row);
+    });
     if (!sec.feeds.length) feeds.appendChild(el('p', {'class':'note empty', text:'No feeds yet.'}));
 
-    return el('div', {'class':'desk'}, [
+    var caret = el('span', {'class':'desk-caret', 'aria-hidden':'true', text: open ? '▾' : '▸'});
+    var toggle = el('button', {'class':'desk-toggle', type:'button', 'aria-expanded': open ? 'true' : 'false',
+      'aria-label':'Toggle feeds for ' + (sec.title || 'untitled category')}, [
+      caret,
+      el('span', {'class':'desk-summary-title', text: sec.title || 'Untitled'}),
+      el('span', {'class':'desk-summary-meta', text: catMeta(sec)})
+    ]);
+    if (failedCount) toggle.appendChild(el('span', {'class':'desk-badge bad',
+      text: failedCount + (failedCount === 1 ? ' failed feed' : ' failed feeds')}));
+    if (sec.enabled === false) toggle.appendChild(el('span', {'class':'desk-badge', text:'disabled'}));
+    toggle.addEventListener('click', function(){
+      var k = openDesks.indexOf(sec);
+      if (k >= 0) openDesks.splice(k, 1); else openDesks.push(sec);
+      renderDesks();
+    });
+
+    var body = el('div', {'class':'desk-body'}, [
       el('div', {'class':'desk-head'}, [
         field('Category', title, 'title'), field('Id', idIn), field('Kind', kind), field('Stories', cap), tools
       ]),
       feeds,
       el('button', {'class':'linkish add-feed', type:'button', text:'+ Add a feed', on:{click:function(){
-        sec.feeds.push({name:'', url:'', max_age_hours:48, enabled:true}); renderDesks(); setDirty(true);
-        var inputs = $('desks').children[i].querySelectorAll('.feed input'); inputs[inputs.length - 3].focus();
+        sec.feeds.push({name:'', url:'', max_age_hours:48, enabled:true});
+        if (openDesks.indexOf(sec) < 0) openDesks.push(sec);
+        renderDesks(); setDirty(true, 'Sources');
+        var desk = $('desks').querySelector('.desk[data-sec="' + i + '"]');
+        if (desk) {
+          var rows = desk.querySelectorAll('.feed');
+          if (rows.length) {
+            var inp = rows[rows.length - 1].querySelector('input');
+            if (inp) inp.focus();
+          }
+        }
       }}})
+    ]);
+    body.hidden = !open;
+    return el('div', {'class':'desk' + (open ? '' : ' collapsed'), 'data-sec':String(i)}, [
+      el('div', {'class':'desk-summary'}, [toggle]),
+      body
     ]);
   }
 
@@ -1101,9 +1536,9 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     var name = el('input', {type:'text', maxlength:'80', value:f.name || '', placeholder:'Source name', 'aria-label':'Source name'});
     var url = el('input', {type:'url', value:f.url || '', placeholder:'https://…/rss.xml', spellcheck:'false', 'aria-label':'Feed URL'});
     var age = el('input', {type:'number', min:'1', max:'8760', value:f.max_age_hours || 48, 'aria-label':'Max age in hours'});
-    name.addEventListener('input', function(){ f.name = name.value; setDirty(true); });
-    url.addEventListener('input', function(){ f.url = url.value.trim(); setDirty(true); });
-    age.addEventListener('input', function(){ f.max_age_hours = Number(age.value); setDirty(true); });
+    name.addEventListener('input', function(){ f.name = name.value; setDirty(true, 'Sources'); });
+    url.addEventListener('input', function(){ f.url = url.value.trim(); setDirty(true, 'Sources'); });
+    age.addEventListener('input', function(){ f.max_age_hours = Number(age.value); setDirty(true, 'Sources'); });
     // the category list is filled in on first use: with hundreds of feeds,
     // a full <select> on every row would make each redraw slow
     var cat = el('select', {'class':'feed-cat', 'aria-label':'Category for this feed'},
@@ -1122,33 +1557,80 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
       sec.feeds.splice(j, 1);
       f.name = uniqueName(to, f.name || '');
       (to.feeds = to.feeds || []).push(f);
-      renderDesks(); setDirty(true);
+      renderDesks(); setDirty(true, 'Sources');
     });
     var row = el('div', {'class':'feed'}, [
       name, el('span', {'class':'url'}, [url]), age, cat,
       el('button', {'class':'icon del', type:'button', title:'Remove feed', 'aria-label':'Remove feed', on:{click:function(){
-        sec.feeds.splice(j, 1); renderDesks(); setDirty(true);
+        sec.feeds.splice(j, 1); renderDesks(); setDirty(true, 'Sources');
       }}}, [document.createTextNode('×')])
     ]);
     url.parentNode.style.minWidth = '0';
     url.style.width = '100%';
-    var err = feedErrors[(sec.id || '') + '/' + (f.name || '')];
+    var err = feedErrorFor(sec, f);
     if (err) row.appendChild(el('div', {'class':'err', text:'Last print failed: ' + err}));
     return row;
   }
 
-  function confirmRemove(what){ return window.confirm('Remove ' + what + '?'); }
+  function confirmRemove(what){
+    return askConfirm('Remove ' + what + '?', {title:'Remove', okText:'Remove', danger:true});
+  }
 
   $('addDesk').addEventListener('click', function(){
-    state.sections.push({id:'', title:'', kind:'news', cap:10, enabled:true, feeds:[]});
-    renderDesks(); setDirty(true);
-    var desks = $('desks').children; desks[desks.length - 1].querySelector('input').focus();
+    var sec = {id:'', title:'', kind:'news', cap:10, enabled:true, feeds:[]};
+    state.sections.push(sec);
+    openDesks.push(sec);
+    deskFilter = {q:'', mode:'all'};
+    var searchEl = $('feedSearch');
+    if (searchEl) searchEl.value = '';
+    renderDesks(); setDirty(true, 'Sources');
+    var desks = $('desks').querySelectorAll('.desk');
+    if (desks.length) {
+      var inp = desks[desks.length - 1].querySelector('input');
+      if (inp) inp.focus();
+    }
   });
   $('restoreBtn').addEventListener('click', function(){
-    if (!window.confirm('Replace your feed list with the built-in one and save now?')) return;
-    save(false, true);
+    askConfirm('Replace your feed list with the built-in one and save now?',
+      {title:'Restore built-in feeds', okText:'Restore & save', danger:true}).then(function(ok){
+      if (ok) save(false, true);
+    });
   });
-  $('cooldown').addEventListener('input', function(){ setDirty(true); });
+  $('cooldown').addEventListener('input', function(){ setDirty(true, 'Edition'); });
+
+  /* ── feed search / filter toolbar ── */
+  $('feedSearch').addEventListener('input', function(){
+    deskFilter.q = this.value || '';
+    autoOpenMatchingDesks();
+    renderDesks();
+  });
+  ['All', 'Failed', 'Disabled'].forEach(function(label){
+    var btn = $('feedFilter' + label);
+    if (!btn) return;
+    btn.addEventListener('click', function(){
+      deskFilter.mode = label === 'All' ? 'all' : (label === 'Failed' ? 'failed' : 'disabled');
+      autoOpenMatchingDesks();
+      renderDesks();
+    });
+  });
+  $('expandAllBtn').addEventListener('click', function(){
+    openDesks = state.sections.slice();
+    renderDesks();
+  });
+  $('collapseAllBtn').addEventListener('click', function(){
+    openDesks = [];
+    renderDesks();
+  });
+
+  /* ── content filtering toggles ── */
+  if ($('hideUnreadable')) $('hideUnreadable').addEventListener('change', function(){
+    state.hideUnreadable = this.checked;
+    setDirty(true, 'Edition');
+  });
+  if ($('requireFullText')) $('requireFullText').addEventListener('change', function(){
+    state.requireFullText = this.checked;
+    setDirty(true, 'Edition');
+  });
 
   /* ── weather ── */
   function renderWeather(){
@@ -1223,38 +1705,94 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
   });
 
   /* ── tabs ── */
-  var ALL_TABS = ['Basic', 'Advanced', 'Account', 'Accounts'];
-  var TABS = ['Basic', 'Advanced', 'Account'];
-  function showTab(name, focus){
-    if (TABS.indexOf(name) < 0) name = 'Basic';
+  var ALL_TABS = ['Edition', 'Sources', 'Podcasts', 'Account', 'System', 'Accounts'];
+  var PERSONAL_TABS = ['Edition', 'Sources', 'Podcasts'];
+  var ADMIN_TABS = ['System', 'Accounts'];
+  var TAB_HASHES = {
+    Edition:'#edition', Sources:'#sources', Podcasts:'#podcasts',
+    Account:'#account', System:'#system', Accounts:'#accounts'
+  };
+  var HASH_TABS = {
+    '#edition':'Edition', '#basic':'Edition',
+    '#sources':'Sources', '#advanced':'Sources',
+    '#podcasts':'Podcasts', '#account':'Account',
+    '#system':'System', '#accounts':'Accounts'
+  };
+  function isVisibleTab(name){
+    if (ALL_TABS.indexOf(name) < 0) return false;
+    if (ADMIN_TABS.indexOf(name) >= 0) return isAdmin();
+    return true;
+  }
+  function visibleTabs(){ return ALL_TABS.filter(isVisibleTab); }
+  function tabFromHash(hash){ return HASH_TABS[String(hash || '').toLowerCase()] || null; }
+  function tabHasDirty(name){
+    if (name === 'System') return !!aiDirty;
+    return PERSONAL_TABS.indexOf(name) >= 0 && !!dirtyTabs[name];
+  }
+  function updateDirtyDots(){
     ALL_TABS.forEach(function(t){
-      var on = t === name, tab = $('tab' + t);
+      var tab = $('tab' + t);
+      if (!tab) return;
+      var on = tabHasDirty(t);
+      var dot = tab.querySelector('.dirty-dot');
+      if (dot) dot.hidden = !on;
+      tab.classList.toggle('tab-dirty', on);
+    });
+  }
+  function updateAdminVisibility(){
+    ADMIN_TABS.forEach(function(t){
+      var tab = $('tab' + t), pan = $('panel' + t);
+      var allowed = isAdmin();
+      if (tab) tab.hidden = !allowed;
+      if (pan && !allowed) pan.hidden = true;
+    });
+    var divider = $('tabAdminDivider');
+    if (divider) divider.hidden = !isAdmin();
+  }
+  function showTab(name, focus){
+    if (!isVisibleTab(name)) name = 'Edition';
+    activeTab = name;
+    ALL_TABS.forEach(function(t){
+      var on = t === name, tab = $('tab' + t), pan = $('panel' + t);
+      if (!tab || !pan) return;
+      tab.hidden = !isVisibleTab(t);
       tab.setAttribute('aria-selected', on ? 'true' : 'false');
       tab.tabIndex = on ? 0 : -1;
-      $('panel' + t).hidden = !on;
+      pan.hidden = !on;
     });
-    $('tabAccounts').hidden = !isAdmin();
-    if ($('savebar')) $('savebar').hidden = (name === 'Accounts');
-    if (focus) $('tab' + name).focus();
-    if (state) renderDesks();
-    var hash = (name === 'Basic') ? '' : ('#' + name.toLowerCase());
-    try { history.replaceState(null, '', hash || (location.pathname + location.search)); } catch (e) {}
+    updateAdminVisibility();
+    var savebar = $('savebar');
+    if (savebar) savebar.hidden = PERSONAL_TABS.indexOf(name) < 0;
+    if (focus && $('tab' + name)) $('tab' + name).focus();
+    var hash = TAB_HASHES[name] || '';
+    try {
+      history.replaceState(null, '', location.pathname + location.search + hash);
+    } catch (e) {}
+    if (name === 'System' && isAdmin()) {
+      if (!aiView) loadAiConfig();
+      loadDiagnostics();
+    }
+    if (name === 'Accounts' && isAdmin()) loadAdminUsers();
   }
   ALL_TABS.forEach(function(t){
     var tab = $('tab' + t);
+    if (!tab) return;
     tab.addEventListener('click', function(){ showTab(t); });
     tab.addEventListener('keydown', function(e){
       var d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
       if (!d) return;
       e.preventDefault();
-      var i = TABS.indexOf(t);
+      var tabs = visibleTabs();
+      var i = tabs.indexOf(t);
       if (i < 0) return;
-      showTab(TABS[(i + d + TABS.length) % TABS.length], true);
+      showTab(tabs[(i + d + tabs.length) % tabs.length], true);
     });
   });
-  $('toAdvanced').addEventListener('click', function(){ showTab('Advanced', true); });
-  if (location.hash === '#advanced') showTab('Advanced');
-  else if (location.hash === '#account') showTab('Account');
+  $('toAdvanced').addEventListener('click', function(){ showTab('Sources', true); });
+  window.addEventListener('hashchange', function(){
+    var t = tabFromHash(location.hash);
+    if (t && t !== activeTab && isVisibleTab(t)) showTab(t);
+  });
 
   /* ── categories (Basic): on/off, feeds, drag to order ── */
   var openCats = [];   // section objects whose feed list is open
@@ -1285,7 +1823,7 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     box.addEventListener('change', function(){
       sec.enabled = box.checked;
       li.classList.toggle('off', !box.checked);
-      setDirty(true);
+      setDirty(true, 'Edition');
     });
     var open = openCats.indexOf(sec) >= 0;
     var more = el('button', {type:'button', 'class':'linkish', 'aria-expanded':open ? 'true' : 'false',
@@ -1314,7 +1852,7 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
       if (to < 0 || to >= n || to === i) return;
       var moved = state.sections.splice(i, 1)[0];
       state.sections.splice(to, 0, moved);
-      renderDesks(); setDirty(true);
+      renderDesks(); setDirty(true, 'Edition');
       $('cats').children[to].querySelector('.grip').focus();
       announce(name + ' moved to position ' + (to + 1) + ' of ' + n + '.');
     });
@@ -1326,13 +1864,13 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     panel.innerHTML = '';
     var feeds = sec.feeds || [];
     if (!feeds.length) {
-      panel.appendChild(el('p', {'class':'note', text:'No feeds in this category yet. Add some under Advanced.'}));
+      panel.appendChild(el('p', {'class':'note', text:'No feeds in this category yet. Add some on the Sources & Categories tab.'}));
       return;
     }
     var chips = el('div', {'class':'chips'});
     function setAll(on){
       feeds.forEach(function(f){ f.enabled = on; });
-      fillCatFeeds(panel, sec, meta); meta.textContent = catMeta(sec); setDirty(true);
+      fillCatFeeds(panel, sec, meta); meta.textContent = catMeta(sec); setDirty(true, 'Edition');
     }
     panel.appendChild(el('div', {'class':'bulk'}, [
       el('button', {type:'button', 'class':'linkish', text:'All on', on:{click:function(){ setAll(true); }}}),
@@ -1340,7 +1878,7 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     ]));
     feeds.forEach(function(f){
       var c = chip(f.name || f.url, isOn(f), function(on){
-        f.enabled = on; c.classList.toggle('on', on); meta.textContent = catMeta(sec); setDirty(true);
+        f.enabled = on; c.classList.toggle('on', on); meta.textContent = catMeta(sec); setDirty(true, 'Edition');
       });
       var err = feedErrors[(sec.id || '') + '/' + (f.name || '')];
       if (err) {
@@ -1382,7 +1920,7 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
       var old = state.sections;
       state.sections = order.map(function(k){ return old[k]; });
       var to = order.indexOf(Number(li.getAttribute('data-i')));
-      renderDesks(); setDirty(true);
+      renderDesks(); setDirty(true, 'Edition');
       announce((state.sections[to].title || 'Category') + ' moved to position ' + (to + 1) + ' of ' + order.length + '.');
     }
     grip.addEventListener('pointermove', move);
@@ -1449,7 +1987,7 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     state.custom = true;
     $('addUrl').value = $('addName').value = $('addNew').value = '';
     $('addCat').value = String(state.sections.indexOf(sec));
-    renderDesks(); feedSourceNote(); setDirty(true);
+    renderDesks(); feedSourceNote(); setDirty(true, 'Sources');
     m.className = 'msg ok';
     m.textContent = 'Added ' + feed.name + ' to ' + sec.title + '. Save to keep it.';
     $('addUrl').focus();
@@ -1519,6 +2057,8 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
         if ('abs_token_env' in dr) state.absTokenEnv = dr.abs_token_env || '';
         if (dr.podcast_filters) state.podcastFilters = JSON.parse(JSON.stringify(dr.podcast_filters));
         if ('timezone' in dr) state.timezone = dr.timezone || '';
+        if ('hide_unreadable_articles' in dr) state.hideUnreadable = dr.hide_unreadable_articles !== false;
+        if ('require_full_text' in dr) state.requireFullText = dr.require_full_text !== false;
         said = 'Loaded ' + d.summary.categories + ' categories and ' + d.summary.feeds + ' feeds from ' + file.name + '.';
       } else {
         var added = mergeSections(dr.sections);
@@ -1529,8 +2069,14 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
       }
       state.custom = true;
       openCats = [];
-      renderDesks(); renderWeather(); renderDiversions(); renderAbs(); renderTimezone();
-      renderPodcastFilters(); feedSourceNote(); setDirty(true);
+      openDesks = state.sections.length > 5
+        ? state.sections.filter(function(sec){ return sectionFailedCount(sec) > 0; })
+        : state.sections.slice();
+      deskFilter = {q:'', mode:'all'};
+      var searchEl = $('feedSearch');
+      if (searchEl) searchEl.value = '';
+      renderFilters(); renderDesks(); renderWeather(); renderDiversions(); renderAbs(); renderTimezone();
+      renderPodcastFilters(); feedSourceNote(); setDirty(true, 'Sources');
       importSays('ok', [said].concat(d.notes || [], ['Nothing is saved until you press Save.']));
       $('importFile').value = '';
     }).catch(function(){
@@ -1540,13 +2086,21 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
   });
 
   /* ── save ── */
-  function setDirty(v){
-    dirty = v;
+  function setDirty(v, tab){
+    dirty = !!v;
+    if (!v) dirtyTabs = {};
+    else {
+      var mark = tab || (PERSONAL_TABS.indexOf(activeTab) >= 0 ? activeTab : null);
+      if (mark) dirtyTabs[mark] = true;
+    }
+    updateDirtyDots();
     var s = $('saveStatus');
     s.textContent = v ? 'Unsaved changes.' : 'All changes saved.';
     s.classList.toggle('dirty', v);
     $('backupDirty').hidden = !v;
     $('savedHome').hidden = true;
+    var discard = $('discardBtn');
+    if (discard) discard.hidden = !v;
   }
   function podcastFiltersPayload(){
     var src = state.podcastFilters || {};
@@ -1559,7 +2113,7 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     out.deny_shows = splitShows($('podDeny').value);
     return out;
   }
-  window.addEventListener('beforeunload', function(e){ if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+  window.addEventListener('beforeunload', function(e){ if (dirty || aiDirty) { e.preventDefault(); e.returnValue = ''; } });
 
   function showErrors(list){
     var box = $('errors');
@@ -1588,13 +2142,14 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
   function save(reprint, restore){
     var tokenField = $('absToken');
     var newToken = tokenField && !tokenField.disabled ? tokenField.value.trim() : '';
-    var updateAbsMsg = !!(newToken || absFieldsChanged() ||
-      ($('tabAccount') && $('tabAccount').getAttribute('aria-selected') === 'true'));
+    var updateAbsMsg = !!(newToken || absFieldsChanged() || activeTab === 'Podcasts');
     var body = {
       refresh_cooldown_seconds: Math.round(Number($('cooldown').value) * 60),
       sections: restore ? null : state.sections,
       weather: state.weather,
       diversions: state.diversions || undefined,
+      hide_unreadable_articles: state.hideUnreadable !== false,
+      require_full_text: state.requireFullText !== false,
       abs_url: $('absUrl').value.trim(),
       abs_public_url: $('absPublicUrl').value.trim(),
       abs_library_ids: absLibraryList(),
@@ -1657,10 +2212,12 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
   $('saveRefreshBtn').addEventListener('click', function(){ save(true); });
 
   /* ── Audiobookshelf settings ── */
-  ['absUrl', 'absPublicUrl', 'absLibIds', 'absTokenEnv', 'absToken', 'podAllow', 'podDeny', 'timezone'].forEach(function(id){
-    $(id).addEventListener('input', function(){ setDirty(true); });
-    $(id).addEventListener('change', function(){ setDirty(true); });
+  ['absUrl', 'absPublicUrl', 'absLibIds', 'absTokenEnv', 'absToken', 'podAllow', 'podDeny'].forEach(function(id){
+    $(id).addEventListener('input', function(){ setDirty(true, 'Podcasts'); });
+    $(id).addEventListener('change', function(){ setDirty(true, 'Podcasts'); });
   });
+  $('timezone').addEventListener('input', function(){ setDirty(true, 'Edition'); });
+  $('timezone').addEventListener('change', function(){ setDirty(true, 'Edition'); });
   $('changePwForm').addEventListener('submit', function(e){
     e.preventDefault();
     var cur = $('currentPw').value, nw = $('newPw').value, cf = $('confirmPw').value;
@@ -1681,25 +2238,229 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     }).catch(function(){ btn.disabled = false; m.className = 'msg'; m.textContent = 'Could not change the password.'; });
   });
   $('absClearBtn').addEventListener('click', function(){
-    if (!window.confirm('Clear the stored Audiobookshelf token for this account?')) return;
-    var btn = $('absClearBtn'), msg = $('absMsg');
-    btn.disabled = true; msg.className = 'msg'; msg.textContent = '';
-    api('/api/settings', {clear_abs_token: true}).then(function(d){
-      btn.disabled = false;
-      if (d._status === 401) return;
-      if (d._status < 400 && d.ok !== false) {
-        state.absTokenConfigured = false;
-        renderAbs();
-        msg.className = 'msg ok'; msg.textContent = 'Stored Audiobookshelf token cleared.';
-      } else {
-        msg.className = 'msg'; msg.textContent = errText(d, 'Could not clear the token.');
-      }
-    }).catch(function(){ btn.disabled = false; msg.className = 'msg'; msg.textContent = 'Could not clear the token.'; });
+    askConfirm('Clear the stored Audiobookshelf token for this account?',
+      {title:'Clear stored token', okText:'Clear', danger:true}).then(function(ok){
+      if (!ok) return;
+      var btn = $('absClearBtn'), msg = $('absMsg');
+      btn.disabled = true; msg.className = 'msg'; msg.textContent = '';
+      api('/api/settings', {clear_abs_token: true}).then(function(d){
+        btn.disabled = false;
+        if (d._status === 401) return;
+        if (d._status < 400 && d.ok !== false) {
+          state.absTokenConfigured = false;
+          renderAbs();
+          msg.className = 'msg ok'; msg.textContent = 'Stored Audiobookshelf token cleared.';
+        } else {
+          msg.className = 'msg'; msg.textContent = errText(d, 'Could not clear the token.');
+        }
+      }).catch(function(){ btn.disabled = false; msg.className = 'msg'; msg.textContent = 'Could not clear the token.'; });
+    });
   });
+  /* ── Audiobookshelf 3-step connection check ── */
+  function absLibraries(d){
+    var raw = d.podcast_libraries;
+    if (raw === undefined) raw = d.libraries;
+    if (raw === undefined) raw = d.library_ids;
+    if (!Array.isArray(raw)) raw = [];
+    var out = [];
+    raw.forEach(function(l){
+      if (typeof l === 'string') { out.push({id:l, name:l}); return; }
+      if (!l || typeof l !== 'object') return;
+      var id = String(l.id || l.library_id || l._id || l.libraryId || l.name || '');
+      var name = String(l.name || l.title || l.id || l.library_id || '');
+      if (id) out.push({id:id, name:name || id});
+    });
+    return out;
+  }
+  function absExplicitStep(d, kind){
+    if (!d || typeof d !== 'object') return null;
+    if (d.steps && typeof d.steps === 'object' && !Array.isArray(d.steps)) {
+      var names = kind === 'server' ? ['server', 'connection', 'connect']
+        : (kind === 'auth' ? ['auth', 'authentication', 'token']
+          : ['libraries', 'library', 'audio', 'sample', 'local']);
+      for (var ni = 0; ni < names.length; ni++) {
+        var sv = d.steps[names[ni]];
+        if (sv === undefined || sv === null) continue;
+        if (typeof sv === 'boolean') return {ok:sv};
+        if (sv && typeof sv === 'object') {
+          var sok = sv.ok !== undefined ? !!sv.ok
+            : (sv.success !== undefined ? !!sv.success
+              : (sv.reachable !== undefined ? !!sv.reachable
+                : (sv.authenticated !== undefined ? !!sv.authenticated : !sv.error)));
+          return {ok:sok, text: sv.message || sv.detail || sv.error || sv.status || ''};
+        }
+        if (typeof sv === 'string') return {ok: d.ok !== false, text: sv};
+      }
+    }
+    if (Array.isArray(d.steps)) {
+      var keys = kind === 'server' ? ['server', 'connection', 'connect', 'reach']
+        : (kind === 'auth' ? ['auth', 'authentication', 'token', 'login']
+          : ['libraries', 'library', 'discovery', 'audio', 'sample', 'local', 'mount']);
+      for (var i = 0; i < d.steps.length; i++) {
+        var st = d.steps[i];
+        if (!st || typeof st !== 'object') continue;
+        var key = String(st.key || st.id || st.name || st.step || '').toLowerCase();
+        var label = String(st.label || st.title || '').toLowerCase();
+        var hit = keys.some(function(k){ return key === k || label.indexOf(k) >= 0; });
+        if (!hit) continue;
+        var ok = st.ok !== undefined ? !!st.ok
+          : (st.success !== undefined ? !!st.success
+            : (st.reachable !== undefined ? !!st.reachable
+              : (st.authenticated !== undefined ? !!st.authenticated : !st.error)));
+        return {ok:ok, text: st.message || st.detail || st.error || st.status || ''};
+      }
+    }
+    var map = {
+      server:['server_ok', 'server_reachable', 'server'],
+      auth:['auth_ok', 'authenticated', 'auth'],
+      libs:['libraries_ok', 'library_ok', 'libraries_discovered', 'libraries'],
+      audio:['audio_ok', 'local_audio_ok', 'sample_episode_ok', 'sample_ok', 'local_audio']
+    };
+    var names = map[kind] || [];
+    for (var j = 0; j < names.length; j++) {
+      var k = names[j];
+      if (!(k in d) || d[k] === undefined || d[k] === null) continue;
+      var v = d[k];
+      if (typeof v === 'boolean') return {ok:v};
+      if (v && typeof v === 'object') {
+        var vok = v.ok !== undefined ? !!v.ok
+          : (v.success !== undefined ? !!v.success
+            : (v.reachable !== undefined ? !!v.reachable
+              : (v.authenticated !== undefined ? !!v.authenticated : !v.error)));
+        return {ok:vok, text: v.message || v.detail || v.error || v.status || ''};
+      }
+      if (typeof v === 'string') return {ok: d.ok !== false, text: v};
+    }
+    return null;
+  }
+  function absStepBox(label, state, text){
+    var cls = 'abs-step';
+    if (state === true || state === 'ok') cls += ' ok';
+    else if (state === false || state === 'bad') cls += ' bad';
+    else if (state === 'warn') cls += ' warn';
+    var vcls = 'abs-step-v' + ((state === false || state === 'bad') ? ' bad'
+      : (state === 'warn' ? ' warn' : ((state === true || state === 'ok') ? ' ok' : '')));
+    var box = el('div', {'class':cls}, [
+      el('div', {'class':'abs-step-head'}, [el('span', {'class':'abs-step-k', text:label})]),
+      el('div', {'class':vcls, text:text || ''})
+    ]);
+    return box;
+  }
+  function toggleAbsLibraryId(id){
+    var list = absLibraryList();
+    var idx = list.indexOf(id);
+    if (idx >= 0) list.splice(idx, 1); else list.push(id);
+    $('absLibIds').value = list.join(', ');
+    setDirty(true, 'Podcasts');
+    var chips = $('absTestResult') ? $('absTestResult').querySelectorAll('.lib-chip') : [];
+    for (var i = 0; i < chips.length; i++) {
+      var on = list.indexOf(chips[i].getAttribute('data-lib-id')) >= 0;
+      chips[i].classList.toggle('on', on);
+      chips[i].setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+  }
+  function renderAbsTest(d){
+    var box = $('absTestResult');
+    if (!box) return;
+    box.innerHTML = '';
+    box.hidden = false;
+    d = d || {};
+    var okTop = d._status !== undefined && d._status >= 400 ? false : (d.ok !== false);
+    box.className = 'abs-test-result' + (okTop ? ' ok' : ' bad');
+
+    var serverStep = absExplicitStep(d, 'server');
+    var serverOk = serverStep ? serverStep.ok : okTop;
+    var serverText = (serverStep && serverStep.text)
+      || (serverOk ? ('Connected to ' + (d.base_url || d.url || $('absUrl').value.trim() || 'Audiobookshelf') + '.')
+        : errText(d, 'Could not reach the Audiobookshelf server.'));
+    var step1 = absStepBox('1 · Server', serverOk ? true : false, serverText);
+    if (d.public_url) step1.appendChild(el('div', {'class':'abs-path-line'}, [
+      document.createTextNode('Public URL: '), el('code', {text:String(d.public_url)})
+    ]));
+    box.appendChild(step1);
+
+    var authStep = absExplicitStep(d, 'auth');
+    var authOk = authStep ? authStep.ok : okTop;
+    var userText = '';
+    if (d.user) userText = typeof d.user === 'string' ? d.user : (d.user.username || d.user.name || '');
+    var authText = (authStep && authStep.text)
+      || (authOk ? (userText ? ('Token accepted — signed in as ' + userText + '.') : 'Token accepted.')
+        : errText(d, 'Authentication failed. Check the API token.'));
+    box.appendChild(absStepBox('2 · Authentication', authOk ? true : false, authText));
+
+    var libs = absLibraries(d);
+    var count = typeof d.library_count === 'number' ? d.library_count
+      : (typeof d.libraries === 'number' ? d.libraries : libs.length);
+    var libState = okTop ? (libs.length || count ? true : 'warn') : false;
+    var libText = okTop
+      ? ((libs.length || count) ? ('Found ' + (count || libs.length) + ' podcast librar' + ((count || libs.length) === 1 ? 'y' : 'ies') + '. Click a library ID to toggle it in the field above.')
+        : 'Connected, but no podcast libraries were found.')
+      : errText(d, 'Libraries could not be listed.');
+    var step3 = absStepBox('3 · Libraries & local audio', libState, libText);
+    var libChips = el('div', {'class':'lib-chips'});
+    libs.forEach(function(l){
+      if (!l.id) return;
+      var on = absLibraryList().indexOf(l.id) >= 0;
+      var btn = el('button', {
+        type:'button',
+        'class':'chip lib-chip' + (on ? ' on' : ''),
+        'aria-pressed': on ? 'true' : 'false',
+        'data-lib-id': l.id,
+        text: (l.name && l.name !== l.id) ? (l.name + ' · ' + l.id) : l.id
+      });
+      btn.addEventListener('click', function(){ toggleAbsLibraryId(l.id); });
+      libChips.appendChild(btn);
+    });
+    if (libChips.children.length) step3.appendChild(libChips);
+
+    var stepsSample = d.steps && typeof d.steps === 'object' && !Array.isArray(d.steps)
+      ? (d.steps.sample || d.steps.audio || d.steps.local_audio || d.steps.local || d.steps.episode) : null;
+    var sample = d.sample_episode || d.sample || d.episode || d.sample_audio ||
+      (d.sample_episodes && d.sample_episodes[0]) || d.audio_check || d.local_path_check ||
+      d.local_audio || d.audio || stepsSample || null;
+    if (sample && typeof sample === 'object' && !Array.isArray(sample)) {
+      var remotePath = sample.abs_remote_path || sample.remote_path || sample.audio_path || sample.abs_path || sample.remote || '';
+      var expectedPath = sample.expected_local_path || sample.local_path || sample.container_path || sample.resolved_path || sample.local || sample.path || '';
+      var reason = sample.missing_reason || sample.reason || sample.status_detail || sample.status || '';
+      var reasonText = String(reason || '').toLowerCase();
+      var missing = sample.missing_audio === true || sample.exists === false || sample.readable === false ||
+        ['missing', 'missing_audio', 'prefix_mismatch', 'file_not_on_mount', 'mount_unavailable',
+         'permission_denied', 'symlink_escape', 'no_audio_path'].indexOf(reasonText) >= 0;
+      var available = sample.ok === true || sample.exists === true || sample.readable === true ||
+        reasonText === 'ok' || (sample.missing_audio === false && sample.readable !== false);
+      if (missing) available = false;
+      var title = [sample.show_title || sample.show, sample.title || sample.episode_title]
+        .filter(Boolean).join(' — ') || 'Sample episode';
+      var sampleBox = el('div', {'class':'abs-sample ' + (available ? 'ok' : 'bad')});
+      sampleBox.appendChild(el('div', {'class':'diag-trace-title', text:'Sample episode: ' + title}));
+      sampleBox.appendChild(el('div', {'class':'abs-path-line'}, [
+        document.createTextNode('ABS remote path: '), el('code', {text:String(remotePath || '—')})
+      ]));
+      sampleBox.appendChild(el('div', {'class':'abs-path-line'}, [
+        document.createTextNode('Expected container path: '), el('code', {text:String(expectedPath || '—')})
+      ]));
+      if (!available) {
+        var why = reason ? ' (' + reason + ')' : '';
+        sampleBox.appendChild(el('div', {'class':'abs-sample-status',
+          text:'Local audio not found' + why + '. Compare the ABS remote path with the expected container path and check ABS_REMOTE_MEDIA_PREFIX and the mount.'}));
+      } else {
+        sampleBox.appendChild(el('div', {'class':'abs-sample-status',
+          text:'Local audio found and readable in the container.'}));
+      }
+      step3.appendChild(sampleBox);
+    } else if (okTop) {
+      step3.appendChild(el('p', {'class':'note', text:'No sample episode to check yet.'}));
+    }
+    box.appendChild(step3);
+  }
   $('absTestBtn').addEventListener('click', function(){
     var result = $('absTestResult'), msg = $('absMsg'), btn = $('absTestBtn');
     msg.className = 'msg'; msg.textContent = '';
-    result.className = 'msg'; result.textContent = 'Testing Audiobookshelf connection…';
+    if (result) {
+      result.innerHTML = '';
+      result.className = 'abs-test-result';
+      result.textContent = 'Testing Audiobookshelf connection…';
+    }
     btn.disabled = true;
     var body = {
       abs_url: $('absUrl').value.trim(),
@@ -1713,29 +2474,22 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
       btn.disabled = false;
       if (d._status === 401) return;
       if (d._status >= 400 || d.ok === false) {
-        result.className = 'msg';
-        result.textContent = errText(d, 'Audiobookshelf connection failed.');
+        if (d && (d.steps || d.server || d.auth || d.podcast_libraries || d.libraries ||
+            d.sample_episode || d.sample || d.episode || d.library_count !== undefined)) {
+          renderAbsTest(d);
+        } else if (result) {
+          result.className = 'abs-test-result bad';
+          result.textContent = errText(d, 'Audiobookshelf connection failed.');
+        }
         return;
       }
-      var parts = [];
-      if (d.message) parts.push(String(d.message));
-      else parts.push('Connected to Audiobookshelf.');
-      var libs = d.podcast_libraries || d.libraries;
-      if (Array.isArray(libs)) {
-        parts.push(libs.length ? ('Libraries: ' + libs.map(function(l){ return (l && (l.name || l.title || l.id)) || String(l); }).join(', ')) : 'No podcast libraries found.');
-      } else if (typeof d.library_count === 'number') {
-        parts.push(d.library_count + ' podcast librar' + (d.library_count === 1 ? 'y' : 'ies') + ' found.');
-      } else if (typeof libs === 'number') {
-        parts.push(libs + ' podcast librar' + (libs === 1 ? 'y' : 'ies') + ' found.');
-      }
-      if (d.public_url) parts.push('Public URL: ' + d.public_url);
-      if (d.user) parts.push('User: ' + (d.user.username || d.user.name || d.user));
-      result.className = 'msg ok';
-      result.textContent = parts.join(' ');
+      renderAbsTest(d);
     }).catch(function(){
       btn.disabled = false;
-      result.className = 'msg';
-      result.textContent = 'The server did not answer.';
+      if (result) {
+        result.className = 'abs-test-result bad';
+        result.textContent = 'The server did not answer.';
+      }
     });
   });
 
@@ -1749,51 +2503,175 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     }
     return (p.reachable ? 'Reachable, but error: ' : 'Unreachable: ') + (p.error || 'unknown error');
   }
-  function diagItem(label, ok, text){
-    var cls = ok === false ? 'diag-item bad' : (ok === true ? 'diag-item ok' : 'diag-item');
-    var vcls = ok === false ? 'diag-v bad' : 'diag-v';
-    return el('div', {'class': cls}, [
+  function diagItem(label, state, text, extra){
+    var cls = 'diag-item';
+    var vcls = 'diag-v';
+    if (state === true || state === 'ok') cls += ' ok';
+    else if (state === false || state === 'bad') { cls += ' bad'; vcls += ' bad'; }
+    else if (state === 'warn') { cls += ' warn'; vcls += ' warn'; }
+    var kids = [
       el('span', {'class':'diag-k', text: label}),
-      el('span', {'class': vcls, text: text || ''})
-    ]);
+      el('span', {'class':vcls, text: text || ''})
+    ];
+    (extra ? (Array.isArray(extra) ? extra : [extra]) : []).forEach(function(n){ if (n) kids.push(n); });
+    return el('div', {'class': cls}, kids);
+  }
+  function diagnosticsFeedErrors(d){
+    var list = [];
+    if (d && Array.isArray(d.feed_errors)) list = d.feed_errors;
+    else if (d && d.feed_errors && typeof d.feed_errors === 'object') {
+      Object.keys(d.feed_errors).forEach(function(k){
+        list.push({feed: k, error: d.feed_errors[k]});
+      });
+    }
+    if (!list.length && Array.isArray(feedErrorList)) list = feedErrorList;
+    return list;
   }
   function renderDiagnostics(d){
     var box = $('systemStatus');
     if (!box) return;
     box.innerHTML = '';
+    d = d || {};
+    var mount = d.audio_mount || d.mount || {};
+    var mountPath = mount.path || '/media/podcasts';
+    var exists = !!mount.exists && mount.is_dir !== false;
+
+    box.appendChild(diagItem('1 · Mount path exists', exists ? true : false,
+      exists ? ('Found: ' + mountPath)
+        : ('Missing or not a directory: ' + mountPath + (mount.error ? ' — ' + mount.error : ''))));
+
+    var uidOk = mount.uid_10001_ok !== undefined ? !!mount.uid_10001_ok
+      : (mount.permission_ok !== undefined ? !!mount.permission_ok : null);
+    var permOk = uidOk !== null ? (uidOk && exists) : (exists && mount.readable === true);
+    var permUnknown = uidOk === null && exists && mount.readable === undefined;
+    box.appendChild(diagItem('2 · UID 10001 read & traverse',
+      permUnknown ? null : (permOk ? true : false),
+      permOk ? ('Readable and traversable by container UID 10001 at ' + mountPath + '.')
+        : (permUnknown ? ('Readability not reported for ' + mountPath + '.')
+          : ('Not readable or traversable by container UID 10001' +
+            (mount.error ? ' — ' + mount.error : '') + '. Check ownership/permissions (UID 10001 read + traverse).'))));
+
+    var count = typeof mount.entry_count === 'number' ? mount.entry_count : null;
+    var isEmpty = mount.is_empty === true || count === 0;
+    var entryState, entryText;
+    if (!exists) {
+      entryState = false;
+      entryText = 'Cannot list entries — the mount path is missing.';
+    } else if (isEmpty) {
+      entryState = 'warn';
+      entryText = 'Warning: the mount is empty (0 entries). Check the Docker volume mapping for ' + mountPath + '.';
+    } else if (count !== null) {
+      entryState = true;
+      entryText = count + ' entr' + (count === 1 ? 'y' : 'ies') + ' visible.';
+    } else {
+      entryState = null;
+      entryText = 'Entry count unavailable.';
+    }
+    var samples = Array.isArray(mount.sample_entries) ? mount.sample_entries
+      : (Array.isArray(d.sample_entries) ? d.sample_entries : []);
+    var sampleExtra = null;
+    if (samples.length) {
+      sampleExtra = el('div', {'class':'diag-samples'}, [el('span', {'class':'diag-samples-label', text:'Visible sample folders: '})]);
+      samples.slice(0, 8).forEach(function(name){
+        sampleExtra.appendChild(el('code', {'class':'diag-sample', text:String(name)}));
+      });
+    }
+    box.appendChild(diagItem('3 · Entry count & non-empty', entryState, entryText, sampleExtra));
+
+    var remotePrefix = mount.remote_prefix !== undefined ? String(mount.remote_prefix || '') : '';
+    var mappings = Array.isArray(mount.podcast_mapping) ? mount.podcast_mapping
+      : (Array.isArray(d.podcast_mapping) ? d.podcast_mapping : []);
+    var mappingBad = mappings.some(function(m){
+      if (!m || typeof m !== 'object') return false;
+      var reason = String(m.reason || m.missing_reason || '').toLowerCase();
+      return m.exists === false || m.readable === false || m.prefix_matched === false ||
+        (reason && reason !== 'ok' && reason !== 'found');
+    });
+    var step4State = mappings.length ? (mappingBad ? 'bad' : true) : null;
+    var step4Text = 'Prefix: ' + (remotePrefix || '(ABS_REMOTE_MEDIA_PREFIX not set)') + ' → ' +
+      mountPath + ' (ABS_LOCAL_MEDIA_DIR).' +
+      (mappings.length ? '' : ' No recent podcast episodes to trace yet.');
+    var step4Extra = null;
+    if (mappings.length) {
+      step4Extra = el('div', {'class':'diag-traces'});
+      mappings.slice(0, 5).forEach(function(m){
+        if (!m || typeof m !== 'object') return;
+        var reason = String(m.reason || m.missing_reason || '').toLowerCase();
+        var good = m.exists !== false && m.readable !== false && m.prefix_matched !== false &&
+          !(reason && reason !== 'ok' && reason !== 'found');
+        var title = ((m.show_title ? m.show_title + ' — ' : '') + (m.title || m.episode_title || 'Episode'));
+        var trace = el('div', {'class':'diag-trace ' + (good ? 'ok' : 'bad')});
+        trace.appendChild(el('div', {'class':'diag-trace-title', text:title}));
+        trace.appendChild(el('div', {'class':'diag-trace-line'}, [
+          el('span', {text:'ABS remote path: '}),
+          el('code', {text:String(m.abs_remote_path || m.remote_path || '(none)')})
+        ]));
+        trace.appendChild(el('div', {'class':'diag-trace-line'}, [
+          el('span', {text:'Expected container path: '}),
+          el('code', {text:String(m.expected_local_path || m.local_path || '(none)')})
+        ]));
+        var bits = [];
+        bits.push(m.exists === false ? 'missing' : (m.exists === true ? 'exists' : 'unknown'));
+        if (m.readable === false) bits.push('not readable');
+        else if (m.readable === true) bits.push('readable');
+        if (m.prefix_matched === false) bits.push('prefix mismatch');
+        else if (m.prefix_matched === true) bits.push('prefix matched');
+        if (reason) bits.push('reason: ' + reason);
+        trace.appendChild(el('div', {'class':'diag-trace-line', text:bits.join(' · ')}));
+        step4Extra.appendChild(trace);
+      });
+    }
+    box.appendChild(diagItem('4 · Prefix translation', step4State, step4Text, step4Extra));
+
+    var bq = d.backlog || {};
+    var failed = Number(bq.failed || 0), pending = Number(bq.pending || 0);
+    var running = Number(bq.running || 0), done = Number(bq.done || 0), total = Number(bq.total || 0);
+    var bqState = null;
+    if (failed > 0) bqState = 'bad';
+    else if (pending > 0 || running > 0) bqState = 'warn';
+    else bqState = 'ok';
+    var bqText = 'Pending ' + pending + ', running ' + running + ', done ' + done +
+      ', failed ' + failed + ' (total ' + total + ')' +
+      (bq.exists ? '' : ' — no backlog file yet') + (bq.error ? ' — ' + bq.error : '');
+    box.appendChild(diagItem('Backlog queue', bqState, bqText));
+
+    var ffBadge = el('span', {'class':'diag-badge ' + (d.ffmpeg ? 'ok' : 'bad'),
+      text: d.ffmpeg ? 'available' : 'not found'});
+    box.appendChild(diagItem('ffmpeg', d.ffmpeg ? true : false, '', ffBadge));
+    var trBadge = el('span', {'class':'diag-badge ' + (d.trafilatura ? 'ok' : 'bad'),
+      text: d.trafilatura ? 'available' : 'not found'});
+    box.appendChild(diagItem('trafilatura', d.trafilatura ? true : false, '', trBadge));
+
+    var chain = Array.isArray(d.extractor_chain) ? d.extractor_chain : [];
+    box.appendChild(diagItem('EXTRACTOR_CHAIN', chain.length ? true : null,
+      chain.length ? chain.join(' → ') : 'Not reported'));
+
     var absInfo = d.abs || {};
     box.appendChild(diagItem('Audiobookshelf',
       absInfo.url && absInfo.token_configured ? true : (absInfo.url ? null : false),
       !absInfo.url ? 'API URL not set' : (absInfo.token_configured
         ? 'Configured: ' + absInfo.url
         : 'URL set, token missing: ' + absInfo.url)));
-    box.appendChild(diagItem('ASR', (d.asr && d.asr.configured) ? !!d.asr.ok : null, probeSummary(d.asr)));
-    box.appendChild(diagItem('LLM', (d.llm && d.llm.configured) ? !!d.llm.ok : null, probeSummary(d.llm)));
-    var mount = d.audio_mount || {};
-    box.appendChild(diagItem('Audio mount', mount.readable ? true : (mount.exists ? false : null),
-      (mount.readable ? 'Readable: ' : (mount.exists ? 'Not readable: ' : 'Missing: ')) +
-      (mount.path || '') + (mount.error ? ' (' + mount.error + ')' : '')));
-    var bq = d.backlog || {};
-    box.appendChild(diagItem('Backlog queue', (bq.pending || bq.running) ? null : true,
-      'Pending ' + (bq.pending || 0) + ', running ' + (bq.running || 0) +
-      ', done ' + (bq.done || 0) + ', failed ' + (bq.failed || 0) +
-      ' (total ' + (bq.total || 0) + ')' + (bq.exists ? '' : ' — no backlog file yet')));
-    box.appendChild(diagItem('Tools', d.ffmpeg ? true : null,
-      'ffmpeg: ' + (d.ffmpeg ? 'available' : 'not found') +
-      ' · trafilatura: ' + (d.trafilatura ? 'available' : 'not found')));
-    if (feedErrorList.length) {
+    box.appendChild(diagItem('ASR', (d.asr && d.asr.configured) ? (d.asr.ok ? true : false) : null, probeSummary(d.asr)));
+    box.appendChild(diagItem('LLM', (d.llm && d.llm.configured) ? (d.llm.ok ? true : false) : null, probeSummary(d.llm)));
+
+    var errs = diagnosticsFeedErrors(d);
+    if (errs.length) {
       var ul = el('ul', {'class':'diag-errors'});
       ul.style.gridColumn = '1 / -1';
       ul.appendChild(el('li', {text:'Recent feed / connection errors:'}));
-      feedErrorList.forEach(function(er){
-        if (!er || typeof er !== 'object') return;
-        var label = er.source === 'audiobookshelf' ? 'Audiobookshelf' : (er.feed_url || er.feed || 'Feed');
+      errs.slice(0, 20).forEach(function(er){
+        if (er === null || er === undefined) return;
+        if (typeof er === 'string') { ul.appendChild(el('li', {text:er})); return; }
+        if (typeof er !== 'object') return;
+        var label = er.source === 'audiobookshelf' ? 'Audiobookshelf' : (er.feed_url || er.feed || er.name || er.url || 'Feed');
         ul.appendChild(el('li', {text: label + (er.error ? ': ' + er.error : '')}));
       });
       if (ul.children.length > 1) box.appendChild(ul);
     }
   }
   function loadDiagnostics(){
+    if (!isAdmin()) return;
     api('/api/diagnostics').then(function(d){
       if (d._status === 401) return;
       if (d._status >= 400 || d.ok === false) {
@@ -1808,25 +2686,330 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
       $('diagMsg').textContent = 'Could not load system status.';
     });
   }
-  function runProbe(path, label){
-    var msg = $('diagMsg');
-    msg.className = 'msg'; msg.textContent = 'Testing ' + label + '…';
-    api(path, {}).then(function(d){
-      if (d._status === 401) return;
-      if (d._status >= 400) {
-        msg.className = 'msg'; msg.textContent = errText(d, 'The ' + label + ' test failed.'); return;
+
+  /* ── AI & System settings (admin) ── */
+  function setMsg(id, text, ok){
+    var m = $(id);
+    if (!m) return;
+    m.className = 'msg' + (ok ? ' ok' : '');
+    m.textContent = text || '';
+  }
+  function aiVal(id){
+    var e = $(id);
+    return e ? String(e.value || '').trim() : '';
+  }
+  function aiNum(id, fallback){
+    var e = $(id);
+    if (!e || e.value === '' || e.value === null || e.value === undefined) return fallback;
+    var n = Number(e.value);
+    return isFinite(n) ? n : fallback;
+  }
+  function normalizeModels(list){
+    if (!Array.isArray(list)) return [];
+    var out = [];
+    list.forEach(function(m){
+      if (typeof m === 'string') { if (m) out.push(m); return; }
+      if (m && typeof m === 'object') {
+        var id = m.id || m.name || m.model || '';
+        if (id) out.push(String(id));
       }
-      msg.className = 'msg' + (d.ok ? ' ok' : '');
-      msg.textContent = label + ': ' + probeSummary(d);
-      loadDiagnostics();
+    });
+    return out;
+  }
+  function fillModelSelect(selectId, models, customId){
+    var sel = $(selectId), custom = $(customId);
+    if (!sel) return;
+    var current = custom ? String(custom.value || '').trim() : '';
+    sel.innerHTML = '';
+    var placeholder = (models && models.length) ? 'Choose a discovered model…' : 'No discovered models yet';
+    sel.appendChild(el('option', {value:'', text:placeholder}));
+    (models || []).forEach(function(m){
+      if (typeof m !== 'string') m = (m && (m.id || m.name)) || '';
+      if (!m) return;
+      sel.appendChild(el('option', {value:m, text:m}));
+    });
+    sel.value = current && (models || []).indexOf(current) >= 0 ? current : '';
+  }
+  function syncModelSelect(selectId, value){
+    var sel = $(selectId);
+    if (!sel) return;
+    var found = false;
+    for (var i = 0; i < sel.options.length; i++) {
+      if (sel.options[i].value === value) { found = true; break; }
+    }
+    sel.value = found ? value : '';
+  }
+  function normalizeAiView(d){
+    if (!d || typeof d !== 'object') return {};
+    if (d.config && typeof d.config === 'object' && !('asr_base_url' in d)) {
+      return Object.assign({}, d, d.config);
+    }
+    return d;
+  }
+  function aiKeyNote(prefix){
+    var configured = aiView ? !!(prefix === 'asr' ? aiView.asr_api_key_configured : aiView.llm_api_key_configured) : false;
+    var cleared = prefix === 'asr' ? clearAsrKey : clearLlmKey;
+    var sources = (aiView && aiView.sources) || {};
+    var source = String(sources[prefix + '_api_key'] || sources[prefix + 'ApiKey'] ||
+      sources['api_key_' + prefix] || sources[prefix + '_base_url'] || '').toLowerCase();
+    var vaultOff = !!(aiView && aiView.vault_enabled === false);
+    var note = $((prefix === 'asr' ? 'asr' : 'llm') + 'KeyNote');
+    if (!note) return;
+    var text;
+    if (cleared) text = 'The saved key will be cleared when you save AI settings.';
+    else if (configured) {
+      if (source === 'env') text = 'API key configured from the environment. Enter a new key to replace it in the web UI.';
+      else if (source === 'webui') text = 'API key saved in the encrypted vault. It is never shown; leave blank to keep it, or enter a new key to replace it.';
+      else if (source === 'default') text = 'API key configured from the default. Enter a new key to override it.';
+      else text = 'API key configured. It is never shown; leave blank to keep it, or enter a new key to replace it.';
+      if (vaultOff) text += ' Saving a replacement key here requires MARROW_SECRET_KEY on the server.';
+    } else if (vaultOff) {
+      text = 'No API key configured. Saving keys here requires MARROW_SECRET_KEY on the server.';
+    } else {
+      text = 'No API key configured (optional for local models).';
+    }
+    note.textContent = text;
+  }
+  function applyAiView(view){
+    aiView = view || {};
+    renderingAi = true;
+    if ($('asrBaseUrl')) $('asrBaseUrl').value = aiView.asr_base_url || '';
+    if ($('asrApiMode')) $('asrApiMode').value = aiView.asr_api_mode || 'openai';
+    if ($('asrModelCustom')) $('asrModelCustom').value = aiView.asr_model || '';
+    if ($('asrTimeout')) $('asrTimeout').value = aiView.asr_timeout_seconds != null ? aiView.asr_timeout_seconds : 600;
+    if ($('asrMaxMb')) $('asrMaxMb').value = aiView.asr_max_file_mb != null ? aiView.asr_max_file_mb : 200;
+    if ($('asrChunkSeconds')) $('asrChunkSeconds').value = aiView.asr_chunk_seconds != null ? aiView.asr_chunk_seconds : 0;
+    if ($('llmBaseUrl')) $('llmBaseUrl').value = aiView.llm_base_url || '';
+    if ($('llmModelCustom')) $('llmModelCustom').value = aiView.llm_model || '';
+    if ($('llmTimeout')) $('llmTimeout').value = aiView.llm_timeout_seconds != null ? aiView.llm_timeout_seconds : 120;
+    if ($('llmMaxChars')) $('llmMaxChars').value = aiView.llm_max_input_chars != null ? aiView.llm_max_input_chars : 48000;
+    if ($('aiAllowPrivate')) $('aiAllowPrivate').checked = aiView.ai_allow_private_network !== false;
+    if ($('absAudioFallback')) $('absAudioFallback').checked = !!aiView.abs_audio_http_fallback;
+    clearAsrKey = false;
+    clearLlmKey = false;
+    ['asrApiKey', 'llmApiKey'].forEach(function(id){
+      var inp = $(id);
+      if (inp) { inp.value = ''; inp.type = 'password'; }
+    });
+    ['asrKeyReveal', 'llmKeyReveal'].forEach(function(id){
+      var b = $(id);
+      if (b) { b.textContent = 'Show'; b.setAttribute('aria-pressed', 'false'); }
+    });
+    fillModelSelect('asrModelSelect', discoveredAsrModels, 'asrModelCustom');
+    fillModelSelect('llmModelSelect', discoveredLlmModels, 'llmModelCustom');
+    syncModelSelect('asrModelSelect', aiView.asr_model || '');
+    syncModelSelect('llmModelSelect', aiView.llm_model || '');
+    aiKeyNote('asr');
+    aiKeyNote('llm');
+    var envNote = $('aiEnvNote');
+    if (envNote) {
+      var bits = [];
+      if (aiView.env_locked) bits.push('AI settings are locked to environment variables (AI_CONFIG_ENV_LOCK is on).');
+      if (aiView.vault_enabled === false) bits.push('API keys cannot be stored until MARROW_SECRET_KEY is set.');
+      envNote.textContent = bits.join(' ');
+    }
+    renderingAi = false;
+    aiDirty = false;
+    updateDirtyDots();
+  }
+  function loadAiConfig(){
+    if (!isAdmin()) return;
+    api('/api/admin/ai').then(function(d){
+      if (d._status === 401) return;
+      if (d._status === 403) { setMsg('aiMsg', 'Administrator access is required.', false); return; }
+      if (d._status >= 400 || d.ok === false) { setMsg('aiMsg', errText(d, 'Could not load AI settings.'), false); return; }
+      applyAiView(normalizeAiView(d));
+    }).catch(function(){ setMsg('aiMsg', 'Could not load AI settings.', false); });
+  }
+  function aiDraftPayload(){
+    var p = {
+      asr_base_url: aiVal('asrBaseUrl'),
+      asr_api_mode: aiVal('asrApiMode') || 'openai',
+      asr_model: aiVal('asrModelCustom') || (($('asrModelSelect') || {}).value || ''),
+      asr_timeout_seconds: aiNum('asrTimeout', 600),
+      asr_max_file_mb: aiNum('asrMaxMb', 200),
+      asr_chunk_seconds: aiNum('asrChunkSeconds', 0),
+      llm_base_url: aiVal('llmBaseUrl'),
+      llm_model: aiVal('llmModelCustom') || (($('llmModelSelect') || {}).value || ''),
+      llm_timeout_seconds: aiNum('llmTimeout', 120),
+      llm_max_input_chars: aiNum('llmMaxChars', 48000),
+      ai_allow_private_network: $('aiAllowPrivate') ? !!$('aiAllowPrivate').checked : true,
+      abs_audio_http_fallback: $('absAudioFallback') ? !!$('absAudioFallback').checked : false
+    };
+    var ask = aiVal('asrApiKey');
+    if (ask) p.asr_api_key = ask;
+    var lk = aiVal('llmApiKey');
+    if (lk) p.llm_api_key = lk;
+    return p;
+  }
+  function setAiDirty(v){
+    aiDirty = !!v;
+    updateDirtyDots();
+  }
+  function onAiInput(){
+    if (renderingAi) return;
+    setAiDirty(true);
+  }
+  function toggleKeyVisibility(prefix){
+    var inp = $((prefix === 'asr' ? 'asr' : 'llm') + 'ApiKey');
+    var btn = $((prefix === 'asr' ? 'asr' : 'llm') + 'KeyReveal');
+    if (!inp || !btn) return;
+    var show = inp.type === 'password';
+    inp.type = show ? 'text' : 'password';
+    btn.textContent = show ? 'Hide' : 'Show';
+    btn.setAttribute('aria-pressed', show ? 'true' : 'false');
+  }
+  function clearKey(prefix){
+    var keyId = prefix === 'asr' ? 'asrApiKey' : 'llmApiKey';
+    var inp = $(keyId);
+    if (inp) inp.value = '';
+    if (prefix === 'asr') clearAsrKey = true; else clearLlmKey = true;
+    var btn = $((prefix === 'asr' ? 'asr' : 'llm') + 'KeyReveal');
+    if (btn) { btn.textContent = 'Show'; btn.setAttribute('aria-pressed', 'false'); }
+    if (inp) inp.type = 'password';
+    aiKeyNote(prefix);
+    setAiDirty(true);
+  }
+  function discoverAi(which){
+    if (!isAdmin()) return;
+    var btn = $(which === 'asr' ? 'asrDiscoverBtn' : 'llmDiscoverBtn');
+    var msgId = which === 'asr' ? 'asrMsg' : 'llmMsg';
+    var payload = aiDraftPayload();
+    if (btn) btn.disabled = true;
+    setMsg(msgId, 'Discovering models…', true);
+    api('/api/admin/ai/discover', payload).then(function(d){
+      if (btn) btn.disabled = false;
+      if (d._status === 401) return;
+      if (d._status === 403) { setMsg(msgId, 'Administrator access is required.', false); return; }
+      if (d._status >= 400 || d.ok === false) { setMsg(msgId, errText(d, 'Could not discover models.'), false); return; }
+      var asrRes = d.asr || (d.result && d.result.asr) || {};
+      var llmRes = d.llm || (d.result && d.result.llm) || {};
+      discoveredAsrModels = normalizeModels(asrRes.models);
+      discoveredLlmModels = normalizeModels(llmRes.models);
+      fillModelSelect('asrModelSelect', discoveredAsrModels, 'asrModelCustom');
+      fillModelSelect('llmModelSelect', discoveredLlmModels, 'llmModelCustom');
+      if (!aiVal('asrModelCustom') && asrRes.served_model) $('asrModelCustom').value = asrRes.served_model;
+      if (!aiVal('llmModelCustom') && llmRes.served_model) $('llmModelCustom').value = llmRes.served_model;
+      syncModelSelect('asrModelSelect', aiVal('asrModelCustom'));
+      syncModelSelect('llmModelSelect', aiVal('llmModelCustom'));
+      var res = which === 'asr' ? asrRes : llmRes;
+      var models = normalizeModels(res.models);
+      var text;
+      if (res.ok === false) text = 'Discovery failed: ' + (res.error || 'unknown error');
+      else if (models.length) text = 'Found ' + models.length + ' model' + (models.length === 1 ? '' : 's') + '. Choose one or type a custom name.';
+      else text = 'Server reached, but no models were listed — type a model name in the custom field.';
+      setMsg(msgId, text, res.ok !== false);
     }).catch(function(){
-      msg.className = 'msg'; msg.textContent = 'The server did not answer.';
+      if (btn) btn.disabled = false;
+      setMsg(msgId, 'The server did not answer.', false);
     });
   }
-  $('testAsrBtn').addEventListener('click', function(){ runProbe('/api/asr/test', 'ASR'); });
-  $('testLlmBtn').addEventListener('click', function(){ runProbe('/api/llm/test', 'LLM'); });
-  $('refreshDiagBtn').addEventListener('click', loadDiagnostics);
+  function testAi(which){
+    if (!isAdmin()) return;
+    var btn = $(which === 'asr' ? 'testAsrBtn' : 'testLlmBtn');
+    var msgId = which === 'asr' ? 'asrMsg' : 'llmMsg';
+    var payload = aiDraftPayload();
+    if (btn) btn.disabled = true;
+    setMsg(msgId, 'Testing ' + (which === 'asr' ? 'ASR' : 'LLM') + '…', true);
+    api(which === 'asr' ? '/api/asr/test' : '/api/llm/test', payload).then(function(d){
+      if (btn) btn.disabled = false;
+      if (d._status === 401) return;
+      if (d._status === 403) { setMsg(msgId, 'Administrator access is required.', false); return; }
+      if (d._status >= 400) { setMsg(msgId, errText(d, 'The ' + (which === 'asr' ? 'ASR' : 'LLM') + ' test failed.'), false); return; }
+      setMsg(msgId, probeSummary(d), d.ok === true || d.reachable === true);
+      if (isAdmin()) loadDiagnostics();
+    }).catch(function(){
+      if (btn) btn.disabled = false;
+      setMsg(msgId, 'The server did not answer.', false);
+    });
+  }
+  function saveAiSettings(){
+    if (!isAdmin()) return;
+    var btn = $('saveAiBtn');
+    var payload = aiDraftPayload();
+    if (clearAsrKey) payload.clear_asr_api_key = true;
+    if (clearLlmKey) payload.clear_llm_api_key = true;
+    if (btn) btn.disabled = true;
+    setMsg('aiMsg', 'Saving AI settings…', true);
+    api('/api/admin/ai', payload).then(function(d){
+      if (btn) btn.disabled = false;
+      if (d._status === 401) return;
+      if (d._status === 403) { setMsg('aiMsg', 'Administrator access is required.', false); return; }
+      if (d._status >= 400 || d.ok === false) { setMsg('aiMsg', errText(d, 'Could not save AI settings.'), false); return; }
+      if (d.csrf) CSRF = d.csrf;
+      var view = normalizeAiView(d);
+      if ('asr_base_url' in view || 'asr_api_mode' in view) applyAiView(view);
+      else loadAiConfig();
+      setMsg('aiMsg', (aiView && aiView.env_locked)
+        ? 'AI settings saved (environment lock is on, so environment values may still win).'
+        : 'AI settings saved.', true);
+      setAiDirty(false);
+      loadDiagnostics();
+    }).catch(function(){
+      if (btn) btn.disabled = false;
+      setMsg('aiMsg', 'The server did not answer.', false);
+    });
+  }
+  function bindAiCard(prefix){
+    var modelSel = $(prefix + 'ModelSelect'), modelCustom = $(prefix + 'ModelCustom');
+    if (modelSel && modelCustom) {
+      modelSel.addEventListener('change', function(){
+        if (modelSel.value) modelCustom.value = modelSel.value;
+        onAiInput();
+      });
+      modelCustom.addEventListener('input', function(){
+        syncModelSelect(prefix + 'ModelSelect', modelCustom.value);
+        onAiInput();
+      });
+    }
+    var keyInp = $(prefix + 'ApiKey');
+    if (keyInp) {
+      keyInp.addEventListener('input', function(){
+        if (keyInp.value.trim()) {
+          if (prefix === 'asr') clearAsrKey = false; else clearLlmKey = false;
+          aiKeyNote(prefix);
+        }
+        onAiInput();
+      });
+    }
+    var reveal = $(prefix + 'KeyReveal');
+    if (reveal) reveal.addEventListener('click', function(){ toggleKeyVisibility(prefix); });
+    var clearBtn = $(prefix + 'KeyClear');
+    if (clearBtn) clearBtn.addEventListener('click', function(){ clearKey(prefix); });
+  }
+  ['asrBaseUrl','asrApiMode','asrTimeout','asrMaxMb','asrChunkSeconds','llmBaseUrl','llmTimeout','llmMaxChars','aiAllowPrivate','absAudioFallback'].forEach(function(id){
+    var e = $(id);
+    if (!e) return;
+    e.addEventListener('input', onAiInput);
+    e.addEventListener('change', onAiInput);
+  });
+  bindAiCard('asr');
+  bindAiCard('llm');
+  if ($('llmSameAsAsrBtn')) $('llmSameAsAsrBtn').addEventListener('click', function(){
+    if ($('llmBaseUrl')) $('llmBaseUrl').value = aiVal('asrBaseUrl');
+    onAiInput();
+  });
+  if ($('asrDiscoverBtn')) $('asrDiscoverBtn').addEventListener('click', function(){ discoverAi('asr'); });
+  if ($('llmDiscoverBtn')) $('llmDiscoverBtn').addEventListener('click', function(){ discoverAi('llm'); });
+  if ($('testAsrBtn')) $('testAsrBtn').addEventListener('click', function(){ testAi('asr'); });
+  if ($('testLlmBtn')) $('testLlmBtn').addEventListener('click', function(){ testAi('llm'); });
+  if ($('saveAiBtn')) $('saveAiBtn').addEventListener('click', saveAiSettings);
 
+  /* ── discard unsaved personal changes ── */
+  if ($('discardBtn')) $('discardBtn').addEventListener('click', function(){
+    askConfirm('Discard all unsaved changes?', {title:'Discard changes', okText:'Discard', danger:true}).then(function(ok){
+      if (!ok) return;
+      api('/api/settings').then(function(d){
+        if (d._status === 401) return;
+        if (d._status >= 400 || d.ok === false) {
+          $('saveStatus').textContent = errText(d, 'Could not reload settings.');
+          return;
+        }
+        apply(d);
+      }).catch(function(){ $('saveStatus').textContent = 'Could not reload settings.'; });
+    });
+  });
+  if ($('refreshDiagBtn')) $('refreshDiagBtn').addEventListener('click', loadDiagnostics);
   load();
 })();
 </script>
