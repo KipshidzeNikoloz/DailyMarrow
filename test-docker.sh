@@ -54,7 +54,7 @@ done
 [ -n "$ready" ] && pass "Server is answering on /login" || fail "Server did not start"
 
 echo "=== Checking login and auth boundary ==="
-curl -fs "$BASE/login" | grep -q "DailyMarrow+" \
+curl -fs "$BASE/login" | grep -q "Daily Marrow+" \
     && pass "Login page served" || fail "Login page missing"
 
 redirect=$(curl -s -o /dev/null -w "%{redirect_url}" "$BASE/")
@@ -82,6 +82,12 @@ curl -fs -b "$COOKIE_JAR" "$BASE/api/me" | python3 -c "import json,sys; d=json.l
 curl -fs -b "$COOKIE_JAR" "$BASE/api/edition" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d.get('schema_version') == 2" \
     && pass "/api/edition returns schema v2" || fail "/api/edition check failed"
 
+curl -fs -b "$COOKIE_JAR" "$BASE/api/settings" | python3 -c "import json,sys; d=json.load(sys.stdin); assert isinstance(d, dict) and d.get('auth') is True and 'sections' in d" \
+    && pass "/api/settings returns authenticated settings JSON" || fail "/api/settings check failed"
+
+curl -fs -b "$COOKIE_JAR" "$BASE/api/diagnostics" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d.get('ok') is True and 'backlog' in d and 'audio_mount' in d" \
+    && pass "/api/diagnostics returns diagnostics payload" || fail "/api/diagnostics check failed"
+
 curl -fs -b "$COOKIE_JAR" "$BASE/settings" | grep -q "Audiobookshelf" \
     && pass "Settings page served after login" || fail "Settings page missing ABS panel"
 
@@ -103,8 +109,21 @@ echo "=== Checking the container ==="
 uid=$(docker exec "$NAME" cat /proc/1/status | awk '/^Uid:/ {print $2}')
 [ -n "$uid" ] && [ "$uid" != "0" ] && pass "Server runs as non-root (uid $uid)" || fail "Server runs as root"
 
-health=$(docker inspect -f '{{.State.Health.Status}}' "$NAME")
-[ "$health" != "unhealthy" ] && pass "Health check status: $health" || fail "Container is unhealthy"
+# Invoke the same HTTP probe used by HEALTHCHECK and verify the container
+# transitions to "healthy" (the image has a 20s start-period).
+docker exec "$NAME" python3 -c "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/healthz' % os.environ.get('PORT', '8080'), timeout=4)" \
+    && pass "HEALTHCHECK probe succeeds" || fail "HEALTHCHECK probe failed"
+curl -fs "$BASE/healthz" | python3 -c "import json,sys; assert json.load(sys.stdin) == {'ok': True}" \
+    && pass "/healthz returns {\"ok\": true}" || fail "/healthz JSON check failed"
+
+health=""
+for _ in $(seq 1 45); do
+    health=$(docker inspect -f '{{.State.Health.Status}}' "$NAME" 2>/dev/null || echo missing)
+    [ "$health" = "healthy" ] && break
+    [ "$health" = "unhealthy" ] && break
+    sleep 1
+done
+[ "$health" = "healthy" ] && pass "Container HEALTHCHECK status: healthy" || fail "Container health status: $health"
 
 start=$(date +%s)
 docker stop "$NAME" >/dev/null

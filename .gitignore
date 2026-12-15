@@ -1,7 +1,6 @@
 # Generated data
 edition.json
 data/
-.ruff_cache/
 empty_podcasts/
 .env
 users.json
@@ -14,6 +13,12 @@ __pycache__/
 *.pyc
 *.pyo
 
+# Local agent/tool state
+.unipi/
+.pi/
+.ruff_cache/
+.pytest_cache/
+
 # IDE
 .vscode/
 .idea/
@@ -21,4 +26,3 @@ __pycache__/
 # OS
 .DS_Store
 Thumbs.db
-.pytest_cache/

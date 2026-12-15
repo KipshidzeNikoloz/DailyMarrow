@@ -6,6 +6,7 @@ services:
       args:
         INSTALL_TRAFILATURA: ${INSTALL_TRAFILATURA:-0}
         INSTALL_FFMPEG: ${INSTALL_FFMPEG:-0}
+    init: true
     ports:
       - "${PORT:-8080}:8080"
     volumes:
@@ -13,6 +14,11 @@ services:
       - ${ABS_HOST_PODCAST_DIR:-./empty_podcasts}:/media/podcasts:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    # Loads the full .env into the container, including per-user tokens such
+    # as ABS_TOKEN_ALICE, without listing every variable here.
+    env_file:
+      - path: .env
+        required: false
     environment:
       NEWS_DIR: /data
       PORT: 8080
@@ -23,6 +29,9 @@ services:
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       ABS_LOCAL_MEDIA_DIR: /media/podcasts
       ABS_REMOTE_MEDIA_PREFIX: ${ABS_REMOTE_MEDIA_PREFIX:-/podcasts}
+      # Required when Audiobookshelf runs on your LAN/loopback; set false to
+      # enforce public-network SSRF checks for ABS requests.
+      ABS_ALLOW_PRIVATE_NETWORK: ${ABS_ALLOW_PRIVATE_NETWORK:-true}
       ABS_TOKEN_ADMIN: ${ABS_TOKEN_ADMIN:-}
       ABS_RECENT_LIMIT: ${ABS_RECENT_LIMIT:-25}
       # Override to change the canonical ABS episode link template.
@@ -44,4 +53,6 @@ services:
       FETCH_ASR_BUDGET_EPISODES: ${FETCH_ASR_BUDGET_EPISODES:-0}
       REFRESH_INTERVAL_MINUTES: ${REFRESH_INTERVAL_MINUTES:-360}
       SIDECAR_RETENTION_DAYS: ${SIDECAR_RETENTION_DAYS:-14}
+      # Recover backlog tasks stuck in "running" after this many seconds.
+      WORKER_TASK_STALE_SECONDS: ${WORKER_TASK_STALE_SECONDS:-1800}
     restart: unless-stopped
