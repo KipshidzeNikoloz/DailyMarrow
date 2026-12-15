@@ -902,6 +902,146 @@ class Round3ServerTests(unittest.TestCase):
         r = self._request("POST", "/api/tasks/retry", {"task_id": done_ids[0]}, cookie=alice_cookie, csrf=alice_csrf)
         self.assertEqual(r.status, 409)
 
+    def test_podcast_resummarize_endpoint_auth_csrf_errors_and_edition_sync(self):
+        alice_cookie, alice_csrf = self._login("alice", self.admin_pw)
+        bob_cookie, bob_csrf = self._login("bob", self.user_pw)
+        sid = "d" * 64
+        sidecar = {
+            "schema_version": 1,
+            "id": sid,
+            "canonical_url": "https://abs.local/item/ep1",
+            "title": "Episode One",
+            "source": "Show One",
+            "abs": {"episode_title": "Episode One", "show_title": "Show One", "duration_seconds": 600},
+            "audio": {"duration_seconds": 600, "sha256": "deadbeef"},
+            "transcription": {
+                "status": "ok",
+                "model": "cohere-asr2",
+                "segments": [
+                    {"start": 5.0, "end": 18.0, "text": "Key announcement about European grid storage."}
+                ],
+                "full_text": "Key announcement about European grid storage.",
+            },
+            "digest": {
+                "status": "degraded",
+                "model": "extractive",
+                "executive_summary": "Intro greeting.",
+                "takeaways": ["Intro greeting."],
+                "highlights": [],
+            },
+        }
+        storage.write_podcast_sidecar(sid, sidecar)
+        storage.save_user_edition(
+            "alice",
+            {
+                "schema_version": 2,
+                "sections": [
+                    {
+                        "id": "podcasts",
+                        "kind": "podcasts",
+                        "title": "Podcasts",
+                        "items": [
+                            {
+                                "id": "ep1",
+                                "kind": "podcast",
+                                "title": "Episode One",
+                                "source": "Show One",
+                                "canonical_url": "https://abs.local/item/ep1",
+                                "summary": "Intro greeting.",
+                                "takeaways": ["Intro greeting."],
+                                "sidecar": {"type": "podcast", "id": sid, "status": "ok"},
+                            }
+                        ],
+                    }
+                ],
+            },
+        )
+        storage.save_user_edition("bob", {"schema_version": 2, "sections": []})
+
+        # Unauthenticated, invalid sidecar id, missing CSRF, and cross-user access rejected.
+        self.assertEqual(self._request("POST", f"/api/podcast/{sid}/resummarize", {}).status, 401)
+        self.assertEqual(
+            self._request("POST", "/api/podcast/bad-id/resummarize", {}, cookie=alice_cookie, csrf=alice_csrf).status,
+            404,
+        )
+        self.assertEqual(
+            self._request("POST", f"/api/podcast/{sid}/resummarize", {}, cookie=alice_cookie).status,
+            403,
+        )
+        self.assertEqual(
+            self._request("POST", f"/api/podcast/{sid}/resummarize", {}, cookie=bob_cookie, csrf=bob_csrf).status,
+            403,
+        )
+
+        # Unconfigured LLM returns clear 400 error without overwriting existing digest.
+        with mock.patch.object(config, "LLM_BASE_URL", ""), mock.patch.object(config, "sync_ai_runtime"):
+            r = self._request(
+                "POST", f"/api/podcast/{sid}/resummarize", {}, cookie=alice_cookie, csrf=alice_csrf
+            )
+            self.assertEqual(r.status, 400)
+            self.assertEqual(r.json["reason"], "llm_unconfigured")
+            self.assertIn("LLM_BASE_URL", r.json["error"])
+
+        # raise_on_error=True surfaces LLM failures cleanly; default degrades silently.
+        with (
+            mock.patch.object(config, "LLM_BASE_URL", "http://llm.local:8080"),
+            mock.patch.object(config, "sync_ai_runtime"),
+            mock.patch.object(asr_client, "_call_llm", side_effect=RuntimeError("LLM HTTP 502 Bad Gateway: /v1")),
+        ):
+            degraded = asr_client.summarize_transcript(
+                sidecar["transcription"]["segments"], {"episode_title": "Episode One"}
+            )
+            self.assertEqual(degraded["status"], "degraded")
+            with self.assertRaises(RuntimeError):
+                asr_client.summarize_transcript(
+                    sidecar["transcription"]["segments"],
+                    {"episode_title": "Episode One"},
+                    raise_on_error=True,
+                )
+
+        # Happy path updates sidecar digest + edition card while preserving transcript segments.
+        fresh_digest = {
+            "status": "ok",
+            "model": "local-qwen",
+            "generated_at": "2026-12-15T12:00:00Z",
+            "executive_summary": "Deep dive on European grid battery expansion.",
+            "takeaways": ["Battery capacity doubled year-over-year."],
+            "highlights": [
+                {
+                    "start_sec": 5.0,
+                    "end_sec": 18.0,
+                    "title": "Grid storage",
+                    "summary": "Storage rollout.",
+                    "quote": "Key announcement.",
+                }
+            ],
+        }
+        with (
+            mock.patch.object(config, "LLM_BASE_URL", "http://llm.local:8080"),
+            mock.patch.object(config, "sync_ai_runtime"),
+            mock.patch.object(asr_client, "summarize_transcript", return_value=fresh_digest) as m_sum,
+        ):
+            r = self._request(
+                "POST", f"/api/podcast/{sid}/resummarize", {}, cookie=alice_cookie, csrf=alice_csrf
+            )
+            self.assertEqual(r.status, 200, r.body[:300])
+            self.assertTrue(m_sum.called)
+            self.assertTrue(m_sum.call_args.kwargs.get("raise_on_error"))
+            self.assertEqual(r.json["sidecar"]["digest"]["status"], "ok")
+            self.assertEqual(
+                r.json["sidecar"]["digest"]["executive_summary"],
+                "Deep dive on European grid battery expansion.",
+            )
+            self.assertEqual(
+                r.json["sidecar"]["transcription"]["segments"],
+                sidecar["transcription"]["segments"],
+            )
+        ed = storage.load_user_edition("alice") or {}
+        pod_item = ed["sections"][0]["items"][0]
+        self.assertEqual(pod_item["summary"], "Deep dive on European grid battery expansion.")
+        self.assertEqual(pod_item["takeaways"], ["Battery capacity doubled year-over-year."])
+
+
 
 class _Resp:
     def __init__(self, status: int, headers: list[tuple[str, str]], body: bytes):

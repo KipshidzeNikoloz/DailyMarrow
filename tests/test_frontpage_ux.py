@@ -551,6 +551,16 @@ class FrontPageUxTests(unittest.TestCase):
         self.assertIn(".desk .row .meta{display:flex;align-items:center;", INDEX)
         self.assertIn(".desk .row .meta .unread-btn{margin-left:auto}", INDEX)
 
+    def test_podcast_reader_has_regenerate_summary_control(self):
+        self.assertIn(".tr-regen{", INDEX)
+        self.assertIn("min-height:38px", INDEX)
+        self.assertIn('id="rdResummarize"', INDEX)
+        self.assertIn("data-pod-resummarize", INDEX)
+        fn = block("function syncPodcastDigestItem(", "if (rdContent) rdContent.addEventListener")
+        self.assertIn("'/resummarize'", fn)
+        self.assertIn("renderPodcastBody(", fn)
+        self.assertIn("syncPodcastDigestItem(", fn)
+
     def test_source_quality_and_self_contained_scripts(self):
         scripts = re.findall(r"<script(?![^>]*\bsrc=)[^>]*>.*?</script>", INDEX, flags=re.S | re.I)
         self.assertGreaterEqual(len(scripts), 2)
