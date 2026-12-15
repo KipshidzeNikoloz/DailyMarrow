@@ -1797,7 +1797,7 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     '#edition':'Edition', '#basic':'Edition',
     '#sources':'Sources', '#advanced':'Sources',
     '#podcasts':'Podcasts', '#account':'Account',
-    '#system':'System', '#accounts':'Accounts'
+    '#system':'System', '#ai':'System', '#accounts':'Accounts'
   };
   function isVisibleTab(name){
     if (ALL_TABS.indexOf(name) < 0) return false;
@@ -1842,9 +1842,18 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
       pan.hidden = !on;
     });
     updateAdminVisibility();
+    var currentTab = $('tab' + name);
+    if (currentTab && currentTab.parentNode && currentTab.parentNode.classList.contains('tabs')) {
+      var bar = currentTab.parentNode;
+      var tr = currentTab.getBoundingClientRect();
+      var br = bar.getBoundingClientRect();
+      if (tr.left < br.left || tr.right > br.right) {
+        bar.scrollLeft += (tr.left - br.left) - (br.width - tr.width) / 2;
+      }
+    }
     var savebar = $('savebar');
     if (savebar) savebar.hidden = PERSONAL_TABS.indexOf(name) < 0;
-    if (focus && $('tab' + name)) $('tab' + name).focus();
+    if (focus && currentTab) currentTab.focus();
     var hash = TAB_HASHES[name] || '';
     try {
       history.replaceState(null, '', location.pathname + location.search + hash);

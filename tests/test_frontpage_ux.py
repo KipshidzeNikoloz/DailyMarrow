@@ -485,7 +485,7 @@ class FrontPageUxTests(unittest.TestCase):
             "Dismiss",
             "data-task-action=\"dismiss\"",
             "Open AI settings ↗",
-            'href="/settings#ai"',
+            'href="/settings#system"',
             "nonAdminFailureText(t)",
         ):
             self.assertIn(token, card, token)
