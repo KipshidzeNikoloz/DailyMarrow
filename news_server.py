@@ -2725,6 +2725,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             val = str(payload.get("abs_token_env") or "").strip()
             if val and not _ABS_ENV_RE.fullmatch(val):
                 errors.append("ABS token env name must match ABS_TOKEN_[A-Z0-9_]+.")
+            elif val and not auth.abs_token_env_allowed(uid, val):
+                errors.append(
+                    "ABS token env must be this account's own ABS_TOKEN_<USERNAME> or an admin-selected variable."
+                )
             clean["abs_token_env"] = val
         if "refresh_cooldown_seconds" in payload:
             cd = _int_in(payload.get("refresh_cooldown_seconds"), 60, 86400)
@@ -2881,6 +2885,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._json({"ok": False, "errors": [str(exc)], "error": str(exc)}, 400)
             return
         clean, errors = _check_import(draft)
+        if clean and clean.get("abs_token_env") and not auth.abs_token_env_allowed(
+            session["uid"], str(clean.get("abs_token_env"))
+        ):
+            errors.append(
+                "ABS token env must be this account's own ABS_TOKEN_<USERNAME> or an admin-selected variable."
+            )
         if errors:
             self._json(
                 {
@@ -3018,10 +3028,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 settings["abs_library_ids"] = payload.get("abs_library_ids")
             override_token = str(payload.get("abs_token") or "").strip()
             if settings.get("abs_token_env"):
-                if not _ABS_ENV_RE.fullmatch(str(settings.get("abs_token_env"))):
+                env_name = str(settings.get("abs_token_env"))
+                if not _ABS_ENV_RE.fullmatch(env_name):
                     self._json(
                         {"ok": False, "error": "ABS token env name must match ABS_TOKEN_[A-Z0-9_]+"},
                         400,
+                    )
+                    return
+                if not auth.abs_token_env_allowed(uid, env_name):
+                    self._json(
+                        {"ok": False, "error": "That ABS token variable is not available to this account."},
+                        403,
                     )
                     return
         token = override_token or auth.resolve_user_abs_token(uid, settings)
