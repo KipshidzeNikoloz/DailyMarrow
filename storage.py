@@ -204,6 +204,14 @@ def user_reserve_path(user_id: str) -> Path:
     return user_dir(user_id) / "reserve.json"
 
 
+def ai_config_path() -> Path:
+    return news_dir() / "ai_config.json"
+
+
+def system_secrets_path() -> Path:
+    return news_dir() / "system_secrets.enc"
+
+
 def article_store_dir() -> Path:
     return news_dir() / "store" / "articles"
 

@@ -17,26 +17,38 @@
 <style>
 @font-face{font-family:'Fraunces';src:url('/fonts/Fraunces.woff2') format('woff2');font-weight:100 900;font-style:normal;font-display:swap}
 @font-face{font-family:'Fraunces';src:url('/fonts/Fraunces-Italic.woff2') format('woff2');font-weight:100 900;font-style:italic;font-display:swap}
+@font-face{font-family:'Newsreader';src:url('/fonts/Newsreader.woff2') format('woff2');font-weight:200 800;font-style:normal;font-display:swap}
+@font-face{font-family:'Newsreader';src:url('/fonts/Newsreader-Italic.woff2') format('woff2');font-weight:200 800;font-style:italic;font-display:swap}
 
-/* ── tokens taken from biblio.ink/times ── */
+/* ── unified editorial tokens ── */
 :root{
-  --bg:#efeeea;--bg-2:#f7f6f3;--ink:#1a1a18;--ink-2:#5f5c56;--rule:#d8d5cd;
-  --accent:#7d6320;--button:#1a1a18;--button-ink:#f7f6f3;
-  --ghost:rgba(26,26,24,.22);--shadow:rgba(26,26,24,.2);
-  --serif:'Fraunces',Georgia,'Times New Roman',serif;
+  --bg:#F2EFE9;--bg-2:#FAF8F4;--surface:var(--bg-2);--surface-sunken:#E8E3D9;
+  --ink:#1F1D1A;--ink-2:#5E5951;--ink-3:#756F65;--rule:#D6D0C5;--rule-strong:#B8B1A3;
+  --ghost:rgba(31, 29, 26, .20);--shadow:rgba(31, 29, 26, .14);
+  --accent:#735619;--accent-soft:rgba(115, 86, 25, .10);--button:#1F1D1A;--button-ink:#FAF8F4;
+  --ok:#2B623C;--ok-bg:rgba(43, 98, 60, .10);--warn:#915B12;--warn-bg:rgba(145, 91, 18, .10);--bad:#A62B21;--bad-bg:rgba(166, 43, 33, .09);
+  --dv-paper:#FBF8F2;--dv-hit:#3B6B32;--dv-near:#8D6412;--dv-miss:#59554E;--dv-tile-ink:#FAF8F4;--dv-lit:#EFE9D6;--dv-dark:#3B3833;
+  --display:'Fraunces',Georgia,'Times New Roman',serif;
+  --serif:'Newsreader',Georgia,'Times New Roman',serif;
   --sans:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;
   --measure:34rem;--gutter:clamp(16px,5vw,48px);
 }
 :root[data-theme="dark"]{
-  --bg:#0a0908;--bg-2:#13110e;--ink:#f0ede4;--ink-2:#a8a295;--rule:#2b2723;
-  --accent:#c9a24a;--button:#daa520;--button-ink:#0a0908;
-  --ghost:rgba(240,237,228,.24);--shadow:rgba(0,0,0,.55);
+  --bg:#151412;--bg-2:#1E1C19;--surface:var(--bg-2);--surface-sunken:#100F0D;
+  --ink:#E6E1D6;--ink-2:#A69F92;--ink-3:#7D766A;--rule:#33302A;--rule-strong:#46413A;
+  --ghost:rgba(230, 225, 214, .22);--shadow:rgba(0, 0, 0, .45);
+  --accent:#D4AC57;--accent-soft:rgba(212, 172, 87, .14);--button:#D4AC57;--button-ink:#151412;
+  --ok:#6FB584;--ok-bg:rgba(111, 181, 132, .14);--warn:#E2A952;--warn-bg:rgba(226, 169, 82, .14);--bad:#EE887C;--bad-bg:rgba(238, 136, 124, .14);
+  --dv-paper:#CFC9BC;--dv-hit:#3B6B32;--dv-near:#8D6412;--dv-miss:#403C36;--dv-tile-ink:#FAF8F4;--dv-lit:#E6DFC5;--dv-dark:#2B2823;
 }
 @media (prefers-color-scheme:dark){
   :root:not([data-theme]){
-    --bg:#0a0908;--bg-2:#13110e;--ink:#f0ede4;--ink-2:#a8a295;--rule:#2b2723;
-    --accent:#c9a24a;--button:#daa520;--button-ink:#0a0908;
-    --ghost:rgba(240,237,228,.24);--shadow:rgba(0,0,0,.55);
+    --bg:#151412;--bg-2:#1E1C19;--surface:var(--bg-2);--surface-sunken:#100F0D;
+    --ink:#E6E1D6;--ink-2:#A69F92;--ink-3:#7D766A;--rule:#33302A;--rule-strong:#46413A;
+    --ghost:rgba(230, 225, 214, .22);--shadow:rgba(0, 0, 0, .45);
+    --accent:#D4AC57;--accent-soft:rgba(212, 172, 87, .14);--button:#D4AC57;--button-ink:#151412;
+    --ok:#6FB584;--ok-bg:rgba(111, 181, 132, .14);--warn:#E2A952;--warn-bg:rgba(226, 169, 82, .14);--bad:#EE887C;--bad-bg:rgba(238, 136, 124, .14);
+    --dv-paper:#CFC9BC;--dv-hit:#3B6B32;--dv-near:#8D6412;--dv-miss:#403C36;--dv-tile-ink:#FAF8F4;--dv-lit:#E6DFC5;--dv-dark:#2B2823;
   }
 }
 :root[data-theme="light"]{color-scheme:light}
@@ -53,24 +65,28 @@ body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 var(--sans);
 img{display:block;max-width:100%;height:auto}
 a{color:inherit;text-underline-offset:.18em;text-decoration-thickness:1px}
 :focus-visible{outline:2px solid var(--ink);outline-offset:3px;border-radius:4px}
-::selection{background:rgba(218,165,32,.35)}
+::selection{background:var(--accent-soft)}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important;animation:none!important}}
 
 .wrap{width:100%;max-width:1180px;margin:0 auto;padding-inline:var(--gutter)}
-h1,h2,h3{font-family:var(--serif);font-weight:400;margin:0;letter-spacing:-.01em}
+h1,h2,h3{font-family:var(--display);font-weight:400;margin:0;letter-spacing:-.01em}
 p{margin:0}
 main{display:block}
 
-/* ── header bar ── */
-header.bar{display:flex;align-items:center;justify-content:space-between;gap:16px;
-  padding-top:max(20px,env(safe-area-inset-top));padding-bottom:18px}
-.brand{font-family:var(--serif);font-size:clamp(1.45rem,3.4vw,2.1rem);font-weight:600;line-height:1;
+/* ── mobile-safe two-tier masthead ── */
+header.masthead{display:flex;flex-direction:column;gap:12px;
+  padding-top:max(20px,env(safe-area-inset-top));padding-bottom:14px}
+.masthead-rail{display:flex;align-items:center;justify-content:space-between;gap:10px 16px;flex-wrap:wrap}
+.rail-left{display:flex;align-items:center;min-width:0;flex:1 1 auto}
+.masthead-plate{display:flex;justify-content:center;padding:2px 0 12px}
+.brand{font-family:var(--display);font-size:clamp(1.45rem,3.4vw,2.1rem);font-weight:600;line-height:1;
   font-variation-settings:"opsz" 144,"SOFT" 0;letter-spacing:-.02em;text-decoration:none;min-width:0;
   overflow-wrap:anywhere}
 .brand .sub{font-weight:400;font-style:italic}
-.bar-right{display:flex;align-items:center;gap:14px;flex:none}
+.bar-right{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap;justify-content:flex-end;max-width:100%;min-width:0}
 .bar-right a{font-size:.9rem;color:var(--ink-2);text-decoration:none}
 .bar-right a:hover{color:var(--ink)}
+@media (max-width:640px){.masthead-plate{justify-content:flex-start}}
 
 .button{display:inline-flex;align-items:center;gap:10px;background:var(--button);color:var(--button-ink);
   text-decoration:none;border:1px solid transparent;border-radius:12px;padding:10px 18px 10px 14px;
@@ -92,16 +108,19 @@ header.bar{display:flex;align-items:center;justify-content:space-between;gap:16p
 
 /* ── dateline strip ── */
 .dateline{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;
-  border-top:2px solid var(--ink);border-bottom:1px solid var(--rule);padding:.55rem 0 .6rem;
-  font:italic .95rem/1.4 var(--serif);color:var(--ink-2)}
+  border-top:3px double var(--ink);border-bottom:1px solid var(--rule);padding:.55rem 0 .6rem;
+  font:italic .95rem/1.4 var(--serif);color:var(--ink-2);font-variant-numeric:tabular-nums}
 .dateline .mid{font-style:normal;font-family:var(--serif);font-weight:600;letter-spacing:.02em;
   text-transform:uppercase;font-size:.9rem;color:var(--ink)}
 
 nav.cat-nav{position:sticky;top:0;z-index:40;display:flex;align-items:center;gap:1.4rem;
-  overflow-x:auto;scrollbar-width:none;
+  overflow-x:auto;scrollbar-width:none;scroll-behavior:smooth;
   /* full-bleed + opaque: stories scroll under the bar instead of beside it */
   margin-inline:calc(-1 * var(--gutter));padding:.6rem var(--gutter) .65rem;
-  background:var(--bg);border-bottom:1px solid var(--rule);transition:box-shadow .25s}
+  background:var(--bg);border-bottom:1px solid var(--rule);transition:box-shadow .25s;
+  /* soft horizontal edge fade so chips scroll off the rail quietly */
+  -webkit-mask-image:linear-gradient(to right,transparent 0,#000 18px,#000 calc(100% - 18px),transparent 100%);
+  mask-image:linear-gradient(to right,transparent 0,#000 18px,#000 calc(100% - 18px),transparent 100%)}
 nav.cat-nav.scrolled{box-shadow:0 6px 14px -10px var(--shadow)}
 nav.cat-nav::-webkit-scrollbar{display:none}
 nav.cat-nav a{flex:none;font:500 .74rem/1.4 var(--sans);letter-spacing:.12em;text-transform:uppercase;
@@ -114,17 +133,19 @@ nav.cat-nav a.active{color:var(--ink);text-decoration:underline;text-decoration-
 .eyebrow{display:block;font:500 .78rem/1.4 var(--sans);letter-spacing:.12em;text-transform:uppercase;
   color:var(--accent);margin-bottom:.7rem}
 .eyebrow.tight{font-size:.7rem;margin-bottom:.25rem}
-.meta{font:italic .95rem/1.4 var(--serif);color:var(--ink-2);margin-top:.5rem;overflow-wrap:anywhere}
+.meta{font:italic .95rem/1.4 var(--serif);color:var(--ink-2);margin-top:.5rem;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .meta .dot{padding:0 .35rem}
 .standfirst{font:italic 1.05rem/1.5 var(--serif);color:var(--ink-2);max-width:var(--measure);
   margin-top:.9rem;overflow-wrap:anywhere;hyphens:auto}
-.blurb{color:var(--ink-2);overflow-wrap:anywhere;hyphens:auto}
+.blurb{font-family:var(--serif);color:var(--ink-2);overflow-wrap:anywhere;hyphens:auto}
+figcaption{font-family:var(--serif)}
 .t{overflow-wrap:anywhere;hyphens:auto}
 
 /* ── halftone picture ── */
-.pic{margin:0;min-width:0;filter:drop-shadow(0 18px 34px var(--shadow))}
+.pic{margin:0;min-width:0}
 .pic .frame{position:relative;display:block;overflow:hidden;background:var(--bg-2);border:1px solid var(--rule);aspect-ratio:3/2}
-.pic img{width:100%;height:100%;object-fit:cover;filter:grayscale(.5) contrast(1.06) brightness(1.02)}
+.lead .pic .frame{box-shadow:0 18px 34px -16px var(--shadow)}
+.pic img{width:100%;height:100%;object-fit:cover;object-position:center 25%;filter:grayscale(.5) contrast(1.06) brightness(1.02)}
 .pic .screen{position:absolute;inset:0;pointer-events:none;opacity:.17;mix-blend-mode:multiply;
   background-image:radial-gradient(var(--ink) .85px,transparent 1.1px);background-size:3px 3px}
 :root[data-theme="dark"] .pic .screen{mix-blend-mode:screen;opacity:.09;
@@ -137,17 +158,28 @@ nav.cat-nav a.active{color:var(--ink);text-decoration:underline;text-decoration-
 .lead{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);
   gap:clamp(24px,4vw,56px);align-items:start;padding:clamp(22px,3vw,40px) 0 clamp(28px,4vw,44px);
   border-bottom:1px solid var(--rule)}
-.lead .t{display:block;font-family:var(--serif);font-weight:500;letter-spacing:-.02em;
-  font-size:clamp(1.9rem,4.6vw,3.1rem);line-height:1.02;font-variation-settings:"opsz" 100;
+.lead.lead--noimg{grid-template-columns:1fr;max-width:46rem}
+.lead .lead-status{margin-top:.55rem}
+.ext-tag{display:inline-flex;align-items:center;font:500 .64rem/1.4 var(--sans);letter-spacing:.08em;
+  text-transform:uppercase;color:var(--accent);border:1px solid currentColor;border-radius:999px;padding:1px 7px;white-space:nowrap}
+.lead .t{display:block;font-family:var(--display);font-weight:500;letter-spacing:-.02em;
+  font-size:clamp(1.9rem,4.6vw,3.1rem);line-height:1.08;font-variation-settings:"opsz" 100;
   margin:.1rem 0 0;text-decoration:none;transition:color .25s}
 .lead a.t:hover{color:var(--accent)}
 @media (max-width:760px){.lead{grid-template-columns:minmax(0,1fr);gap:22px}}
 
 /* ── section head (wraps instead of overflowing) ── */
-section{padding-top:clamp(34px,5vw,64px);scroll-margin-top:3.5rem}
-.sec-head{display:flex;align-items:baseline;gap:1rem;flex-wrap:wrap;
+section{padding-top:clamp(34px,5vw,64px);scroll-margin-top:4.25rem}
+.sec-head{display:flex;align-items:baseline;gap:.75rem 1rem;flex-wrap:wrap;
   border-top:2px solid var(--ink);padding-top:.85rem;margin-bottom:1.5rem}
-.sec-head h2{font-family:var(--serif);font-size:clamp(1.45rem,3vw,2.05rem);font-weight:600;line-height:1;
+.sec-head .sec-sub{flex:1 1 100%;margin:0;font:italic .92rem/1.5 var(--serif);color:var(--ink-2)}
+.sec-head .sec-toggle{flex:none;width:1.7rem;height:1.7rem;border:1px solid var(--rule);border-radius:50%;
+  background:transparent;color:var(--ink-2);font:400 1rem/1 var(--sans);cursor:pointer;padding:0;
+  display:inline-flex;align-items:center;justify-content:center}
+.sec-head .sec-toggle:hover{color:var(--ink);border-color:var(--ink)}
+.sec-head .count{margin-left:auto}
+.sec-collapsed>.sec-body{display:none}
+.sec-head h2{font-family:var(--display);font-size:clamp(1.45rem,3vw,2.05rem);font-weight:600;line-height:1;
   font-variation-settings:"opsz" 72;min-width:0;overflow-wrap:anywhere}
 .sec-head .count{margin-left:auto;font:500 .74rem/1.4 var(--sans);letter-spacing:.12em;
   text-transform:uppercase;color:var(--accent)}
@@ -156,17 +188,27 @@ section{padding-top:clamp(34px,5vw,64px);scroll-margin-top:3.5rem}
 .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(24px,3.5vw,44px)}
 .grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(24px,3.5vw,44px)}
 .card{display:block;min-width:0;text-decoration:none;color:inherit}
-.card .t{display:block;font-family:var(--serif);font-weight:500;font-size:1.3rem;line-height:1.2;
+.card .t{display:block;font-family:var(--display);font-weight:500;font-size:1.3rem;line-height:1.2;
   letter-spacing:-.01em;margin:.45rem 0 .5rem;transition:color .25s;
   display:-webkit-box;-webkit-line-clamp:3;line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .card:hover .t{color:var(--accent)}
 .card .blurb{font-size:.95rem;display:-webkit-box;-webkit-line-clamp:4;line-clamp:4;
   -webkit-box-orient:vertical;overflow:hidden}
-@media (max-width:700px){.grid3{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media (max-width:480px){.grid3,.grid2{grid-template-columns:minmax(0,1fr)}}
+@media (min-width:641px){
+  .card{display:flex;flex-direction:column;height:100%}
+  .card .card-info{margin-top:auto;padding-top:.55rem}
+}
+@media (max-width:900px){.grid3{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (min-width:641px) and (max-width:900px){
+  .grid3 > .card:last-child:nth-child(odd){grid-column:1 / -1;display:grid;
+    grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:1.4rem;align-items:start}
+  .grid3 > .card:last-child:nth-child(odd) .pic{grid-column:1;grid-row:1 / span 4;margin:0}
+  .grid3 > .card:last-child:nth-child(odd) > :not(.pic){grid-column:2}
+}
+@media (max-width:640px){.grid3,.grid2{grid-template-columns:minmax(0,1fr)}}
 
 /* ── newsprint columns (inside pages) ── */
-.newsprint{columns:3;column-gap:clamp(20px,3vw,36px);column-rule:1px solid var(--rule);
+.newsprint{columns:3;column-gap:clamp(28px,3.8vw,52px);column-rule:1px solid var(--rule);
   margin-top:clamp(24px,3vw,40px)}
 .np{break-inside:avoid;-webkit-column-break-inside:avoid;display:block;min-width:0;
   padding:0 0 1.1rem;border-bottom:1px solid var(--rule);margin-bottom:1.1rem;text-decoration:none;color:inherit}
@@ -177,6 +219,11 @@ section{padding-top:clamp(34px,5vw,64px);scroll-margin-top:3.5rem}
 .np .src{display:block;font:500 .68rem/1.4 var(--sans);letter-spacing:.12em;text-transform:uppercase;
   color:var(--ink-2);margin-bottom:.3rem}
 .np .blurb{font-size:.9rem;margin-top:.4rem}
+.np-more{display:block}
+.np-more-btn{display:block;width:100%;margin:.8rem 0 0;padding:.7rem 1rem;background:transparent;color:var(--ink);
+  border:0;border-top:1px solid var(--rule);border-bottom:3px double var(--rule);cursor:pointer;
+  font:500 .72rem/1.4 var(--sans);letter-spacing:.12em;text-transform:uppercase}
+.np-more-btn:hover{color:var(--accent)}
 @media (max-width:1100px){.newsprint{columns:2}}
 @media (max-width:640px){.newsprint{columns:1}}
 /* Phone: clip the long scraped blurbs so a desk stops running thousands of px tall */
@@ -205,6 +252,13 @@ section{padding-top:clamp(34px,5vw,64px);scroll-margin-top:3.5rem}
 
 .loading{text-align:center;padding:5rem 0;color:var(--ink-2);font:italic 1rem/1.5 var(--serif)}
 
+/* ── watch & listen: a distinct warm-surface shelf ── */
+#watch-curated{background:var(--surface-sunken, var(--bg-2));border:1px solid var(--rule);
+  border-top:2px solid var(--ink);padding:clamp(18px,2.5vw,30px);margin-top:clamp(34px,5vw,64px);
+  padding-top:clamp(18px,2.5vw,30px);border-radius:2px}
+#watch-curated .sec-head{margin-top:0}
+#watch-curated .sec-head .sec-sub{flex:1 1 auto}
+
 /* ── "a newer edition is out" slip, pinned to the foot of the screen ── */
 .new-ed{position:fixed;z-index:90;left:50%;bottom:max(18px,env(safe-area-inset-bottom));transform:translateX(-50%);
   width:max-content;max-width:calc(100vw - 32px);display:flex;align-items:center;gap:14px;flex-wrap:wrap;
@@ -225,16 +279,13 @@ section{padding-top:clamp(34px,5vw,64px);scroll-margin-top:3.5rem}
 @media (max-width:640px){.wx-day:not(:first-child){display:none}.wx-src{margin-left:0}}
 
 /* ── Diversions: comic, puzzles and features after the news ── */
-:root{--dv-hit:#55783a;--dv-near:#b8912f;--dv-miss:#8d897f;--dv-paper:#fbfaf6;--dv-lit:#efe9d6;--dv-dark:#3b3833}
-:root[data-theme="dark"]{--dv-hit:#5f8a3f;--dv-near:#b08a2c;--dv-miss:#3d3a35;--dv-paper:#f1eee6;--dv-lit:#efe6c8;--dv-dark:#2b2723}
-@media (prefers-color-scheme:dark){
-  :root:not([data-theme]){--dv-hit:#5f8a3f;--dv-near:#b08a2c;--dv-miss:#3d3a35;--dv-paper:#f1eee6;--dv-lit:#efe6c8;--dv-dark:#2b2723}
-}
 .dv[hidden]{display:none}
 .dv-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(30px,4vw,52px) clamp(24px,3.5vw,44px)}
 .dv-item{min-width:0;border-top:1px solid var(--rule);padding-top:1rem}
 .dv-wide{grid-column:1 / -1}
-.dv-h{font-family:var(--serif);font-weight:500;font-size:1.4rem;line-height:1.15;margin:0 0 .8rem;overflow-wrap:anywhere}
+/* an odd trailing item spans both columns so the last row has no orphan gap */
+.dv-item:last-child:nth-child(odd),.dv-item.dv-tail{grid-column:1 / -1}
+.dv-h{font-family:var(--display);font-weight:500;font-size:1.4rem;line-height:1.15;margin:0 0 .8rem;overflow-wrap:anywhere}
 .dv-credit{margin-top:.7rem;font:.78rem/1.5 var(--sans);color:var(--ink-2);overflow-wrap:anywhere}
 .dv-credit a{color:var(--ink-2)}
 .dv-credit a:hover{color:var(--ink)}
@@ -246,23 +297,35 @@ section{padding-top:clamp(34px,5vw,64px);scroll-margin-top:3.5rem}
 .dv-strip{margin:0}
 .dv-strip a{display:block;background:var(--dv-paper);border:1px solid var(--rule);padding:clamp(8px,1.5vw,16px)}
 .dv-strip img{margin:0 auto;max-height:80vh;width:auto}
+:root[data-theme="dark"] .dv-strip img{filter:brightness(.91) contrast(1.03)}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme]) .dv-strip img{filter:brightness(.91) contrast(1.03)}
+}
 .dv-strip figcaption{margin-top:.6rem;font:italic .95rem/1.5 var(--serif);color:var(--ink-2);max-width:var(--measure)}
 
 /* sudoku */
-.sdk{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));grid-template-rows:repeat(9,minmax(0,1fr));width:min(100%,26rem);aspect-ratio:1;
-  border:2px solid var(--ink);background:var(--bg-2);user-select:none;touch-action:manipulation}
+.sdk{--sdk-near:rgba(125,99,32,.07);--sdk-same:rgba(125,99,32,.16);--sdk-sel:rgba(218,165,32,.38);
+  --sdk-bad:#b3261e;--sdk-box:var(--ink);
+  display:grid;grid-template-columns:repeat(9,minmax(0,1fr));grid-template-rows:repeat(9,minmax(0,1fr));width:min(100%,26rem);aspect-ratio:1;
+  border:2px solid var(--sdk-box);background:var(--bg-2);user-select:none;touch-action:manipulation}
+:root[data-theme="dark"] .sdk{--sdk-near:rgba(201,162,74,.12);--sdk-same:rgba(201,162,74,.22);
+  --sdk-sel:rgba(218,165,32,.45);--sdk-bad:#ff8a80;--sdk-box:var(--ink)}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme]) .sdk{--sdk-near:rgba(201,162,74,.12);--sdk-same:rgba(201,162,74,.22);
+    --sdk-sel:rgba(218,165,32,.45);--sdk-bad:#ff8a80;--sdk-box:var(--ink)}
+}
 .sdk button{all:unset;box-sizing:border-box;display:flex;align-items:center;justify-content:center;min-width:0;
   border-right:1px solid var(--rule);border-bottom:1px solid var(--rule);cursor:pointer;
   font:500 clamp(1rem,4.6vw,1.35rem)/1 var(--sans);color:var(--accent);font-variant-numeric:tabular-nums}
 .sdk button.g{color:var(--ink);font-weight:650}
 .sdk button:nth-child(9n){border-right:0}
-.sdk button:nth-child(3n):not(:nth-child(9n)){border-right:2px solid var(--ink)}
-.sdk button:nth-child(n+19):nth-child(-n+27),.sdk button:nth-child(n+46):nth-child(-n+54){border-bottom:2px solid var(--ink)}
+.sdk button:nth-child(3n):not(:nth-child(9n)){border-right:2px solid var(--sdk-box)}
+.sdk button:nth-child(n+19):nth-child(-n+27),.sdk button:nth-child(n+46):nth-child(-n+54){border-bottom:2px solid var(--sdk-box)}
 .sdk button:nth-child(n+73){border-bottom:0}
-.sdk button.near{background:rgba(125,99,32,.07)}
-.sdk button.same{background:rgba(125,99,32,.16)}
-.sdk button.sel{background:rgba(218,165,32,.38)}
-.sdk button.bad{color:#b3261e;text-decoration:underline wavy #b3261e;text-underline-offset:.2em}
+.sdk button.near{background:var(--sdk-near)}
+.sdk button.same{background:var(--sdk-same)}
+.sdk button.sel{background:var(--sdk-sel)}
+.sdk button.bad{color:var(--sdk-bad);text-decoration:underline wavy var(--sdk-bad);text-underline-offset:.2em}
 .sdk button:focus-visible{outline:2px solid var(--ink);outline-offset:-3px;border-radius:0}
 .pad{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:6px;width:min(100%,26rem);margin-top:12px}
 .pad button,.dv-act button{font:500 1rem/1 var(--sans);color:var(--ink);background:var(--bg-2);border:1px solid var(--rule);
@@ -276,12 +339,12 @@ section{padding-top:clamp(34px,5vw,64px);scroll-margin-top:3.5rem}
 /* five-letter word */
 .wg{width:min(100%,22rem);outline:none}
 .wg:focus-visible{outline:2px solid var(--ink);outline-offset:6px;border-radius:4px}
-.wg-board{display:grid;grid-template-rows:repeat(6,minmax(0,1fr));gap:5px;width:min(100%,17rem)}
+.wg-board{display:grid;grid-template-rows:repeat(6,minmax(0,1fr));gap:5px;width:min(100%,17rem);margin-inline:auto}
 .wg-row{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
 .wg-t{aspect-ratio:1;display:flex;align-items:center;justify-content:center;border:2px solid var(--rule);
   font:700 clamp(1.1rem,5vw,1.45rem)/1 var(--sans);text-transform:uppercase;color:var(--ink)}
 .wg-t.typed{border-color:var(--ink-2)}
-.wg-t.hit,.wg-t.near,.wg-t.miss,.wg-k.hit,.wg-k.near,.wg-k.miss{color:#fff;border-color:transparent}
+.wg-t.hit,.wg-t.near,.wg-t.miss,.wg-k.hit,.wg-k.near,.wg-k.miss{color:var(--dv-tile-ink);border-color:transparent}
 .wg-t.hit,.wg-k.hit{background:var(--dv-hit)}
 .wg-t.near,.wg-k.near{background:var(--dv-near)}
 .wg-t.miss,.wg-k.miss{background:var(--dv-miss)}
@@ -294,7 +357,7 @@ section{padding-top:clamp(34px,5vw,64px);scroll-margin-top:3.5rem}
 .wg-k.wide{flex:1.6 1 0;font-size:.7rem}
 
 /* on this day */
-.otd{list-style:none;margin:0;padding:0}
+.otd{list-style:none;margin:0;padding:0;font-family:var(--serif)}
 .otd li{display:grid;grid-template-columns:3.4rem minmax(0,1fr);gap:.8rem;padding:.55rem 0;border-bottom:1px solid var(--rule)}
 .otd li:last-child{border-bottom:0}
 .otd .yr{font:600 1rem/1.5 var(--serif);color:var(--accent);font-variant-numeric:tabular-nums}
@@ -303,7 +366,9 @@ section{padding-top:clamp(34px,5vw,64px);scroll-margin-top:3.5rem}
 
 /* sky tonight */
 .sky{display:flex;gap:20px;align-items:flex-start;flex-wrap:wrap}
-.sky svg{flex:none;width:96px;height:96px}
+.sky-dial{flex:none;width:96px;height:96px;border-radius:50%;background:#161518;padding:8px;
+  display:inline-flex;align-items:center;justify-content:center;box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
+.sky-dial svg{display:block;width:100%;height:100%}
 .sky .moon-dark{fill:var(--dv-dark);stroke:var(--ink-2);stroke-opacity:.45;stroke-width:1}
 .sky .moon-lit{fill:var(--dv-lit)}
 .sky dl{margin:0;display:grid;grid-template-columns:max-content minmax(0,1fr);gap:.35rem 1rem;flex:1 1 14rem;min-width:0}
@@ -313,7 +378,7 @@ section{padding-top:clamp(34px,5vw,64px);scroll-margin-top:3.5rem}
 
 /* picture of the day */
 .potd{margin:0}
-.potd img{width:100%;max-height:82vh;object-fit:contain;background:var(--bg-2)}
+.potd img{width:auto;max-width:100%;max-height:75vh;margin:0 auto;object-fit:contain;background:var(--bg-2)}
 .potd figcaption{margin-top:.7rem;font:italic 1rem/1.5 var(--serif);color:var(--ink-2);max-width:46rem}
 
 footer{border-top:1px solid var(--rule);margin-top:clamp(48px,7vw,88px);
@@ -329,60 +394,103 @@ html.reader-on{overflow:hidden}
 .reader-shell{position:fixed;inset:0;z-index:95;display:none}
 .reader-shell.open{display:block}
 .rb{position:absolute;inset:0;background:rgba(20,18,14,.6)}
-.rd{position:absolute;left:50%;top:3.5vh;transform:translateX(-50%);
+.rd{--rd-fs:1.02rem;position:absolute;left:50%;top:3.5vh;transform:translateX(-50%);
   width:min(46rem,calc(100vw - 20px));max-height:93vh;display:flex;flex-direction:column;
   background:var(--bg-2);color:var(--ink);border-top:3px solid var(--ink);
   box-shadow:0 24px 64px var(--shadow)}
+.rd[data-size="sm"]{--rd-fs:.94rem}
+.rd[data-size="md"]{--rd-fs:1.02rem}
+.rd[data-size="lg"]{--rd-fs:1.16rem}
 @keyframes rdin{from{opacity:0;transform:translateX(-50%) translateY(10px)}
   to{opacity:1;transform:translateX(-50%)}}
 .reader-shell.open .rd{animation:rdin .18s ease-out}
-.rd-head{position:relative;padding:18px 30px 13px;border-bottom:1px solid var(--rule);flex:0 0 auto}
-.rd-eyebrow{font:500 .7rem/1.4 var(--sans);letter-spacing:.12em;text-transform:uppercase;color:var(--accent)}
-.rd-x{position:absolute;top:12px;right:14px;width:34px;height:34px;border:1px solid var(--rule);
-  border-radius:50%;background:transparent;color:var(--ink-2);font:400 1.15rem/1 var(--sans);cursor:pointer}
-.rd-x:hover{color:var(--ink);border-color:var(--ink)}
-.rd-title{margin:4px 34px 0 0;font-family:var(--serif);font-weight:500;line-height:1.14;
+.rd-bar{position:sticky;top:0;display:flex;align-items:center;justify-content:space-between;gap:.5rem;
+  min-height:48px;padding:.35rem .65rem .35rem 1rem;border-bottom:1px solid var(--rule);
+  flex:0 0 auto;background:var(--bg-2);z-index:4}
+.rd-bar-left{display:flex;align-items:center;gap:.65rem;min-width:0;flex:1 1 auto}
+.rd-src{font:500 .68rem/1.3 var(--sans);letter-spacing:.1em;text-transform:uppercase;color:var(--accent);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.rd-orig-head{font:500 .74rem/1.4 var(--sans);font-style:normal;letter-spacing:.02em;color:var(--accent);
+  text-decoration:none;white-space:nowrap}
+.rd-orig-head:hover{text-decoration:underline}
+.rd-bar-right{display:flex;align-items:center;gap:.2rem;flex:none}
+.rd-ctl{display:inline-flex;align-items:center;justify-content:center;min-width:1.85rem;height:1.85rem;
+  border:1px solid transparent;border-radius:8px;background:transparent;color:var(--ink-2);
+  font:500 .7rem/1 var(--sans);letter-spacing:.04em;cursor:pointer;padding:0 .35rem}
+.rd-ctl:hover:not(:disabled){color:var(--ink);border-color:var(--rule)}
+.rd-ctl:disabled{opacity:.3;cursor:default}
+.rd-ctl.rd-x{font-size:1.05rem;color:var(--ink-2)}
+.rd-ctl.rd-font{min-width:2.6rem}
+.rd-ctl.rd-arrow{font-size:1.05rem}
+.rd-prog{position:absolute;left:0;right:0;bottom:-1px;height:2px;background:transparent;pointer-events:none;overflow:hidden}
+.rd-prog span{display:block;height:100%;width:0;background:var(--accent);transition:width .1s linear}
+.rd-scroll{flex:1 1 auto;overflow:auto;overscroll-behavior:contain;
+  font-family:var(--serif);font-size:var(--rd-fs);line-height:1.72}
+.rd[data-font="sans"] .rd-scroll,.rd[data-font="sans"] .rd-scroll p,.rd[data-font="sans"] .rd-scroll li,
+.rd[data-font="sans"] .rd-scroll blockquote,.rd[data-font="sans"] .rd-scroll .tr-text,
+.rd[data-font="sans"] .rd-scroll .tr-summary,.rd[data-font="sans"] .rd-scroll .tr-fulltext{font-family:var(--sans)}
+.rd-inner{max-width:64ch;margin:0 auto;padding:22px 30px 52px}
+.rd-title{margin:4px 0 0;font-family:var(--display);font-weight:500;line-height:1.14;
   font-size:clamp(1.4rem,3.4vw,2rem);letter-spacing:-.015em;overflow-wrap:anywhere}
 .rd-by{margin-top:7px;font:italic .86rem/1.4 var(--serif);color:var(--ink-2)}
 .rd-by a{color:var(--accent)}
-.rd-head-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-top:7px}
-.rd-orig-head{font:500 .78rem/1.4 var(--sans);font-style:normal;letter-spacing:.02em;color:var(--accent);text-decoration:none}
-.rd-orig-head:hover{text-decoration:underline}
-.rd-body{flex:1 1 auto;overflow:auto;padding:22px 30px 52px;overscroll-behavior:contain;
-  font:1.02rem/1.72 var(--serif)}
-.rd-body p{margin:0 0 1.15em;overflow-wrap:anywhere;hyphens:auto}
-.rd-body h3{font-size:1.22rem;font-weight:600;margin:1.7em 0 .55em;line-height:1.25}
-.rd-body blockquote{margin:1.5em 0;padding-left:1.05em;border-left:2px solid var(--accent);
+.rd-scroll p{margin:0 0 1.15em;overflow-wrap:anywhere;hyphens:auto}
+.rd-scroll h3{font-size:1.22rem;font-weight:600;margin:1.7em 0 .55em;line-height:1.25}
+.rd-scroll blockquote{margin:1.5em 0;padding-left:1.05em;border-left:2px solid var(--accent);
   font-style:italic;color:var(--ink-2)}
-.rd-body figure.rfig{margin:1.7em 0}
-.rd-body figure.rfig img{width:100%;background:var(--ghost)}
-.rd-body figure.rfig figcaption{font:500 .76rem/1.45 var(--sans);letter-spacing:.02em;
+.rd-scroll figure.rfig{margin:1.7em 0}
+.rd-scroll figure.rfig img{width:100%;background:var(--ghost)}
+.rd-scroll figure.rfig figcaption{font:500 .76rem/1.45 var(--sans);letter-spacing:.02em;
   color:var(--ink-2);margin-top:.45em;border-top:1px solid var(--rule);padding-top:.45em}
 .rd-note{font:italic .92rem/1.55 var(--serif);color:var(--ink-2);border-top:1px solid var(--rule);
   padding-top:1em;margin:1.4em 0}
 .rd-stand{font-style:italic}
+.rd-notice{margin:1.2em 0;padding:.9rem 1rem;background:var(--surface-sunken, var(--bg));
+  border:1px solid var(--rule);border-left:3px solid var(--accent);border-radius:0 4px 4px 0;
+  font:400 .92rem/1.55 var(--sans);color:var(--ink-2)}
+.rd-notice strong{display:block;font:600 .72rem/1.4 var(--sans);letter-spacing:.12em;text-transform:uppercase;
+  color:var(--accent);margin-bottom:.25rem}
+.rd-notice p{margin:0 0 .45em;font:400 .92rem/1.5 var(--sans);color:var(--ink-2)}
+.rd-notice .rd-retry{margin-top:.35rem;font:500 .74rem/1.2 var(--sans);letter-spacing:.04em;background:var(--button);
+  color:var(--button-ink);border:1px solid transparent;border-radius:999px;padding:6px 11px;cursor:pointer}
+.rd-notice .rd-retry:hover{opacity:.9}
+.rd-notice a{color:var(--accent)}
+.rd-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;margin:2.4em 0 .4em;
+  padding-top:1rem;border-top:1px solid var(--rule)}
+.rd-nav-btn{display:flex;flex-direction:column;gap:.25rem;min-width:0;text-align:left;background:none;
+  border:1px solid var(--rule);border-radius:8px;padding:.7rem .85rem;cursor:pointer;color:var(--ink)}
+.rd-nav-btn:hover{border-color:var(--ink)}
+.rd-nav-btn.rd-nav-next{text-align:right;grid-column:2}
+.rd-nav-dir{font:500 .66rem/1.4 var(--sans);letter-spacing:.1em;text-transform:uppercase;color:var(--ink-2)}
+.rd-nav-title{font:500 .96rem/1.3 var(--serif);overflow-wrap:anywhere}
 @media (max-width:640px){
   .rd{top:0;left:0;transform:none;width:100vw;max-height:100vh;height:100dvh;border-top:0}
   .reader-shell.open .rd{animation:none}
-  .rd-head{padding:14px 18px 11px}.rd-body{padding:18px 18px 48px}
+  .rd-bar{padding:.3rem .4rem .3rem .75rem}
+  .rd-inner{padding:18px 18px 48px}
+  .rd-ctl{min-width:1.7rem;height:1.7rem}
+  .rd-ctl.rd-font{min-width:2.35rem}
+  .rd-nav{grid-template-columns:minmax(0,1fr)}
+  .rd-nav-btn.rd-nav-next{grid-column:auto}
 }
 
 /* ── Daily Marrow+: account bar, article status, podcasts, transcripts ── */
 [hidden]{display:none!important}
-.bar-right{flex-wrap:wrap;justify-content:flex-end}
 .bar-right .linkish{font:500 .86rem/1.1 var(--sans);color:var(--ink-2);background:none;border:0;cursor:pointer;padding:0}
 .bar-right .linkish:hover{color:var(--ink);text-decoration:underline}
 .acct{display:inline-flex;align-items:center;gap:7px;min-width:0;max-width:16rem;font:500 .86rem/1.1 var(--sans)}
 .acct-who{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.acct-role{font-size:.64rem;letter-spacing:.1em;text-transform:uppercase;color:var(--accent);border:1px solid var(--accent);border-radius:999px;padding:2px 7px}
-@media (max-width:760px){header.bar{flex-wrap:wrap;gap:12px}.bar-right{gap:10px}.acct{max-width:11rem}}
+.acct-role{font-size:.72rem;letter-spacing:.08em;font-variant:small-caps;text-transform:none;color:var(--accent);border:1px solid var(--accent);border-radius:999px;padding:2px 7px}
+@media (max-width:760px){.bar-right{gap:10px}.acct{max-width:11rem}}
 
-.status-pill{display:inline-flex;align-items:center;gap:.25rem;border:1px solid var(--rule);border-radius:999px;
-  padding:2px 8px;font:500 .64rem/1.4 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2);white-space:nowrap}
-.status-pill.st-full{border-color:var(--accent);color:var(--accent)}
-.status-pill.st-pending{border-style:dashed;color:var(--accent)}
-.status-pill.st-paywalled,.status-pill.st-blocked{color:var(--bad, #a3301f);border-color:currentColor}
-.read-time{font:500 .68rem/1.4 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2);white-space:nowrap}
+.status-pill{display:inline-flex;align-items:center;gap:.25rem;border:0;border-radius:4px;
+  padding:2px 6px;background:var(--surface-sunken);font:500 .64rem/1.4 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2);white-space:nowrap}
+.status-pill.st-full{background:transparent;padding:0;color:var(--ink-2)}
+.status-pill.st-pending{background:var(--warn-bg);color:var(--warn)}
+.status-pill.st-summary{color:var(--ink-2)}
+.status-pill.st-warn{background:var(--warn-bg);color:var(--warn)}
+.status-pill.st-paywalled,.status-pill.st-blocked{background:var(--bad-bg);color:var(--bad)}
+.read-time{font:500 .68rem/1.4 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2);white-space:nowrap;font-variant-numeric:tabular-nums}
 .card-info{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-top:.55rem}
 .np .np-info{display:flex;flex-wrap:wrap;gap:5px 8px;align-items:center;margin-top:.45rem}
 @media (max-width:640px){.card .card-info{grid-column:2}}
@@ -394,16 +502,31 @@ html.reader-on{overflow:hidden}
 .pod-top{display:flex;align-items:baseline;justify-content:space-between;gap:.7rem;flex-wrap:wrap}
 .pod-top .eyebrow{margin-bottom:0}
 .pod-duration{font:500 .68rem/1.4 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--accent);
-  border:1px solid var(--accent);border-radius:999px;padding:2px 8px;white-space:nowrap}
-.pod-title{font-family:var(--serif);font-weight:500;font-size:1.38rem;line-height:1.18;letter-spacing:-.01em;overflow-wrap:anywhere}
+  border:1px solid var(--accent);border-radius:999px;padding:2px 8px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.pod-title{font-family:var(--display);font-weight:500;font-size:1.38rem;line-height:1.18;letter-spacing:-.01em;overflow-wrap:anywhere;margin:0}
+.pod-title-link{font:inherit;color:inherit;text-align:left;background:none;border:0;padding:0;cursor:pointer;
+  text-decoration:none;overflow-wrap:anywhere}
+.pod-title-link:hover{color:var(--accent);text-decoration:underline;text-underline-offset:.18em}
 .pod-meta{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin-top:0}
 .pod-abs-line{margin:0}
 .pod-abs{display:inline-flex;align-items:center;gap:.35rem;font:500 .92rem/1.2 var(--sans);
   background:var(--button);color:var(--button-ink);text-decoration:none;border-radius:999px;padding:8px 14px}
 .pod-abs:hover{opacity:.9}
-.pod-summary{font:italic 1.02rem/1.55 var(--serif);color:var(--ink-2);overflow-wrap:anywhere}
+.pod-summary{font:italic 1.02rem/1.55 var(--serif);color:var(--ink-2);overflow-wrap:anywhere;
+  display:-webkit-box;-webkit-line-clamp:4;line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.pod-cta-outline{background:transparent;color:var(--ink);border:1px solid var(--ink);text-decoration:none}
+.pod-cta-outline:hover{border-color:var(--accent);color:var(--accent)}
+.pod-cta-ghost{font:500 .86rem/1.2 var(--sans);color:var(--ink-2);background:none;border:1px solid transparent;
+  border-radius:999px;padding:8px 10px;cursor:pointer;text-decoration:underline;text-underline-offset:.16em}
+.pod-cta-ghost:hover{color:var(--ink)}
+.pod-admin-hint{margin:.1rem 0 0;padding:.55rem .7rem;border:1px dashed var(--rule);border-radius:6px;
+  background:var(--surface-sunken, var(--bg));font:400 .78rem/1.45 var(--sans);color:var(--ink-2);overflow-wrap:anywhere}
+.pod-admin-hint strong{color:var(--ink);font-weight:600}
+.pod-admin-hint a{color:var(--accent)}
+.pod-admin-err{display:block;margin-top:.2rem;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.72rem;color:var(--ink-2)}
+.pod-takeaways ul{max-height:calc(3 * 1.5em + .4rem);overflow:hidden}
 .pod-takeaways h4,.pod-moments summary{font:500 .72rem/1.4 var(--sans);letter-spacing:.12em;text-transform:uppercase;color:var(--ink-2);margin:0 0 .35rem}
-.pod-takeaways ul{margin:0;padding-left:1.15rem;font:1rem/1.5 var(--serif)}
+.pod-takeaways ul{margin:0;padding-left:1.15rem;font:1rem/1.5 var(--serif);font-variant-numeric:tabular-nums}
 .pod-takeaways li{margin:.2rem 0;overflow-wrap:anywhere}
 .pod-moments{border-top:1px solid var(--rule);padding-top:.65rem}
 .pod-moments summary{cursor:pointer;color:var(--ink);list-style:none;display:flex;align-items:center;gap:.5rem}
@@ -429,76 +552,126 @@ html.reader-on{overflow:hidden}
 .rd-provenance{font:500 .68rem/1.5 var(--sans);letter-spacing:.1em;text-transform:uppercase;color:var(--ink-2);
   border-bottom:1px solid var(--rule);padding-bottom:.7em;margin:0 0 1.2em}
 .rd-orig{font:500 .86rem/1.4 var(--sans);font-style:normal}
-.tr-summary{font:italic 1.06rem/1.6 var(--serif);margin-bottom:1.1em;overflow-wrap:anywhere}
+.tr-briefing{margin:0 0 1.4em;padding-bottom:.3em;border-bottom:1px solid var(--rule)}
+.tr-transcript{margin-top:.2em}
+.tr-summary{font-family:var(--serif);font-style:italic;font-size:calc(var(--rd-fs,1.02rem) * 1.04);line-height:1.6;margin-bottom:1.1em;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .tr-takeaways,.tr-highlights{margin:0 0 1.2em;padding:0;border-top:1px solid var(--rule);padding-top:.8em}
 .tr-takeaways h3,.tr-highlights h3{font:500 .7rem/1.4 var(--sans);letter-spacing:.12em;text-transform:uppercase;color:var(--ink-2);margin:0 0 .45em}
-.tr-takeaways ul{margin:0;padding-left:1.15rem;font:1rem/1.55 var(--serif)}
+.tr-takeaways ul{margin:0;padding-left:1.15rem;font-family:var(--serif);font-size:var(--rd-fs,1.02rem);line-height:1.55}
 .tr-takeaways li{margin:.25rem 0;overflow-wrap:anywhere}
 .tr-highlights ol{list-style:none;margin:0;padding:0;display:grid;gap:.55rem}
+.tr-moments{margin:0 0 1.1em;border-top:1px solid var(--rule);padding-top:.7em}
+.tr-moments summary{font:500 .7rem/1.4 var(--sans);letter-spacing:.12em;text-transform:uppercase;color:var(--ink);cursor:pointer;
+  list-style:none;display:flex;align-items:center;gap:.5rem}
+.tr-moments summary::-webkit-details-marker{display:none}
+.tr-moments summary::before{content:'+';display:inline-flex;align-items:center;justify-content:center;width:1.15rem;height:1.15rem;
+  border:1px solid var(--rule);border-radius:50%;font-size:.9rem;line-height:1}
+.tr-moments[open] summary::before{content:'−'}
+.tr-moments ol{margin:.7rem 0 0}
 .tr-highlight{border-left:2px solid var(--rule);padding-left:.75rem;overflow-wrap:anywhere}
 .tr-highlight-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:.35rem .55rem}
 .tr-highlight-title{font:600 .98rem/1.3 var(--serif)}
 .tr-highlight p{font-size:.9rem;color:var(--ink-2);margin-top:.2rem}
-.tr-tools{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .8rem;position:sticky;top:-22px;z-index:2;background:var(--bg-2);
-  border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);padding:.7rem 0;margin:0 0 .8rem}
-.tr-search-label{font:500 .68rem/1.4 var(--sans);letter-spacing:.12em;text-transform:uppercase;color:var(--ink-2)}
-.tr-tools input[type=search]{flex:1 1 12rem;min-width:0;font:400 .92rem/1.3 var(--sans);color:var(--ink);background:var(--bg);
-  border:1px solid var(--rule);border-radius:8px;padding:.45rem .6rem}
+.tr-jump{font:500 .66rem/1.4 var(--sans);letter-spacing:.06em;text-transform:uppercase;background:none;border:1px solid var(--rule);
+  border-radius:999px;color:var(--ink-2);cursor:pointer;padding:1px 7px}
+.tr-jump:hover{color:var(--ink);border-color:var(--ink)}
+.tr-tools{display:flex;flex-wrap:wrap;align-items:center;gap:.45rem .55rem;position:sticky;top:0;z-index:3;background:var(--bg-2);
+  border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);padding:.65rem 0;margin:0 0 .8rem;
+  box-shadow:0 8px 14px -14px var(--shadow)}
+.tr-search-label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.tr-search-wrap{position:relative;display:flex;align-items:center;flex:1 1 12rem;min-width:0}
+.tr-tools input[type=search]{flex:1 1 12rem;width:100%;min-width:0;font:400 .92rem/1.3 var(--sans);color:var(--ink);background:var(--bg);
+  border:1px solid var(--rule);border-radius:8px;padding:.45rem 1.9rem .45rem .6rem}
 .tr-tools input[type=search]:focus{outline:none;border-color:var(--ink)}
+.tr-clear{position:absolute;right:.25rem;top:50%;transform:translateY(-50%);width:1.45rem;height:1.45rem;
+  border:0;border-radius:50%;background:transparent;color:var(--ink-2);font:400 1rem/1 var(--sans);cursor:pointer;padding:0}
+.tr-clear:hover{color:var(--ink);background:var(--rule)}
 .tr-tools .tr-step{font:500 .68rem/1.4 var(--sans);letter-spacing:.06em;text-transform:uppercase;background:none;
-  border:1px solid var(--rule);border-radius:999px;color:var(--ink-2);cursor:pointer;padding:3px 9px}
+  border:1px solid var(--rule);border-radius:999px;color:var(--ink-2);cursor:pointer;padding:3px 9px;white-space:nowrap}
 .tr-tools .tr-step:hover:not(:disabled){color:var(--ink);border-color:var(--ink)}
 .tr-tools .tr-step:disabled{opacity:.4;cursor:default}
-.tr-count{font:italic .82rem/1.4 var(--serif);color:var(--ink-2)}
+.tr-tools .tr-step.tr-toggle[aria-pressed="true"]{background:var(--ink);color:var(--bg-2);border-color:var(--ink)}
+.tr-count{font:italic .82rem/1.4 var(--serif);color:var(--ink-2);font-variant-numeric:tabular-nums;white-space:nowrap}
 .tr-text mark.tr-current{background:rgba(218,165,32,.75);color:inherit;box-shadow:0 0 0 1px var(--accent)}
 .tr-list{display:grid;gap:.15rem}
-.tr-seg{display:grid;grid-template-columns:4.2rem minmax(0,1fr);gap:.65rem;padding:.45rem .35rem;border-radius:6px;align-items:start}
-.tr-seg:hover{background:rgba(125,99,32,.07)}
-.tr-seg.tr-focus{background:rgba(218,165,32,.24);box-shadow:inset 2px 0 0 var(--accent)}
-.tr-time{font:600 .78rem/1.5 var(--sans);font-variant-numeric:tabular-nums;color:var(--accent);text-decoration:none;
+.tr-seg{display:grid;grid-template-columns:minmax(4.2rem,auto) minmax(0,1fr);gap:.65rem;padding:.45rem .35rem;border-radius:6px;align-items:start}
+.tr-seg:hover{background:var(--sdk-near,rgba(125,99,32,.07))}
+.tr-seg.tr-focus{background:var(--sdk-sel,rgba(218,165,32,.24));box-shadow:inset 2px 0 0 var(--accent)}
+.tr-gutter{display:flex;align-items:center;gap:.28rem;white-space:nowrap;min-width:0}
+.tr-anchor,.tr-time{font:600 .78rem/1.5 var(--sans);font-variant-numeric:tabular-nums;color:var(--accent);text-decoration:none;
   background:none;border:0;padding:0;text-align:left;cursor:pointer;white-space:nowrap}
-.tr-time:hover{text-decoration:underline}
-.tr-text{font:1rem/1.55 var(--serif);overflow-wrap:anywhere}
+.tr-anchor:hover,.tr-time:hover{text-decoration:underline}
+.tr-abs-jump{display:inline-flex;align-items:center;justify-content:center;width:1.25rem;height:1.25rem;flex:none;
+  border:1px solid var(--rule);border-radius:50%;font:500 .72rem/1 var(--sans);color:var(--ink-2);text-decoration:none;
+  opacity:1;visibility:visible}
+.tr-abs-jump:hover{color:var(--ink);border-color:var(--ink)}
+.tr-text{font-family:var(--serif);font-size:var(--rd-fs,1.02rem);line-height:1.55;overflow-wrap:anywhere}
 .tr-text mark{background:rgba(218,165,32,.38);color:inherit;padding:0 .08em;border-radius:2px}
+.tr-tick{display:flex;align-items:center;gap:.6rem;margin:.75rem 0 .25rem;font:500 .64rem/1.4 var(--sans);
+  letter-spacing:.1em;text-transform:uppercase;color:var(--ink-2)}
+.tr-tick::after{content:'';flex:1 1 auto;border-top:1px dashed var(--rule)}
+.tr-top{display:inline-flex;align-items:center;gap:.35rem;margin:1.4em 0 .2em;font:500 .72rem/1.4 var(--sans);
+  letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2);background:none;border:1px solid var(--rule);
+  border-radius:999px;padding:5px 11px;cursor:pointer}
+.tr-top:hover{color:var(--ink);border-color:var(--ink)}
 .tr-pending{border-left:3px solid var(--accent);padding:.8rem 1rem;background:var(--bg);margin:0 0 1em}
 .tr-pending strong{display:block;font:600 .72rem/1.4 var(--sans);letter-spacing:.12em;text-transform:uppercase;color:var(--accent);margin-bottom:.25rem}
-.tr-fulltext{font:1rem/1.65 var(--serif);white-space:pre-wrap;overflow-wrap:anywhere}
-.ed-health{margin:.35rem 0 0;padding:.45rem 0 .1rem;font:500 .76rem/1.45 var(--sans);color:var(--ink-2);
-  display:flex;flex-wrap:wrap;align-items:baseline;gap:.35rem 1rem}
-.ed-health .eh-line{display:flex;flex-wrap:wrap;gap:.25rem .9rem;align-items:baseline}
-.ed-health .eh-item{white-space:nowrap}
-.ed-health .eh-pending{color:var(--accent)}
-.ed-health .eh-failed{color:var(--bad,#a3301f)}
-.ed-health details summary{cursor:pointer;list-style:none;text-decoration:underline;text-decoration-style:dotted}
-.ed-health details summary::-webkit-details-marker{display:none}
-.ed-health details ul{margin:.35rem 0 0;padding-left:1.1rem;font:italic .86rem/1.45 var(--serif);color:var(--ink-2)}
-.ed-health details li{overflow-wrap:anywhere}
-.back-top{position:fixed;right:18px;bottom:18px;z-index:40;display:none;align-items:center;gap:.35rem;
+.tr-fulltext{font-family:var(--serif);font-size:var(--rd-fs,1.02rem);line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}
+/* ── quiet edition bar (replaces raw extraction telemetry) ── */
+.ed-bar{margin:.35rem 0 0;padding:.4rem 0 .1rem;font:500 .76rem/1.45 var(--sans);color:var(--ink-2);
+  display:flex;align-items:center;justify-content:space-between;gap:.4rem 1rem;flex-wrap:wrap}
+.ed-bar .eb-left{display:flex;flex-wrap:wrap;gap:.25rem .9rem;align-items:baseline;min-width:0}
+.ed-bar .eb-sum{color:var(--ink);font-weight:600}
+.ed-bar .eb-item{white-space:nowrap}
+.ed-bar .eb-quiet{color:var(--ink-2)}
+.ed-bar .eb-pending{color:var(--accent)}
+.ed-bar .eb-right{display:flex;flex-wrap:wrap;gap:.35rem .6rem;align-items:center}
+.ed-bar .eb-toggle{font:500 .68rem/1.4 var(--sans);letter-spacing:.06em;text-transform:uppercase;
+  background:var(--bg-2);color:var(--ink-2);border:1px solid var(--rule);border-radius:999px;
+  padding:3px 10px;cursor:pointer;white-space:nowrap}
+.ed-bar .eb-toggle:hover{color:var(--ink);border-color:var(--ink)}
+.ed-bar .eb-toggle[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.ed-bar .eh-errors{font:500 .72rem/1.45 var(--sans);color:var(--ink-2)}
+.ed-bar .eh-errors summary{cursor:pointer;list-style:none;text-decoration:underline;text-decoration-style:dotted;white-space:nowrap}
+.ed-bar .eh-errors summary::-webkit-details-marker{display:none}
+.ed-bar .eh-errors ul{margin:.35rem 0 0;padding-left:1.1rem;font:italic .86rem/1.45 var(--serif);color:var(--ink-2)}
+.ed-bar .eh-errors li{overflow-wrap:anywhere}
+.back-top{position:fixed;right:14px;bottom:max(14px,env(safe-area-inset-bottom));z-index:30;display:none;align-items:center;gap:.3rem;
   border:1px solid var(--rule);background:var(--bg-2);color:var(--ink-2);border-radius:999px;
-  padding:8px 13px;font:500 .76rem/1 var(--sans);letter-spacing:.06em;text-transform:uppercase;cursor:pointer;
+  padding:6px 10px;font:500 .68rem/1 var(--sans);letter-spacing:.06em;text-transform:uppercase;cursor:pointer;
   box-shadow:0 6px 18px -8px var(--shadow)}
 .back-top.show{display:inline-flex}
 .back-top:hover{color:var(--ink);border-color:var(--ink)}
-@media (max-width:640px){.tr-seg{grid-template-columns:3.3rem minmax(0,1fr);gap:.45rem}.tr-tools{top:-18px}}
+@media (max-width:640px){
+  .tr-seg{grid-template-columns:minmax(4.1rem,auto) minmax(0,1fr);gap:.45rem}
+  .back-top{right:10px;bottom:max(10px,env(safe-area-inset-bottom));padding:5px 9px;font-size:.64rem}
+  .pod-grid{gap:22px}
+}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <header class="bar">
-    <a class="brand" href="/" aria-label="Daily Marrow+">Daily <span class="sub">Marrow+</span></a>
-    <div class="bar-right">
-      <span class="acct" id="acct" hidden><span class="acct-who" id="acctWho"></span><span class="acct-role" id="acctRole"></span></span>
-      <a href="/settings">Settings</a>
-      <button class="button small" id="refreshBtn" type="button">Refresh</button>
-      <button class="linkish" id="logoutBtn" type="button" hidden>Logout</button>
-      <button class="theme-toggle" id="themeBtn" type="button" aria-label="Switch between the day and night editions">
-        <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
-          <path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/>
-        </svg>
-        <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
-          <circle cx="12" cy="12" r="4.2"/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4 17 7M7 17l-1.6 1.6"/>
-        </svg>
-      </button>
+  <header class="masthead">
+    <div class="masthead-rail">
+      <div class="rail-left">
+        <span class="acct" id="acct" hidden><span class="acct-who" id="acctWho"></span><span class="acct-role" id="acctRole"></span></span>
+      </div>
+      <nav class="bar-right" aria-label="Edition controls">
+        <a href="/settings">Settings</a>
+        <button class="button small" id="refreshBtn" type="button">Refresh</button>
+        <button class="linkish" id="logoutBtn" type="button" hidden>Logout</button>
+        <button class="theme-toggle" id="themeBtn" type="button" aria-label="Switch between the day and night editions">
+          <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+            <path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/>
+          </svg>
+          <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+            <circle cx="12" cy="12" r="4.2"/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4 17 7M7 17l-1.6 1.6"/>
+          </svg>
+        </button>
+      </nav>
+    </div>
+    <div class="masthead-plate">
+      <a class="brand" href="/" aria-label="Daily Marrow+">Daily <span class="sub">Marrow+</span></a>
     </div>
   </header>
 
@@ -507,7 +680,7 @@ html.reader-on{overflow:hidden}
     <span class="mid" id="mdate">&mdash;</span>
     <span id="mupdated">&mdash;</span>
   </div>
-  <div class="ed-health" id="edHealth" hidden></div>
+  <div class="ed-bar" id="edBar" hidden></div>
 
   <section class="wx" id="wx" aria-label="Weather" hidden></section>
 
@@ -532,15 +705,29 @@ html.reader-on{overflow:hidden}
 
 <div class="reader-shell" id="reader" hidden>
   <div class="rb" id="rbDro"></div>
-  <aside class="rd" role="dialog" aria-modal="true" aria-labelledby="rdTitle">
-    <div class="rd-head">
-      <button class="rd-x" id="rdX" type="button" aria-label="Close the story">&times;</button>
-      <div class="rd-eyebrow" id="rdSrc"></div>
-      <h2 class="rd-title" id="rdTitle"></h2>
-      <div class="rd-by" id="rdBy"></div>
-      <div class="rd-head-meta"><a class="rd-orig-head" id="rdOrigHead" href="#" target="_blank" rel="noopener" hidden>Open original ↗</a></div>
+  <aside class="rd" role="dialog" aria-modal="true" aria-labelledby="rdTitle" data-font="serif" data-size="md">
+    <div class="rd-bar">
+      <div class="rd-bar-left">
+        <span class="rd-src" id="rdSrc"></span>
+        <a class="rd-orig-head" id="rdOrigHead" href="#" target="_blank" rel="noopener" hidden>Open original ↗</a>
+      </div>
+      <div class="rd-bar-right">
+        <button class="rd-ctl rd-font" id="rdFont" type="button" aria-label="Toggle reading font" aria-pressed="false">Serif</button>
+        <button class="rd-ctl" id="rdSmaller" type="button" aria-label="Decrease text size">A−</button>
+        <button class="rd-ctl" id="rdBigger" type="button" aria-label="Increase text size">A+</button>
+        <button class="rd-ctl rd-arrow" id="rdPrev" type="button" aria-label="Previous story in desk" disabled>‹</button>
+        <button class="rd-ctl rd-arrow" id="rdNext" type="button" aria-label="Next story in desk" disabled>›</button>
+        <button class="rd-ctl rd-x" id="rdX" type="button" aria-label="Close the story">&times;</button>
+      </div>
+      <div class="rd-prog" aria-hidden="true"><span id="rdProg"></span></div>
     </div>
-    <div class="rd-body" id="rdBody"></div>
+    <div class="rd-scroll" id="rdBody">
+      <div class="rd-inner">
+        <h2 class="rd-title" id="rdTitle"></h2>
+        <div class="rd-by" id="rdBy"></div>
+        <div id="rdContent"></div>
+      </div>
+    </div>
   </aside>
 </div>
 
@@ -613,6 +800,23 @@ html.reader-on{overflow:hidden}
     var doc = new DOMParser().parseFromString(String(html), 'text/html');
     [].slice.call(doc.body.childNodes).forEach(function(n){ el.appendChild(document.importNode(n, true)); });
   }
+
+  /* front-page UX state (kept in this browser only) */
+  var hideGated = false;
+  try { hideGated = localStorage.getItem('dm-hide-gated') === '1'; } catch (e) {}
+  var collapsedSecs = {};
+  try {
+    var _cs = JSON.parse(localStorage.getItem('dm-collapsed-secs') || '[]');
+    if (Array.isArray(_cs)) _cs.forEach(function(id){ collapsedSecs[id] = 1; });
+  } catch (e) {}
+  var RD_DESK_NAV = {};
+  var POD_UI_STATE = {};
+  var rdFont = 'serif', rdSize = 'md';
+  try {
+    if (localStorage.getItem('dm-rd-font') === 'sans') rdFont = 'sans';
+    var _sz = localStorage.getItem('dm-rd-size');
+    if (_sz === 'sm' || _sz === 'md' || _sz === 'lg') rdSize = _sz;
+  } catch (e) {}
   function rel(ts){
     if(!ts) return '';
     var s = Math.max(0,(Date.now()/1000) - ts);
@@ -664,8 +868,34 @@ html.reader-on{overflow:hidden}
     var t = rel(it && it.ts);
     return t ? '<span class="read-time">' + esc(t) + ' ago</span>' : '';
   }
+  function isGatedArticle(it){
+    var st = it && it.sidecar && it.sidecar.status;
+    return st === 'paywalled' || st === 'blocked';
+  }
+  function isReadableArticle(it){
+    return !!(it && it.sidecar && it.sidecar.status === 'ok');
+  }
+  function readerFalseTag(it){
+    if (!it || it.reader !== false) return '';
+    var u = safeHttp(it.canonical_url) || '';
+    var watch = /(youtube\.com|youtu\.be|vimeo\.com)/i.test(u) || it.kind === 'video';
+    return '<span class="ext-tag">' + (watch ? 'Watch \u2197' : 'External \u2197') + '</span>';
+  }
+  function partitionArticles(articles){
+    var list = (articles || []).slice();
+    if (hideGated) list = list.filter(function(it){ return !isGatedArticle(it); });
+    function rank(it){
+      var img = !!it.image, gated = isGatedArticle(it), readable = isReadableArticle(it);
+      if (gated) return img ? 5 : 4;
+      if (readable) return img ? 0 : 1;
+      return img ? 2 : 3;
+    }
+    return list.map(function(it, i){ return {it: it, i: i}; })
+      .sort(function(a, b){ var d = rank(a.it) - rank(b.it); return d || (a.i - b.i); })
+      .map(function(x){ return x.it; });
+  }
   function articleInfo(it){
-    var h = articleBadge(it) + publishedSpan(it) + readTimeSpan(it);
+    var h = readerFalseTag(it) + articleBadge(it) + publishedSpan(it) + readTimeSpan(it);
     return h ? '<div class="card-info">' + h + '</div>' : '';
   }
   function meta(it){
@@ -711,12 +941,19 @@ html.reader-on{overflow:hidden}
 
   function lead(sec, it){
     var u = safeHttp(it.canonical_url) || '#';
-    return '<section class="lead"><div>'
+    var noImg = !it.image;
+    var cap = it.image_caption || (it.source ? 'Photo \u00b7 ' + it.source : '');
+    var badge = articleBadge(it);
+    var h = '<section class="lead' + (noImg ? ' lead--noimg' : '') + '" id="lead-story"><div>'
       + '<span class="eyebrow">' + esc(sec.title) + ' &middot; lead story</span>'
       + '<a class="t" href="' + esc(u) + '" target="_blank" rel="noopener">' + esc(it.title) + '</a>'
       + (it.summary ? '<p class="standfirst">' + esc(it.summary) + '</p>' : '')
-      + meta(it) + articleInfo(it)
-      + '</div><div>' + pic(it.image, '', 'Screened as a halftone \u00b7 ' + (it.source || ''), true) + '</div></section>';
+      + meta(it)
+      + (readerFalseTag(it) ? '<div class="lead-ext">' + readerFalseTag(it) + '</div>' : '')
+      + (badge ? '<div class="card-info lead-status">' + badge + '</div>' : '')
+      + '</div>';
+    if (!noImg) h += '<div>' + pic(it.image, '', cap, true) + '</div>';
+    return h + '</section>';
   }
 
   function cards(items){
@@ -724,7 +961,7 @@ html.reader-on{overflow:hidden}
     items.forEach(function(it){
       var u = safeHttp(it.canonical_url) || '#';
       h += '<a class="card" href="' + esc(u) + '" target="_blank" rel="noopener">'
-        + pic(it.image, '', '', false)
+        + (it.image ? pic(it.image, '', '', false) : '')
         + '<span class="eyebrow tight">' + esc(it.source) + '</span>'
         + '<span class="t">' + esc(it.title) + '</span>'
         + (it.summary ? '<span class="blurb">' + esc(it.summary) + '</span>' : '')
@@ -734,29 +971,124 @@ html.reader-on{overflow:hidden}
     return h + '</div>';
   }
 
-  function columns(items){
-    var h = '<div class="newsprint">';
-    items.forEach(function(it){
+  function columns(items, deskTitle){
+    deskTitle = deskTitle || 'this desk';
+    function npHtml(it){
       var u = safeHttp(it.canonical_url) || '#';
-      var badge = articleBadge(it), pub = publishedSpan(it), rt = readTimeSpan(it);
-      h += '<a class="np" href="' + esc(u) + '" target="_blank" rel="noopener">'
+      var badge = articleBadge(it), pub = publishedSpan(it), rt = readTimeSpan(it), ext = readerFalseTag(it);
+      return '<a class="np" href="' + esc(u) + '" target="_blank" rel="noopener">'
         + '<span class="src">' + esc(it.source) + '</span>'
         + '<span class="t">' + esc(it.title) + '</span>'
         + (it.summary ? '<span class="blurb">' + esc(it.summary) + '</span>' : '')
-        + ((badge || pub || rt) ? '<span class="np-info">' + badge + pub + rt + '</span>' : '')
+        + ((ext || badge || pub || rt) ? '<span class="np-info">' + ext + badge + pub + rt + '</span>' : '')
         + '</a>';
-    });
+    }
+    var first = items, rest = [];
+    if (items.length > 6) { first = items.slice(0, 6); rest = items.slice(6); }
+    var h = '<div class="newsprint">';
+    first.forEach(function(it){ h += npHtml(it); });
+    if (rest.length) {
+      h += '<div class="np-more" hidden>';
+      rest.forEach(function(it){ h += npHtml(it); });
+      h += '</div></div>';
+      h += '<button class="np-more-btn" type="button" data-np-more="' + rest.length + '" data-np-desk="' + esc(deskTitle) + '" aria-expanded="false">Show ' + rest.length + ' more in ' + esc(deskTitle) + '</button>';
+      return h;
+    }
     return h + '</div>';
   }
 
   /* ── Podcasts: episode cards with key moments and transcript modal ── */
   var PODS = {}, podSeq = 0;
-  function podcastStatus(it){
-    var st = it && it.sidecar && it.sidecar.status;
-    if (st === 'ok') return {label:'Transcript ready', cls:'full'};
-    if (st === 'missing_audio') return {label:'Transcript pending', cls:'pending', note:'Audio file unavailable' };
-    if (st === 'error') return {label:'Transcript pending', cls:'pending', note:'Transcription retrying' };
-    return {label:'Transcript pending', cls:'pending'};
+  function podFirst(){
+    for (var i = 0; i < arguments.length; i++) {
+      var v = arguments[i];
+      if (v !== undefined && v !== null && v !== '') return v;
+    }
+    return undefined;
+  }
+  function podMetaInfo(it, full){
+    var sc = (it && it.sidecar) || {};
+    var f = full || {};
+    var tr = f.transcription || {};
+    var dg = f.digest || {};
+    var abs = f.abs || (it && it.abs) || {};
+    var asr = podFirst(sc.asr_configured, tr.asr_configured, f.asr_configured);
+    if (asr === undefined && (sc.asr_model || tr.model)) asr = true;
+    return {
+      status: podFirst(tr.status, sc.status, f.status, it && it.status, '') || '',
+      statusDetail: podFirst(sc.status_detail, tr.status_detail, f.status_detail, dg.status_detail, '') || '',
+      missingReason: podFirst(sc.missing_reason, tr.missing_reason, f.missing_reason, dg.missing_reason, '') || '',
+      asrConfigured: asr,
+      timestampsEstimated: podFirst(sc.timestamps_estimated, tr.timestamps_estimated, f.timestamps_estimated, false),
+      language: podFirst(sc.language, tr.language, f.language, dg.language, '') || '',
+      summarySource: podFirst(sc.summary_source, dg.summary_source, f.summary_source, dg.model, '') || '',
+      lastError: podFirst(sc.last_error, tr.last_error, f.last_error, dg.last_error, '') || '',
+      absTitle: abs.show_title || ''
+    };
+  }
+  function podcastStatus(it, full){
+    var info = podMetaInfo(it, full);
+    var st = info.status || '';
+    var reason = info.missingReason || info.statusDetail || '';
+    if (st === 'ok') return {label:'Transcript ready', cls:'full', tone:'ok', info:info};
+    if (st === 'pending') {
+      if (info.asrConfigured === false) return {label:'Show notes', cls:'summary', tone:'notes', info:info, reason:reason};
+      return {label:'Transcribing', cls:'pending', tone:'pending', info:info, reason:reason};
+    }
+    if (st === 'unconfigured') return {label:'Show notes', cls:'summary', tone:'notes', info:info, reason:reason};
+    if (st === 'missing_audio') {
+      if (reason === 'prefix_mismatch') return {label:'Audio unmapped', cls:'warn', tone:'warn', info:info, reason:reason};
+      if (reason === 'mount_unavailable' || reason === 'file_not_on_mount') return {label:'Audio unavailable', cls:'warn', tone:'warn', info:info, reason:reason};
+      return {label:'Show notes', cls:'summary', tone:'notes', info:info, reason:reason};
+    }
+    if (st === 'too_large') return {label:'Over size limit', cls:'warn', tone:'warn', info:info, reason:reason};
+    if (st === 'failed' || st === 'failure') return {label:'Transcript unavailable', cls:'warn', tone:'warn', info:info, reason:reason};
+    if (st === 'error') return {label:'Retrying', cls:'pending', tone:'pending', info:info, reason:reason};
+    return {label:'Show notes', cls:'summary', tone:'notes', info:info, reason:reason};
+  }
+  function podcastTally(items){
+    var ready = 0, notes = 0, transcribing = 0, warn = 0;
+    (items || []).forEach(function(it){
+      var s = podcastStatus(it);
+      if (s.label === 'Transcript ready') ready++;
+      else if (s.label === 'Transcribing' || s.label === 'Retrying') transcribing++;
+      else if (s.label === 'Show notes') notes++;
+      else warn++;
+    });
+    var bits = [];
+    if (ready) bits.push(ready + ' transcript' + (ready === 1 ? '' : 's') + ' ready');
+    if (transcribing) bits.push(transcribing + ' transcribing');
+    if (notes) bits.push(notes + ' show notes');
+    if (warn) bits.push(warn + ' audio notice' + (warn === 1 ? '' : 's'));
+    return bits.join(' \u00b7 ');
+  }
+  function isAdminUser(){ return !!(ME && ME.user && ME.user.role === 'admin'); }
+  function podAdminHint(it, full){
+    if (!isAdminUser()) return '';
+    var status = podcastStatus(it, full);
+    var info = status.info || podMetaInfo(it, full);
+    var st = info.status || '';
+    var reason = info.missingReason || info.statusDetail || '';
+    if (st !== 'missing_audio' && st !== 'unconfigured' && !(st === 'pending' && info.asrConfigured === false)) return '';
+    var msg = '', href = '/settings#system', linkText = 'System settings';
+    if (st === 'unconfigured' || (st === 'pending' && info.asrConfigured === false)) {
+      msg = 'Transcription is not configured (no ASR endpoint or API key), so only show notes are available. Configure ASR in System settings.';
+      href = '/settings#system';
+    } else if (reason === 'prefix_mismatch') {
+      msg = 'The Audiobookshelf library path prefix does not match the mounted podcast folder, so episode audio could not be mapped. Check the path prefix in System settings.';
+    } else if (reason === 'mount_unavailable') {
+      msg = 'The podcast audio mount is unavailable, so the episode file could not be opened. Check the mount in System settings.';
+    } else if (reason === 'file_not_on_mount') {
+      msg = 'The episode audio file is not present on the mounted podcast volume. Check the mount in System settings.';
+    } else if (reason === 'no_audio_path') {
+      msg = 'No podcast audio path is configured for this episode. Set the podcast audio path in Podcast settings.';
+      href = '/settings#podcasts'; linkText = 'Podcast settings';
+    } else {
+      msg = 'The episode audio could not be mapped to a mounted file. Check podcast paths in System settings.';
+    }
+    var err = info.lastError ? ' <span class="pod-admin-err">' + esc(String(info.lastError)) + '</span>' : '';
+    return '<p class="pod-admin-hint" role="note"><strong>Admin:</strong> ' + esc(msg) + err +
+      ' <a href="' + href + '">' + linkText + ' \u2197</a></p>';
   }
   function highlightMomentHtml(it, key, h){
     var ts = h.timestamp_label || fmtTimestamp(h.start_sec);
@@ -769,38 +1101,45 @@ html.reader-on{overflow:hidden}
     if (h.title) out += '<span class="pod-moment-title">' + esc(h.title) + '</span>';
     out += '</div>';
     if (h.summary) out += '<p>' + esc(h.summary) + '</p>';
-    if (h.quote) out += '<blockquote class="pod-quote">' + esc(h.quote) + '</blockquote>';
     return out + '</li>';
   }
   function podcastCard(it){
     var key = 'p' + (++podSeq);
     PODS[key] = it;
+    var info = podMetaInfo(it);
     var show = it.source || (it.abs && it.abs.show_title) || '';
     var link = safeHttp(it.canonical_url);
     var st = podcastStatus(it);
+    var ready = st.tone === 'ok';
     var published = fmtPublished(it);
     var h = '<article class="pod-card" aria-labelledby="pod-' + esc(key) + '">';
     h += '<div class="pod-top"><span class="eyebrow tight">' + esc(show) + '</span>' +
       (it.duration_seconds ? '<span class="pod-duration" aria-label="Duration ' + esc(fmtDuration(it.duration_seconds)) + '">' + esc(fmtDuration(it.duration_seconds)) + '</span>' : '') + '</div>';
-    h += '<h3 class="pod-title" id="pod-' + esc(key) + '">' + esc(it.title || '') + '</h3>';
+    h += '<h3 class="pod-title" id="pod-' + esc(key) + '"><button class="pod-title-link" type="button" data-pod-transcript="' + esc(key) + '">' + esc(it.title || '') + '</button></h3>';
     h += '<div class="meta pod-meta">' +
       (published ? '<span>' + esc(published) + '</span>' : '') +
-      '<span class="status-pill st-' + st.cls + '">' + esc(st.label) + '</span>' +
+      '<span class="status-pill st-' + st.cls + '" title="' + esc(st.reason || info.statusDetail || st.label) + '">' + esc(st.label) + '</span>' +
       (it.read_time_minutes ? '<span class="read-time">' + esc(Number(it.read_time_minutes)) + ' min read</span>' : '') + '</div>';
-    if (link) h += '<p class="pod-abs-line"><a class="pod-abs" href="' + esc(link) + '" target="_blank" rel="noopener">Listen in Audiobookshelf \u2197</a></p>';
+    h += podAdminHint(it);
     if (it.summary) h += '<p class="pod-summary">' + esc(it.summary) + '</p>';
     if (it.takeaways && it.takeaways.length) {
       h += '<div class="pod-takeaways"><h4>Key takeaways</h4><ul>';
-      it.takeaways.forEach(function(t){ h += '<li>' + esc(String(t)) + '</li>'; });
+      it.takeaways.slice(0, 3).forEach(function(t){ h += '<li>' + esc(String(t)) + '</li>'; });
       h += '</ul></div>';
     }
     if (it.highlights && it.highlights.length) {
       h += '<details class="pod-moments"><summary>Key Moments <span class="count">(' + it.highlights.length + ')</span></summary><ol class="pod-moment-list">';
-      it.highlights.forEach(function(hh){ h += highlightMomentHtml(it, key, hh); });
+      it.highlights.slice(0, 4).forEach(function(hh){ h += highlightMomentHtml(it, key, hh); });
       h += '</ol></details>';
     }
-    h += '<div class="pod-actions"><button class="button small" type="button" data-pod-transcript="' + esc(key) + '">Read Transcript</button>';
-    if (st.cls !== 'full') h += '<span class="pod-pending">Transcript pending \u2014 show notes and Audiobookshelf link are available.</span>';
+    h += '<div class="pod-actions">';
+    if (ready) {
+      h += '<button class="button small pod-cta-primary" type="button" data-pod-transcript="' + esc(key) + '">Read transcript</button>';
+      if (link) h += '<a class="button small pod-cta-outline" href="' + esc(link) + '" target="_blank" rel="noopener">Listen in Audiobookshelf \u2197</a>';
+    } else {
+      if (link) h += '<a class="button small pod-cta-primary" href="' + esc(link) + '" target="_blank" rel="noopener">Listen in Audiobookshelf \u2197</a>';
+      h += '<button class="' + (link ? 'pod-cta-ghost' : 'button small pod-cta-primary') + '" type="button" data-pod-transcript="' + esc(key) + '">Show notes & details</button>';
+    }
     h += '</div></article>';
     return h;
   }
@@ -820,7 +1159,7 @@ html.reader-on{overflow:hidden}
     [].forEach.call(nav.querySelectorAll('a'), function(a){ links[a.getAttribute('href').slice(1)] = a; });
     var secs = [].slice.call(document.querySelectorAll('main section[id], section#diversions:not([hidden])'));
     if (!secs.length) return;
-    var raf = 0;
+    var raf = 0, lastCur = null;
     function upd(){
       raf = 0;
       var y = window.scrollY + 96, cur = secs[0].id;
@@ -830,7 +1169,15 @@ html.reader-on{overflow:hidden}
       if (window.innerHeight + window.scrollY >= document.body.scrollHeight - 6) cur = secs[secs.length-1].id;
       for (var k in links) links[k].classList.toggle('active', k === cur);
       nav.classList.toggle('scrolled', window.scrollY > 10);
-      if (links[cur]) links[cur].scrollIntoView({block:'nearest', inline:'nearest'});
+      if (cur !== lastCur) {
+        lastCur = cur;
+        var active = links[cur];
+        if (active) {
+          var ar = active.getBoundingClientRect(), nr = nav.getBoundingClientRect();
+          var left = nav.scrollLeft + (ar.left - nr.left) - (nav.clientWidth - ar.width) / 2;
+          nav.scrollTo({ left: Math.max(0, left), behavior: 'smooth' });
+        }
+      }
     }
     trackFn = function(){ if (!raf) raf = requestAnimationFrame(upd); };
     window.addEventListener('scroll', trackFn, {passive:true});
@@ -869,52 +1216,63 @@ html.reader-on{overflow:hidden}
   var onScreen = '';   // "generated" of the edition being shown
   var lastEdition = null, lastStatsKey = '', pendingPoll = null;
 
-  function renderHealth(ed){
-    var box = document.getElementById('edHealth');
+  function toggleHideGated(){
+    hideGated = !hideGated;
+    try { localStorage.setItem('dm-hide-gated', hideGated ? '1' : '0'); } catch (e) {}
+    if (lastEdition) {
+      var y = window.scrollY;
+      render(lastEdition);
+      window.scrollTo(0, y);
+      var hg = document.getElementById('hideGatedBtn');
+      if (hg) hg.focus();
+    }
+  }
+  function renderHealth(ed, secs, curatedItems){
+    var box = document.getElementById('edBar');
     if (!box) return;
     var st = (ed && ed.stats) || {};
     var errs = Array.isArray(ed && ed.feed_errors) ? ed.feed_errors : [];
-    var items = [];
+    secs = secs || []; curatedItems = curatedItems || [];
+    var articles = [];
+    secs.forEach(function(s){ (s.items || []).forEach(function(it){ if (!isPodcast(it)) articles.push(it); }); });
+    curatedItems.forEach(function(it){ if (!isPodcast(it)) articles.push(it); });
+    var desks = secs.length;
     var total = Number(st.articles_total) || 0;
-    var ok = Number(st.articles_fulltext_ok) || 0;
-    var degraded = Number(st.articles_degraded) || 0;
+    if (!total) total = articles.length;
+    var ok = st.articles_fulltext_ok !== undefined ? Number(st.articles_fulltext_ok) : 0;
+    if (!ok && st.articles_fulltext_ok === undefined) ok = articles.filter(isReadableArticle).length;
     var pend = Number(st.articles_pending) || 0;
-    if (total > 0 || ok > 0) {
-      items.push('<span class="eh-item">' + ok + (total ? ' of ' + total : '') + ' full text</span>');
-    }
-    if (degraded > 0) items.push('<span class="eh-item">' + degraded + ' summary-only</span>');
-    if (pend > 0) {
-      items.push('<span class="eh-item eh-pending">' + pend + ' article extraction' +
-        (pend === 1 ? '' : 's') + ' pending</span>');
-    }
-    var pt = Number(st.podcasts_total) || 0;
-    var ptr = Number(st.podcasts_transcribed) || 0;
     var pp = Number(st.podcasts_pending) || 0;
-    if (pt > 0 || ptr > 0) {
-      items.push('<span class="eh-item">' + ptr + (pt ? ' of ' + pt : '') + ' transcript' + (pt === 1 ? '' : 's') + '</span>');
-    }
-    if (pp > 0) {
-      items.push('<span class="eh-item eh-pending">' + pp + ' transcript' +
-        (pp === 1 ? '' : 's') + ' pending</span>');
-    }
-    var html = '';
-    if (items.length) html += '<div class="eh-line">' + items.join('') + '</div>';
+    var gatedCount = articles.filter(isGatedArticle).length;
+    var left = '<span class="eb-sum">' + desks + ' desk' + (desks === 1 ? '' : 's') +
+      ' \u00b7 ' + total + ' stor' + (total === 1 ? 'y' : 'ies') + '</span>';
+    if (total > 0 || ok > 0) left += '<span class="eb-item eb-quiet">' + ok + (total ? ' of ' + total : '') + ' full text</span>';
+    if (pend > 0) left += '<span class="eb-item eb-pending">Extracting ' + pend + '\u2026</span>';
+    if (pp > 0) left += '<span class="eb-item eb-pending">Transcribing ' + pp + '\u2026</span>';
+    var right = '';
+    if (gatedCount > 0) right += '<button type="button" id="hideGatedBtn" class="eb-toggle" aria-pressed="' +
+      (hideGated ? 'true' : 'false') + '">' + (hideGated ? 'Readable only' : 'Hide paywalled') + '</button>';
     if (errs.length) {
-      html += '<details class="eh-errors"><summary class="eh-item eh-failed">' +
-        errs.length + ' feed/connection issue' + (errs.length === 1 ? '' : 's') + '</summary><ul>';
+      right += '<details class="eh-errors"><summary>' + errs.length + ' feed notes</summary><ul>';
       errs.forEach(function(e){
-        if (!e || typeof e !== 'object') { html += '<li>' + esc(String(e)) + '</li>'; return; }
+        if (!e || typeof e !== 'object') { right += '<li>' + esc(String(e)) + '</li>'; return; }
         var url = e.feed_url || e.feed || '';
         var msg = e.error || '';
         var label = e.source === 'audiobookshelf' ? 'Audiobookshelf' : url;
-        html += '<li>' + esc(label) + (msg ? ': ' + esc(msg) : '') +
+        right += '<li>' + esc(label) + (msg ? ': ' + esc(msg) : '') +
           (url && e.source === 'audiobookshelf' ? ' (' + esc(url) + ')' : '') + '</li>';
       });
-      html += '</ul></details>';
+      right += '</ul></details>';
+    }
+    var html = '';
+    if (desks || total || errs.length || pend || pp) {
+      html = '<div class="eb-left">' + left + '</div>' + (right ? '<div class="eb-right">' + right + '</div>' : '');
     }
     if (!html) { box.hidden = true; box.innerHTML = ''; return; }
     setSafeHtml(box, html);
     box.hidden = false;
+    var hg = document.getElementById('hideGatedBtn');
+    if (hg) hg.addEventListener('click', toggleHideGated);
   }
 
   function resolveLeadRef(ed){
@@ -974,11 +1332,11 @@ html.reader-on{overflow:hidden}
       var no = Math.floor((stamp - new Date(2026, 10, 8)) / 86400000) + 1;
       document.getElementById('dvol').textContent = 'Vol. I \u00b7 No. ' + (no > 0 ? no : 1);
     } catch (e) {}
-    renderHealth(ed);
 
     for (var k in LINKS) delete LINKS[k];
     PODS = {}; podSeq = 0;
     rdCache = {}; podCache = {};
+    RD_DESK_NAV = {};
 
     var secs = (ed.sections || []).filter(function(s){ return s.items && s.items.length && s.kind !== 'curated'; });
     var curatedItems = [];
@@ -995,8 +1353,9 @@ html.reader-on{overflow:hidden}
       });
     }
     if(!secs.length && !curatedItems.length){
+      renderHealth(ed, [], curatedItems);
       content.innerHTML = '<div class="loading">No edition yet &mdash; press <em>Refresh</em> to print one.</div>';
-      var emptyChips = (dvBox && !dvBox.hidden) ? '<a href="#diversions">Diversions</a>' : '';
+      var emptyChips = '<a href="#lead-story">Front</a>' + ((dvBox && !dvBox.hidden) ? '<a href="#diversions">Diversions</a>' : '');
       setSafeHtml(document.getElementById('chips'), emptyChips);
       trackActive();
       schedulePendingPoll(ed);
@@ -1007,8 +1366,9 @@ html.reader-on{overflow:hidden}
       normItem(it);
       if(!isPodcast(it) && safeHttp(it.canonical_url)) LINKS[it.canonical_url] = it;
     }); });
+    renderHealth(ed, secs, curatedItems);
 
-    var chips = '', body = '';
+    var chips = '<a href="#lead-story">Front</a>', body = '';
     var leadSec = null, leadIt = null;
     var refInfo = resolveLeadRef(ed);
     var refSec = null;
@@ -1019,12 +1379,11 @@ html.reader-on{overflow:hidden}
       }
     }
     var orderedSecs = refSec ? [refSec].concat(secs.filter(function(s){ return s !== refSec; })) : secs.slice();
-    function readable(it){ return !!(it && it.sidecar && it.sidecar.status === 'ok'); }
     function pickLead(){
       var tiers = [
-        function(it){ return readable(it) && !!it.image; },
-        function(it){ return readable(it); },
-        function(it){ return !!it.image; }
+        function(it){ return isReadableArticle(it) && !!it.image && !isGatedArticle(it); },
+        function(it){ return isReadableArticle(it) && !isGatedArticle(it); },
+        function(it){ return !!it.image && !isGatedArticle(it); }
       ];
       for (var ti = 0; ti < tiers.length; ti++) {
         for (var oi = 0; oi < orderedSecs.length; oi++) {
@@ -1056,40 +1415,66 @@ html.reader-on{overflow:hidden}
     if (leadIt) body += lead(leadSec, leadIt);
 
     secs.forEach(function(sec){
-      var items = sec.items.filter(function(x){ return x !== leadIt; });
+      var deskNav = sec.items.filter(function(x){ return !isPodcast(x) && !(hideGated && isGatedArticle(x)); });
+      deskNav.forEach(function(x, idx){
+        var xurl = safeHttp(x.canonical_url);
+        if (!xurl) return;
+        RD_DESK_NAV[xurl] = {
+          prev: idx > 0 ? (safeHttp(deskNav[idx - 1].canonical_url) || '') : '',
+          next: idx < deskNav.length - 1 ? (safeHttp(deskNav[idx + 1].canonical_url) || '') : '',
+          prevTitle: idx > 0 ? (deskNav[idx - 1].title || '') : '',
+          nextTitle: idx < deskNav.length - 1 ? (deskNav[idx + 1].title || '') : '',
+          desk: sec.title || '', index: idx + 1, total: deskNav.length
+        };
+      });
+      var items = sec.items.filter(function(x){
+        return x !== leadIt && !(hideGated && isGatedArticle(x));
+      });
       if(!items.length) return;
       chips += '<a href="#' + esc(sec.id) + '">' + esc(sec.title) + '</a>';
       var podcasts = items.filter(isPodcast);
       var articles = items.filter(function(x){ return !isPodcast(x); });
       var inner = '';
       if (articles.length) {
-        var pics = articles.filter(function(x){ return x.image; });
-        var words = articles.filter(function(x){ return !x.image; });
+        var ordered = partitionArticles(articles);
+        var pics = ordered.filter(function(x){ return x.image; });
+        var words = ordered.filter(function(x){ return !x.image; });
         var headN = 3;
         var head = pics.slice(0, headN);
         var colItems = pics.slice(headN).concat(words);
-        inner += (head.length ? cards(head) : '') + (colItems.length ? columns(colItems) : '');
+        inner += (head.length ? cards(head) : '') + (colItems.length ? columns(colItems, sec.title) : '');
       }
       if (podcasts.length) inner += podcastGrid(podcasts);
-      body += '<section id="' + esc(sec.id) + '">'
+      var sub = '';
+      if (podcasts.length || sec.kind === 'podcasts' || sec.kind === 'podcast') {
+        var tally = podcastTally(podcasts);
+        sub = '<p class="sec-sub">Audio briefings & transcripts' + (tally ? ' \u00b7 ' + esc(tally) : '') + '</p>';
+      }
+      var collapsed = !!collapsedSecs[sec.id];
+      body += '<section id="' + esc(sec.id) + '"' + (collapsed ? ' class="sec-collapsed"' : '') + '>'
         + '<div class="sec-head"><h2>' + esc(sec.title) + '</h2>'
-        + '<span class="count">' + items.length + ' ' + (items.length === 1 ? 'item' : 'items') + '</span></div>'
-        + inner + '</section>';
+        + '<span class="count">' + items.length + ' ' + (items.length === 1 ? 'item' : 'items') + '</span>'
+        + '<button class="sec-toggle" type="button" data-sec="' + esc(sec.id) + '" aria-expanded="' + (collapsed ? 'false' : 'true') + '" aria-label="' + (collapsed ? 'Expand ' : 'Collapse ') + esc(sec.title) + '">' + (collapsed ? '+' : '\u2212') + '</button>'
+        + sub + '</div>'
+        + '<div class="sec-body"' + (collapsed ? ' hidden' : '') + '>' + inner + '</div></section>';
     });
 
     if (curatedItems.length) {
       chips += '<a href="#watch-curated">' + esc(curatedTitle) + '</a>';
-      var cArticles = curatedItems.filter(function(x){ return !isPodcast(x); });
+      var cArticles = partitionArticles(curatedItems.filter(function(x){ return !isPodcast(x); }));
       var cPics = cArticles.filter(function(x){ return x.image; });
       var cWords = cArticles.filter(function(x){ return !x.image; });
       var cHead = cPics.slice(0, 3);
       var cRest = cPics.slice(3).concat(cWords);
-      var cInner = (cHead.length ? cards(cHead) : '') + (cRest.length ? columns(cRest) : '');
+      var cInner = (cHead.length ? cards(cHead) : '') + (cRest.length ? columns(cRest, curatedTitle) : '');
       if (curatedItems.length !== cArticles.length) cInner += podcastGrid(curatedItems.filter(isPodcast));
-      body += '<section id="watch-curated">'
+      var cc = !!collapsedSecs['watch-curated'];
+      body += '<section id="watch-curated"' + (cc ? ' class="sec-collapsed"' : '') + '>'
         + '<div class="sec-head"><h2>' + esc(curatedTitle) + '</h2>'
         + '<span class="count">' + curatedItems.length + ' ' +
-          (curatedItems.length === 1 ? 'item' : 'items') + '</span></div>' + cInner + '</section>';
+          (curatedItems.length === 1 ? 'item' : 'items') + '</span>'
+        + '<button class="sec-toggle" type="button" data-sec="watch-curated" aria-expanded="' + (cc ? 'false' : 'true') + '" aria-label="' + (cc ? 'Expand ' : 'Collapse ') + esc(curatedTitle) + '">' + (cc ? '+' : '\u2212') + '</button></div>'
+        + '<div class="sec-body"' + (cc ? ' hidden' : '') + '>' + cInner + '</div></section>';
     }
 
     // Diversions may have arrived first: keep its chip at the end
@@ -1119,9 +1504,74 @@ html.reader-on{overflow:hidden}
   var reader = document.getElementById('reader'),
       rdSrc = document.getElementById('rdSrc'), rdTitle = document.getElementById('rdTitle'),
       rdBy = document.getElementById('rdBy'), rdBody = document.getElementById('rdBody'),
-      rdOrigHead = document.getElementById('rdOrigHead');
+      rdContent = document.getElementById('rdContent'), rdOrigHead = document.getElementById('rdOrigHead'),
+      rdEl = reader ? reader.querySelector('.rd') : null,
+      rdFontBtn = document.getElementById('rdFont'), rdSmaller = document.getElementById('rdSmaller'),
+      rdBigger = document.getElementById('rdBigger'), rdPrevBtn = document.getElementById('rdPrev'),
+      rdNextBtn = document.getElementById('rdNext'), rdProg = document.getElementById('rdProg');
   var rdCache = {}, podCache = {}, rdToken = 0, rdLast = null;
   var page = document.querySelector('.wrap'), rdX = document.getElementById('rdX');
+  var rdCurrentUrl = '', rdCurrentItem = null, rdKind = 'article';
+
+  function rdSavePref(k, v){ try { localStorage.setItem(k, v); } catch (e) {} }
+  function rdApplyPrefs(){
+    if (!rdEl) return;
+    rdEl.setAttribute('data-font', rdFont);
+    rdEl.setAttribute('data-size', rdSize);
+    if (rdFontBtn) {
+      rdFontBtn.textContent = rdFont === 'sans' ? 'Sans' : 'Serif';
+      rdFontBtn.setAttribute('aria-pressed', rdFont === 'sans' ? 'true' : 'false');
+    }
+  }
+  rdApplyPrefs();
+  if (rdFontBtn) rdFontBtn.addEventListener('click', function(){
+    rdFont = rdFont === 'sans' ? 'serif' : 'sans';
+    rdSavePref('dm-rd-font', rdFont);
+    rdApplyPrefs();
+  });
+  if (rdSmaller) rdSmaller.addEventListener('click', function(){
+    var order = ['sm', 'md', 'lg'], i = order.indexOf(rdSize);
+    if (i > 0) { rdSize = order[i - 1]; rdSavePref('dm-rd-size', rdSize); rdApplyPrefs(); }
+  });
+  if (rdBigger) rdBigger.addEventListener('click', function(){
+    var order = ['sm', 'md', 'lg'], i = order.indexOf(rdSize);
+    if (i < order.length - 1) { rdSize = order[i + 1]; rdSavePref('dm-rd-size', rdSize); rdApplyPrefs(); }
+  });
+
+  function rdUpdateProgress(){
+    if (!rdProg || !rdBody) return;
+    var max = rdBody.scrollHeight - rdBody.clientHeight;
+    var pct = max > 0 ? Math.max(0, Math.min(1, rdBody.scrollTop / max)) : 0;
+    rdProg.style.width = (pct * 100).toFixed(2) + '%';
+  }
+  if (rdBody) rdBody.addEventListener('scroll', function(){
+    rdUpdateProgress();
+    if (rdKind === 'podcast' && rdCurrentItem && rdCurrentItem.sidecar && rdCurrentItem.sidecar.id) {
+      var st = POD_UI_STATE[rdCurrentItem.sidecar.id];
+      if (st) st.scrollTop = rdBody.scrollTop;
+    }
+  }, {passive: true});
+
+  function rdSetNavButtons(){
+    var n = rdKind === 'article' ? RD_DESK_NAV[rdCurrentUrl] : null;
+    if (rdPrevBtn) {
+      rdPrevBtn.disabled = !(n && n.prev);
+      rdPrevBtn.setAttribute('aria-label', n && n.prev ? 'Previous story: ' + n.prevTitle : 'No previous story');
+    }
+    if (rdNextBtn) {
+      rdNextBtn.disabled = !(n && n.next);
+      rdNextBtn.setAttribute('aria-label', n && n.next ? 'Next story: ' + n.nextTitle : 'No next story');
+    }
+  }
+  function rdGo(delta){
+    if (reader.hidden || rdKind !== 'article' || !rdCurrentUrl) return;
+    var n = RD_DESK_NAV[rdCurrentUrl]; if (!n) return;
+    var u = delta < 0 ? n.prev : n.next;
+    if (!u) return;
+    rdOpenArticle(u, rdLast);
+  }
+  if (rdPrevBtn) rdPrevBtn.addEventListener('click', function(){ rdGo(-1); });
+  if (rdNextBtn) rdNextBtn.addEventListener('click', function(){ rdGo(1); });
 
   /* a real modal: focus moves in, and the page behind goes inert so Tab
      cannot wander out to links the reader is covering */
@@ -1133,6 +1583,10 @@ html.reader-on{overflow:hidden}
   }
   function rdHide(){
     rdToken++;
+    if (rdKind === 'podcast' && rdCurrentItem && rdCurrentItem.sidecar && rdCurrentItem.sidecar.id) {
+      var st = POD_UI_STATE[rdCurrentItem.sidecar.id];
+      if (st) st.scrollTop = rdBody.scrollTop;
+    }
     reader.classList.remove('open'); reader.hidden = true;
     document.documentElement.classList.remove('reader-on');
     page.inert = false;
@@ -1203,7 +1657,9 @@ html.reader-on{overflow:hidden}
     return textToParagraphs(text);
   }
   function statusWord(st){
-    var m = {ok:'Full text', degraded:'Summary only', pending:'Extracting...', paywalled:'Paywalled', blocked:'Blocked', error:'Summary only'};
+    var m = {ok:'Full text', degraded:'Summary only', pending:'Extracting\u2026', paywalled:'Paywalled', blocked:'Blocked',
+      error:'Could not fetch full text', unconfigured:'Show notes', missing_audio:'Audio unavailable',
+      too_large:'Over size limit', failed:'Transcript unavailable'};
     return m[st] || st || '';
   }
   function rdStatusMessage(st){
@@ -1211,32 +1667,59 @@ html.reader-on{overflow:hidden}
     if (st === 'blocked') return 'This publisher blocks automated readers. The wire summary and the original link are shown here instead.';
     if (st === 'short-or-gated') return 'This outlet keeps the full text behind its own gate \u2014 the wire copy below is what we can print honestly.';
     if (st === 'degraded') return 'Only the feed summary could be retrieved for this story.';
+    if (st === 'pending') return 'This story is still being extracted. The wire summary is shown while we wait.';
+    if (st === 'error') return 'The extractor could not fetch this story. Try again, or read it at the original outlet.';
     return 'The reader could not fetch this story.';
   }
-  function rdSetOrig(url){
+  function noticeTitle(st){
+    if (st === 'degraded') return 'Summary only';
+    if (st === 'pending') return 'Extracting\u2026';
+    if (st === 'error') return 'Could not fetch full text';
+    return statusWord(st) || 'Summary only';
+  }
+  function rdNoticeHtml(title, body, opts){
+    opts = opts || {};
+    var h = '<div class="rd-notice" role="status"><strong>' + esc(title || 'Notice') + '</strong>';
+    if (body) h += '<p>' + esc(body) + '</p>';
+    if (opts.retry) h += '<button type="button" class="rd-retry" data-rd-retry="1">Retry extraction</button>';
+    if (opts.link) h += '<p><a href="' + esc(opts.link) + '" target="_blank" rel="noopener">' + esc(opts.linkText || 'Open original \u2197') + '</a></p>';
+    return h + '</div>';
+  }
+  function rdSetOrig(url, label){
     if (!rdOrigHead) return;
     var link = safeHttp(url);
     if (link) {
       rdOrigHead.href = link;
-      rdOrigHead.textContent = 'Open original \u2197';
+      rdOrigHead.textContent = label || 'Open original \u2197';
       rdOrigHead.hidden = false;
     } else {
       rdOrigHead.hidden = true;
       rdOrigHead.removeAttribute('href');
     }
   }
-  function rdFallback(it, u, why){
+  function rdNavHtml(){
+    if (rdKind !== 'article' || !rdCurrentUrl) return '';
+    var n = RD_DESK_NAV[rdCurrentUrl];
+    if (!n || (!n.prev && !n.next)) return '';
+    var h = '<nav class="rd-nav" aria-label="More from ' + esc(n.desk || 'this desk') + '">';
+    if (n.prev) h += '<button type="button" class="rd-nav-btn rd-nav-prev" data-rd-go="-1"><span class="rd-nav-dir">\u2039 Previous</span><span class="rd-nav-title">' + esc(n.prevTitle || 'Previous story') + '</span></button>';
+    else h += '<span></span>';
+    if (n.next) h += '<button type="button" class="rd-nav-btn rd-nav-next" data-rd-go="1"><span class="rd-nav-dir">Next \u203a</span><span class="rd-nav-title">' + esc(n.nextTitle || 'Next story') + '</span></button>';
+    return h + '</nav>';
+  }
+  function rdFallback(it, u, why, st, canRetry){
     it = it || {};
     rdTitle.textContent = it.title || 'This story';
     rdBy.textContent = '';
     var link = safeHttp(u) || safeHttp(it.canonical_url);
-    rdSetOrig(link);
+    if (rdKind !== 'podcast') rdSetOrig(link);
     var h = '';
     if (it.summary || it.excerpt) h += '<p class="rd-stand">' + esc(it.summary || it.excerpt) + '</p>';
-    h += '<p class="rd-note">' + esc(why) +
-      (link ? ' <a href="' + esc(link) + '" target="_blank" rel="noopener">Read it at ' + esc(it.source || 'the source') + ' \u2197</a>' : '') + '</p>';
-    setSafeHtml(rdBody, h);
+    var title = noticeTitle(st || 'error');
+    h += rdNoticeHtml(title, why, {retry: !!canRetry && (st === 'degraded' || st === 'error' || st === 'pending')});
+    setSafeHtml(rdContent, h + rdNavHtml());
     rdBody.scrollTop = 0;
+    rdUpdateProgress();
   }
   function rdProvHtml(res, it, st, extraSummary){
     var prov = (res && res.provenance) || {};
@@ -1250,45 +1733,64 @@ html.reader-on{overflow:hidden}
   function rdPaintItem(res, it, u, tok){
     if(tok !== rdToken) return;
     it = it || {};
-    if(!res){ rdFallback(it, u, rdStatusMessage('')); return; }
+    if(!res){ rdFallback(it, u, rdStatusMessage(''), 'error', true); return; }
     var prov = res.provenance || {};
     var st = prov.status || res.status || res.reason || '';
+    if (st === 'ok' && res.ok === false) st = 'error';
     var orig = safeHttp(it.canonical_url || u || res.canonical_url);
     var summary = res.feed_summary || res.summary || it.summary || it.excerpt || '';
+    var reason = res.reason || '';
     var gated = (st === 'paywalled' || st === 'blocked' ||
-                 res.reason === 'paywalled' || res.reason === 'blocked' ||
-                 res.reason === 'short-or-gated');
+                 reason === 'paywalled' || reason === 'blocked' ||
+                 reason === 'short-or-gated');
+    var noticeSt = gated ? (reason === 'short-or-gated' ? 'short-or-gated' : st) : st;
+    rdTitle.textContent = res.title || it.title || 'This story';
+    rdBy.textContent = res.byline ? ('By ' + res.byline) : '';
+    if (rdKind !== 'podcast') rdSetOrig(orig);
+    var provHtml = rdProvHtml(res, it, st, false);
     if (gated) {
-      rdTitle.textContent = res.title || it.title || 'This story';
-      rdBy.textContent = res.byline ? ('By ' + res.byline) : '';
-      rdSetOrig(orig);
-      var gh = rdProvHtml(res, it, st, false);
+      var gh = provHtml;
       if (summary) gh += '<p class="rd-stand">' + esc(summary) + '</p>';
-      gh += '<p class="rd-note">' + esc(rdStatusMessage(st)) + '</p>';
-      if (orig) gh += '<p class="rd-note rd-orig"><a href="' + esc(orig) + '" target="_blank" rel="noopener">Open original at ' +
-        esc(it.source || 'the source') + ' \u2197</a></p>';
-      setSafeHtml(rdBody, gh);
+      gh += rdNoticeHtml(noticeTitle(noticeSt), rdStatusMessage(noticeSt), {retry: false});
+      setSafeHtml(rdContent, gh + rdNavHtml());
       rdBody.scrollTop = 0;
+      rdUpdateProgress();
       return;
     }
     var body = articleBodyHtml(res);
-    if(res.ok === false && !body && !summary){
-      rdFallback(it, u, rdStatusMessage(st)); return;
+    var needsNotice = (noticeSt === 'degraded' || noticeSt === 'pending' || noticeSt === 'error');
+    if (needsNotice) {
+      var nh = provHtml;
+      var msg = noticeSt === 'pending'
+        ? 'This story is still being extracted. The wire summary is shown while we wait.'
+        : (noticeSt === 'degraded' ? rdStatusMessage('degraded') : rdStatusMessage('error'));
+      nh += rdNoticeHtml(noticeTitle(noticeSt), msg, {retry: true});
+      if (body) nh += body;
+      else if (summary) nh += '<p class="rd-stand">' + esc(summary) + '</p>';
+      setSafeHtml(rdContent, nh + rdNavHtml());
+      rdBody.scrollTop = 0;
+      rdUpdateProgress();
+      return;
     }
-    rdTitle.textContent = res.title || it.title || 'This story';
-    rdBy.textContent = res.byline ? ('By ' + res.byline) : '';
-    rdSetOrig(orig);
-    var provHtml = rdProvHtml(res, it, st, false);
+    if (res.ok === false && !body && !summary) {
+      var fbSt = (st === 'degraded' || st === 'pending' || st === 'error') ? st : 'error';
+      rdFallback(it, u, rdStatusMessage(fbSt), fbSt, true); return;
+    }
     if (!body) {
       body = summary ? '<p class="rd-stand">' + esc(summary) + '</p>' : '<p class="rd-note">The extracted edition came back empty.</p>';
     }
     var origHtml = orig ? '<p class="rd-note rd-orig"><a href="' + esc(orig) + '" target="_blank" rel="noopener">Open original at ' +
       esc(it.source || 'the source') + ' \u2197</a></p>' : '';
-    setSafeHtml(rdBody, provHtml + body + origHtml);
+    setSafeHtml(rdContent, provHtml + body + origHtml + rdNavHtml());
     rdBody.scrollTop = 0;
+    rdUpdateProgress();
   }
-  function rdLoadRead(it, u, tok){
-    if (!safeHttp(u)) { rdFallback(it, u, 'This story has no link to fetch.'); return; }
+  function rdLoadRead(it, u, tok, force){
+    if (!safeHttp(u)) { rdFallback(it, u, 'This story has no link to fetch.', 'error', false); return; }
+    if (force) {
+      delete rdCache['url:' + u];
+      if (it && it.sidecar && it.sidecar.id) delete rdCache['art:' + it.sidecar.id];
+    }
     fetch('/read?url=' + encodeURIComponent(u), {credentials:'same-origin'})
       .then(function(r){
         if (r.status === 401) { goLogin(); throw {auth:true}; }
@@ -1304,23 +1806,46 @@ html.reader-on{overflow:hidden}
           if (it && it.sidecar && it.sidecar.id) rdCache['art:' + it.sidecar.id] = res;
           rdPaintItem(res, it, u, tok);
         } else {
-          rdFallback(it, u, rdStatusMessage(reason));
+          var fbSt = (reason === 'degraded' || reason === 'pending') ? reason : 'error';
+          rdFallback(it, u, rdStatusMessage(reason), fbSt, true);
         }
       })
       .catch(function(err){
         if (err && err.auth) return;
-        if (tok === rdToken) rdFallback(it, u, 'The wire went quiet \u2014 the reader could not reach this story.');
+        if (tok === rdToken) rdFallback(it, u, 'The wire went quiet \u2014 the reader could not reach this story.', 'error', true);
       });
   }
+  function rdRetry(){
+    if (rdKind !== 'article' || !rdCurrentUrl) return;
+    var u = rdCurrentUrl, it = rdCurrentItem || LINKS[u] || {};
+    var sid = it.sidecar && it.sidecar.id;
+    if (sid) delete rdCache['art:' + sid];
+    delete rdCache['url:' + u];
+    var tok = ++rdToken;
+    setSafeHtml(rdContent, '<div class="loading">Retrying extraction\u2026</div>');
+    rdBody.scrollTop = 0;
+    rdUpdateProgress();
+    rdLoadRead(it, u, tok, true);
+  }
   function rdOpenArticle(u, anchor){
+    rdKind = 'article';
+    rdCurrentUrl = u;
+    var it = LINKS[u] || {};
+    rdCurrentItem = it;
     rdLast = anchor; rdShow();
     if(!rdInHistory()) history.pushState({reader:true}, '');
-    var it = LINKS[u] || {};
-    rdSrc.textContent = it.source || '';
+    var navInfo = RD_DESK_NAV[u];
+    var crumb = [];
+    if (it.source) crumb.push(it.source);
+    if (navInfo && navInfo.desk && navInfo.desk !== it.source) crumb.push(navInfo.desk);
+    rdSrc.textContent = crumb.join(' / ');
     rdTitle.textContent = it.title || '';
     rdBy.textContent = '';
     rdSetOrig('');
-    rdBody.innerHTML = '<div class="loading">Fetching the story\u2026</div>';
+    setSafeHtml(rdContent, '<div class="loading">Fetching the story\u2026</div>');
+    rdSetNavButtons();
+    rdBody.scrollTop = 0;
+    rdUpdateProgress();
     var tok = ++rdToken;
     var sc = it.sidecar || {};
     var sid = sc.id;
@@ -1361,11 +1886,23 @@ html.reader-on{overflow:hidden}
   }
 
   /* ── Podcast transcript modal ── */
-  function pendingReason(st){
-    if (st === 'missing_audio') return 'The audio file for this episode was not found on the mounted podcast volume. Show notes and the Audiobookshelf link are still available.';
-    if (st === 'error') return 'Transcription failed or is waiting for a retry; it will appear after the background worker finishes.';
-    if (st === 'too_large') return 'This episode is too large to transcribe without chunking. Show notes and the Audiobookshelf link are still available.';
+  function pendingReason(it, sidecar){
+    var status = podcastStatus(it, sidecar);
+    var info = status.info || podMetaInfo(it, sidecar);
+    var st = info.status || '';
+    var reason = info.missingReason || info.statusDetail || '';
+    if (st === 'missing_audio') {
+      if (reason === 'prefix_mismatch') return 'Audio unmapped: the Audiobookshelf library path prefix does not match the mounted podcast folder.';
+      if (reason === 'mount_unavailable') return 'Audio unavailable: the podcast audio mount is unavailable.';
+      if (reason === 'file_not_on_mount') return 'Audio unavailable: the episode file is not present on the mounted podcast volume.';
+      if (reason === 'no_audio_path') return 'No audio path is configured for this episode, so show notes are shown instead.';
+      return 'The audio file for this episode was not found on the mounted podcast volume. Show notes and the Audiobookshelf link are still available.';
+    }
+    if (st === 'unconfigured' || (st === 'pending' && info.asrConfigured === false)) return 'Transcription is not configured yet, so show notes are shown instead.';
     if (st === 'pending') return 'This episode is queued for transcription and will appear after the next worker pass.';
+    if (st === 'too_large') return 'This episode is too large to transcribe without chunking. Show notes and the Audiobookshelf link are still available.';
+    if (st === 'error') return 'Transcription failed or is waiting for a retry; it will appear after the background worker finishes.';
+    if (st === 'failed') return 'Transcript unavailable for this episode. Show notes and the Audiobookshelf link are still available.';
     return 'No transcript is available yet. Show notes and the Audiobookshelf link are still available.';
   }
   function podcastParts(sidecar, it){
@@ -1378,12 +1915,10 @@ html.reader-on{overflow:hidden}
   }
   function modalHighlightHtml(it, h, canJump){
     var ts = h.timestamp_label || fmtTimestamp(h.start_sec);
-    var abs = safeHttp(h.abs_url) || (safeHttp(it.canonical_url) ? absAt(it, h.start_sec) : '');
     var out = '<li class="tr-highlight"><div class="tr-highlight-head">';
-    if (abs) out += '<a class="pod-ts" href="' + esc(abs) + '" target="_blank" rel="noopener" aria-label="Listen at ' + esc(ts) + ' in Audiobookshelf">' + esc(ts) + ' \u2197</a>';
-    else out += '<span class="pod-ts">' + esc(ts) + '</span>';
     if (canJump && h.start_sec !== null && h.start_sec !== undefined)
-      out += '<button class="pod-jump" type="button" data-tr-jump="' + esc(String(h.start_sec)) + '" aria-label="Jump to ' + esc(ts) + '">Jump</button>';
+      out += '<button class="tr-jump" type="button" data-tr-jump="' + esc(String(h.start_sec)) + '" aria-label="Jump to ' + esc(ts) + ' in transcript">' + esc(ts) + '</button>';
+    else out += '<span class="pod-ts">' + esc(ts) + '</span>';
     if (h.title) out += '<span class="tr-highlight-title">' + esc(h.title) + '</span>';
     out += '</div>';
     if (h.summary) out += '<p>' + esc(h.summary) + '</p>';
@@ -1399,7 +1934,8 @@ html.reader-on{overflow:hidden}
     var parts = podcastParts(sidecar, it);
     var segments = Array.isArray(trans.segments) ? trans.segments.filter(function(s){ return s && typeof s.text === 'string'; }) : [];
     var hasTranscript = segments.length > 0;
-    var st = trans.status || (it.sidecar && it.sidecar.status) || '';
+    var info = podMetaInfo(it, sidecar);
+    var status = podcastStatus(it, sidecar);
     rdSrc.textContent = 'Podcast \u00b7 ' + (it.source || absMeta.show_title || '');
     rdTitle.textContent = it.title || absMeta.episode_title || 'Podcast episode';
     var maybeTs = itemTs(it);
@@ -1407,68 +1943,108 @@ html.reader-on{overflow:hidden}
     var pub = maybeTs ? new Date(maybeTs * 1000).toLocaleDateString(undefined, {day:'numeric', month:'short', year:'numeric'}) : '';
     var dur = it.duration_seconds || absMeta.duration_seconds;
     var absLink = safeHttp(it.canonical_url);
-    rdSetOrig(absLink);
+    rdSetOrig(absLink, 'Listen in Audiobookshelf \u2197');
     var byBits = [];
     if (pub) byBits.push(esc(pub));
     if (dur) byBits.push(esc(fmtDuration(dur)));
-    if (absLink) byBits.push('<a href="' + esc(absLink) + '" target="_blank" rel="noopener">Listen in Audiobookshelf \u2197</a>');
     setSafeHtml(rdBy, byBits.join(' <span class="dot">\u00b7</span> '));
 
-    var h = '';
-    if (parts.summary) h += '<p class="tr-summary">' + esc(parts.summary) + '</p>';
+    var provBits = [];
+    provBits.push(status.label);
+    if (info.language) provBits.push('Language: ' + info.language);
+    if (info.timestampsEstimated) provBits.push('Timestamps estimated');
+    if (info.summarySource || (sidecar.digest && sidecar.digest.model)) provBits.push('Summary: ' + (info.summarySource || sidecar.digest.model));
+    if (trans.model) provBits.push('Transcribed with ' + trans.model);
+    var provHtml = '<p class="rd-provenance">' + esc(provBits.join(' \u00b7 ')) + '</p>';
+
+    var briefing = '';
+    if (parts.summary) briefing += '<p class="tr-summary">' + esc(parts.summary) + '</p>';
     if (parts.takeaways.length) {
-      h += '<section class="tr-takeaways"><h3>Key takeaways</h3><ul>';
-      parts.takeaways.forEach(function(t){ h += '<li>' + esc(String(t)) + '</li>'; });
-      h += '</ul></section>';
+      briefing += '<section class="tr-takeaways"><h3>Key takeaways</h3><ul>';
+      parts.takeaways.forEach(function(t){ briefing += '<li>' + esc(String(t)) + '</li>'; });
+      briefing += '</ul></section>';
     }
     if (parts.highlights.length) {
-      h += '<section class="tr-highlights"><h3>Key Moments</h3><ol>';
-      parts.highlights.forEach(function(hh){ h += modalHighlightHtml(it, hh, hasTranscript); });
-      h += '</ol></section>';
+      briefing += '<details class="tr-moments"><summary>Key Moments (' + parts.highlights.length + ')</summary><ol class="tr-highlights">';
+      parts.highlights.forEach(function(hh){ briefing += modalHighlightHtml(it, hh, hasTranscript); });
+      briefing += '</ol></details>';
     }
+    var h = provHtml;
+    if (briefing) h += '<section class="tr-briefing">' + briefing + '</section>';
+    var notes = absMeta.description || it.excerpt || '';
     if (!hasTranscript) {
-      h += '<div class="tr-pending"><strong>Transcript pending</strong><p>' + esc(pendingReason(st)) + '</p></div>';
-      var notes = absMeta.description || it.excerpt || '';
+      h += '<section class="tr-transcript"><div class="rd-notice" role="status"><strong>' + esc(status.label) + '</strong>' +
+        '<p>' + esc(pendingReason(it, sidecar)) + '</p></div>';
+      var adminHint = podAdminHint(it, sidecar);
+      if (adminHint) h += adminHint;
       if (notes && notes !== parts.summary) h += '<div class="tr-fulltext">' + esc(notes) + '</div>';
-      if (absLink) h += '<p class="rd-note rd-orig"><a href="' + esc(absLink) + '" target="_blank" rel="noopener">Listen in Audiobookshelf \u2197</a></p>';
-      setSafeHtml(rdBody, h);
+      h += '</section>';
+      setSafeHtml(rdContent, h);
       rdBody.scrollTop = 0;
+      rdUpdateProgress();
       return;
     }
-    h += '<div class="tr-tools"><label class="tr-search-label" for="trSearch">Search transcript</label>' +
-      '<input id="trSearch" type="search" placeholder="Filter by keyword\u2026" autocomplete="off" aria-label="Search transcript">' +
-      '<button type="button" class="tr-step" id="trPrev" disabled aria-label="Previous match">Prev</button>' +
-      '<button type="button" class="tr-step" id="trNext" disabled aria-label="Next match">Next</button>' +
-      '<span class="tr-count" id="trCount" role="status"></span></div><div class="tr-list" id="trList"></div>';
-    setSafeHtml(rdBody, h);
+    var stateSid = (it.sidecar && it.sidecar.id) || sidecar.id || '';
+    var podState = stateSid ? (POD_UI_STATE[stateSid] = POD_UI_STATE[stateSid] || {q: '', matchesOnly: false, matchIdx: -1, scrollTop: 0})
+      : {q: '', matchesOnly: false, matchIdx: -1, scrollTop: 0};
+    h += '<section class="tr-transcript" id="trTranscript"><div class="tr-tools">' +
+      '<label class="tr-search-label" for="trSearch">Search transcript</label>' +
+      '<div class="tr-search-wrap"><input id="trSearch" type="search" placeholder="Search transcript\u2026" autocomplete="off" aria-label="Search transcript">' +
+      '<button type="button" class="tr-clear" id="trClear" aria-label="Clear search" hidden>\u00d7</button></div>' +
+      '<span class="tr-count" id="trCount" role="status">0 / 0</span>' +
+      '<button type="button" class="tr-step" id="trPrev" disabled aria-label="Previous match">\u2191 Prev</button>' +
+      '<button type="button" class="tr-step" id="trNext" disabled aria-label="Next match">\u2193 Next</button>' +
+      '<button type="button" class="tr-step tr-toggle" id="trMatchesOnly" aria-pressed="false">Matches only</button>' +
+      '</div><div class="tr-list" id="trList"></div>';
+    var isLong = segments.length > 20 || (Number(dur) > 1200);
+    if (isLong) h += '<button type="button" class="tr-top" id="trTopLink">\u2191 Back to top of transcript</button>';
+    h += '</section>';
+    setSafeHtml(rdContent, h);
     var list = document.getElementById('trList'), count = document.getElementById('trCount'), search = document.getElementById('trSearch');
     var prevBtn = document.getElementById('trPrev'), nextBtn = document.getElementById('trNext');
+    var clearBtn = document.getElementById('trClear'), matchesBtn = document.getElementById('trMatchesOnly');
+    var topLink = document.getElementById('trTopLink');
     if (!list || !count || !search) return;
-    var rows = [], marks = [], matchIdx = -1;
+    var rows = [], marks = [], matchIdx = -1, matchesOnly = !!podState.matchesOnly;
+    var nextTick = 300;
     segments.forEach(function(seg){
-      var row = document.createElement('div'); row.className = 'tr-seg';
       var start = Number(seg.start); if (isNaN(start)) start = 0;
+      while (start >= nextTick) {
+        var tick = document.createElement('div'); tick.className = 'tr-tick';
+        tick.textContent = fmtTimestamp(nextTick);
+        list.appendChild(tick);
+        nextTick += 300;
+      }
+      var row = document.createElement('div'); row.className = 'tr-seg';
       row.setAttribute('data-start', String(start));
       var tsLabel = fmtTimestamp(start);
       var absUrl = safeHttp(seg.abs_url) || absAt(it, start);
-      var timeEl;
+      var gutter = document.createElement('div'); gutter.className = 'tr-gutter';
+      var anchor = document.createElement('button');
+      anchor.type = 'button'; anchor.className = 'tr-anchor'; anchor.textContent = tsLabel;
+      anchor.setAttribute('aria-label', 'Jump to ' + tsLabel + ' in transcript');
+      anchor.addEventListener('click', function(){ focusRow(row); });
+      gutter.appendChild(anchor);
       if (absUrl) {
-        timeEl = document.createElement('a');
-        timeEl.className = 'tr-time'; timeEl.href = absUrl; timeEl.target = '_blank'; timeEl.rel = 'noopener';
-        timeEl.textContent = tsLabel;
-        timeEl.setAttribute('aria-label', 'Listen at ' + tsLabel + ' in Audiobookshelf');
-      } else {
-        timeEl = document.createElement('button');
-        timeEl.type = 'button'; timeEl.className = 'tr-time'; timeEl.textContent = tsLabel;
-        timeEl.addEventListener('click', function(){ row.scrollIntoView({block:'center'}); });
+        var jumpA = document.createElement('a');
+        jumpA.className = 'tr-abs-jump'; jumpA.href = absUrl; jumpA.target = '_blank'; jumpA.rel = 'noopener';
+        jumpA.textContent = '\u2197';
+        jumpA.setAttribute('aria-label', 'Listen at ' + tsLabel + ' in Audiobookshelf');
+        gutter.appendChild(jumpA);
       }
       var textEl = document.createElement('span'); textEl.className = 'tr-text';
       var raw = String(seg.text == null ? '' : seg.text);
       textEl.textContent = raw;
-      row.appendChild(timeEl); row.appendChild(textEl);
+      row.appendChild(gutter); row.appendChild(textEl);
       list.appendChild(row);
-      rows.push({row:row, textEl:textEl, text:raw, seg:seg, start:start});
+      rows.push({row: row, textEl: textEl, text: raw, seg: seg, start: start});
     });
+    function focusRow(row){
+      [].forEach.call(list.querySelectorAll('.tr-focus'), function(el){ el.classList.remove('tr-focus'); });
+      row.classList.add('tr-focus');
+      var top = row.getBoundingClientRect().top - rdBody.getBoundingClientRect().top + rdBody.scrollTop;
+      rdBody.scrollTop = Math.max(0, top - (rdBody.clientHeight / 3));
+    }
     function paintText(r, q){
       r.textEl.textContent = '';
       if (!q) { r.textEl.textContent = r.text; return; }
@@ -1485,29 +2061,38 @@ html.reader-on{overflow:hidden}
       }
     }
     function updateStepButtons(){
-      if (prevBtn) prevBtn.disabled = !marks.length;
-      if (nextBtn) nextBtn.disabled = !marks.length;
+      var dis = !marks.length;
+      if (prevBtn) prevBtn.disabled = dis;
+      if (nextBtn) nextBtn.disabled = dis;
+    }
+    function applyMatch(idx, scrollIt){
+      if (!marks.length) { count.textContent = search.value.trim() ? '0 / 0' : rows.length + ' segments'; return; }
+      matchIdx = ((idx % marks.length) + marks.length) % marks.length;
+      marks.forEach(function(m){ m.classList.remove('tr-current'); });
+      var current = marks[matchIdx];
+      current.classList.add('tr-current');
+      count.textContent = (matchIdx + 1) + ' / ' + marks.length;
+      podState.matchIdx = matchIdx;
+      if (scrollIt) current.scrollIntoView({block: 'center'});
     }
     function updateFilter(){
       var q = search.value.trim().toLowerCase(), shown = 0;
       marks = []; matchIdx = -1;
       rows.forEach(function(r){
-        if (!q || r.text.toLowerCase().indexOf(q) >= 0) { r.row.hidden = false; shown++; paintText(r, q); }
-        else { r.row.hidden = true; paintText(r, ''); }
+        var isMatch = !q || r.text.toLowerCase().indexOf(q) >= 0;
+        if (isMatch) shown++;
+        paintText(r, isMatch ? q : '');
+        r.row.hidden = !!(q && matchesOnly && !isMatch);
       });
+      if (clearBtn) clearBtn.hidden = !search.value;
       updateStepButtons();
-      if (!q) count.textContent = rows.length + ' segments';
-      else if (marks.length) count.textContent = marks.length + (marks.length === 1 ? ' match' : ' matches') + ' in ' + shown + ' of ' + rows.length + ' segments';
-      else count.textContent = 'No matches in ' + rows.length + ' segments';
+      if (!q) { count.textContent = rows.length + ' segments'; podState.matchIdx = -1; }
+      else if (marks.length) applyMatch(podState.matchIdx >= 0 ? podState.matchIdx : 0, false);
+      else count.textContent = '0 / 0';
     }
     function stepMatch(delta){
       if (!marks.length) return;
-      matchIdx = (matchIdx + delta + marks.length) % marks.length;
-      marks.forEach(function(m){ m.classList.remove('tr-current'); });
-      var current = marks[matchIdx];
-      current.classList.add('tr-current');
-      current.scrollIntoView({block: 'center'});
-      count.textContent = (matchIdx + 1) + ' of ' + marks.length + (marks.length === 1 ? ' match' : ' matches');
+      applyMatch((matchIdx < 0 ? (delta > 0 ? -1 : 0) : matchIdx) + delta, true);
     }
     function jump(sec){
       sec = Number(sec); if (isNaN(sec)) return;
@@ -1519,27 +2104,56 @@ html.reader-on{overflow:hidden}
       });
       if (!best) return;
       best.row.hidden = false;
-      var top = best.row.getBoundingClientRect().top - rdBody.getBoundingClientRect().top + rdBody.scrollTop;
-      rdBody.scrollTop = Math.max(0, top - (rdBody.clientHeight / 2));
-      [].forEach.call(list.querySelectorAll('.tr-focus'), function(el){ el.classList.remove('tr-focus'); });
-      best.row.classList.add('tr-focus');
+      focusRow(best.row);
     }
-    search.addEventListener('input', updateFilter);
+    if (matchesBtn) {
+      matchesBtn.setAttribute('aria-pressed', matchesOnly ? 'true' : 'false');
+      matchesBtn.addEventListener('click', function(){
+        matchesOnly = !matchesOnly;
+        podState.matchesOnly = matchesOnly;
+        matchesBtn.setAttribute('aria-pressed', matchesOnly ? 'true' : 'false');
+        updateFilter();
+      });
+    }
+    search.value = podState.q || '';
+    search.addEventListener('input', function(){
+      podState.q = search.value;
+      podState.matchIdx = 0;
+      updateFilter();
+    });
     search.addEventListener('keydown', function(e){
       if (e.key === 'Enter') { e.preventDefault(); stepMatch(e.shiftKey ? -1 : 1); }
     });
+    if (clearBtn) clearBtn.addEventListener('click', function(){
+      search.value = ''; podState.q = ''; podState.matchIdx = 0; updateFilter(); search.focus();
+    });
     if (prevBtn) prevBtn.addEventListener('click', function(){ stepMatch(-1); });
     if (nextBtn) nextBtn.addEventListener('click', function(){ stepMatch(1); });
+    if (topLink) topLink.addEventListener('click', function(){
+      var tr = document.getElementById('trTranscript');
+      if (tr) {
+        var top = tr.getBoundingClientRect().top - rdBody.getBoundingClientRect().top + rdBody.scrollTop;
+        rdBody.scrollTop = Math.max(0, top);
+      } else rdBody.scrollTop = 0;
+    });
     updateFilter();
-    [].forEach.call(rdBody.querySelectorAll('[data-tr-jump]'), function(b){
+    [].forEach.call(rdContent.querySelectorAll('[data-tr-jump]'), function(b){
       b.addEventListener('click', function(){ jump(b.getAttribute('data-tr-jump')); });
     });
     rdBody.scrollTop = 0;
     if (startSec !== null && startSec !== undefined && !isNaN(Number(startSec))) {
       setTimeout(function(){ if (tok === rdToken) jump(startSec); }, 30);
+    } else if (podState.scrollTop > 0) {
+      (function(saved){
+        setTimeout(function(){ if (tok === rdToken) { rdBody.scrollTop = saved; rdUpdateProgress(); } }, 0);
+      })(podState.scrollTop);
     }
+    rdUpdateProgress();
   }
   function openPodcast(it, startSec, anchor){
+    rdKind = 'podcast';
+    rdCurrentItem = it;
+    rdCurrentUrl = safeHttp(it.canonical_url) || '';
     rdLast = anchor; rdShow();
     if(!rdInHistory()) history.pushState({reader:true}, '');
     var show = it.source || (it.abs && it.abs.show_title) || '';
@@ -1547,7 +2161,10 @@ html.reader-on{overflow:hidden}
     rdTitle.textContent = it.title || '';
     rdBy.textContent = '';
     rdSetOrig('');
-    rdBody.innerHTML = '<div class="loading">Fetching the transcript\u2026</div>';
+    rdSetNavButtons();
+    setSafeHtml(rdContent, '<div class="loading">Fetching the transcript\u2026</div>');
+    rdBody.scrollTop = 0;
+    rdUpdateProgress();
     var tok = ++rdToken;
     var sid = it.sidecar && it.sidecar.id;
     var ck = sid ? 'pod:' + sid : '';
@@ -1572,6 +2189,40 @@ html.reader-on{overflow:hidden}
   }
 
   content.addEventListener('click', function(e){
+    var secBtn = e.target && e.target.closest ? e.target.closest('.sec-toggle') : null;
+    if (secBtn && content.contains(secBtn)) {
+      e.preventDefault();
+      var sid = secBtn.getAttribute('data-sec');
+      var secEl = sid ? document.getElementById(sid) : secBtn.closest('section');
+      if (secEl) {
+        var collapsedNow = secEl.classList.toggle('sec-collapsed');
+        var bodyEl = secEl.querySelector('.sec-body');
+        if (bodyEl) bodyEl.hidden = collapsedNow;
+        if (collapsedNow) collapsedSecs[sid] = 1; else delete collapsedSecs[sid];
+        try { localStorage.setItem('dm-collapsed-secs', JSON.stringify(Object.keys(collapsedSecs))); } catch (err) {}
+        secBtn.textContent = collapsedNow ? '+' : '\u2212';
+        secBtn.setAttribute('aria-expanded', collapsedNow ? 'false' : 'true');
+        var headEl = secEl.querySelector('.sec-head h2');
+        var secTitle = headEl ? headEl.textContent : 'section';
+        secBtn.setAttribute('aria-label', (collapsedNow ? 'Expand ' : 'Collapse ') + secTitle);
+      }
+      return;
+    }
+    var moreBtn = e.target && e.target.closest ? e.target.closest('.np-more-btn') : null;
+    if (moreBtn && content.contains(moreBtn)) {
+      e.preventDefault();
+      var np = moreBtn.previousElementSibling;
+      var more = np ? np.querySelector('.np-more') : null;
+      if (more) {
+        var showMore = !!more.hidden;
+        more.hidden = !showMore;
+        moreBtn.setAttribute('aria-expanded', showMore ? 'true' : 'false');
+        var nMore = moreBtn.getAttribute('data-np-more') || '';
+        var desk = moreBtn.getAttribute('data-np-desk') || 'this desk';
+        moreBtn.textContent = showMore ? ('Show fewer in ' + desk) : ('Show ' + nMore + ' more in ' + desk);
+      }
+      return;
+    }
     var podBtn = e.target && e.target.closest ? e.target.closest('button[data-pod-transcript]') : null;
     if (podBtn && content.contains(podBtn)) {
       var key = podBtn.getAttribute('data-pod-transcript');
@@ -1613,8 +2264,23 @@ html.reader-on{overflow:hidden}
 
   rdX.addEventListener('click', rdClose);
   document.getElementById('rbDro').addEventListener('click', rdClose);
+  if (rdContent) rdContent.addEventListener('click', function(e){
+    var retry = e.target && e.target.closest ? e.target.closest('[data-rd-retry]') : null;
+    if (retry) { e.preventDefault(); rdRetry(); return; }
+    var go = e.target && e.target.closest ? e.target.closest('[data-rd-go]') : null;
+    if (go) { e.preventDefault(); rdGo(Number(go.getAttribute('data-rd-go'))); return; }
+  });
   document.addEventListener('keydown', function(e){
-    if((e.key === 'Escape' || e.key === 'Esc') && !reader.hidden) rdClose();
+    if (reader.hidden) return;
+    var tgt = e.target || {};
+    var tag = String(tgt.tagName || '').toLowerCase();
+    var inInput = !!tgt.isContentEditable || tag === 'input' || tag === 'textarea' || tag === 'select';
+    if (e.key === 'Escape' || e.key === 'Esc') { rdClose(); return; }
+    if (inInput) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (rdKind !== 'article') return;
+    if (e.key === 'ArrowLeft' || e.key === 'k' || e.key === 'K') { e.preventDefault(); rdGo(-1); }
+    else if (e.key === 'ArrowRight' || e.key === 'j' || e.key === 'J') { e.preventDefault(); rdGo(1); }
   });
 
   function loadEdition(){
@@ -1754,7 +2420,7 @@ html.reader-on{overflow:hidden}
     var next = [['Full moon', m.next_full], ['New moon', m.next_new]].sort(function(a, b){ return a[1] - b[1]; });
     next.forEach(function(n){ if (n[1]) row(n[0], dm(n[1])); });
     return head('Sky tonight' + (s.place ? ' · ' + s.place : ''), '') +
-      '<div class="sky">' + moonSvg(m, !!s.south) + '<dl>' + rows + '</dl></div>' +
+      '<div class="sky"><span class="sky-dial">' + moonSvg(m, !!s.south) + '</span><dl>' + rows + '</dl></div>' +
       (s.place ? credit(['Times for ' + esc(s.place) + ', worked out here']) :
                  '<p class="dv-note">Choose a place under Settings → Weather to see sunset and sunrise here.</p>');
   }
@@ -1956,8 +2622,14 @@ html.reader-on{overflow:hidden}
     if (!d || !d.enabled || !d.order || !d.order.length) { dvBox.hidden = true; dvBox.innerHTML = ''; addDvChip(false); return; }
     var h = '<div class="sec-head"><h2 id="dvTitle">Diversions</h2><span class="count">' +
       esc(d.order.map(function(p){ return names[p]; }).join(' · ')) + '</span></div><div class="dv-grid">';
-    d.order.forEach(function(p){
-      h += '<article class="dv-item' + (p === 'comic' || p === 'picture' ? ' dv-wide' : '') + '" id="dv-' + p + '"></article>';
+    function isWide(p){ return p === 'comic' || p === 'picture'; }
+    var lastWide = -1;
+    d.order.forEach(function(p, i){ if (isWide(p)) lastWide = i; });
+    var tailCount = d.order.slice(lastWide + 1).filter(function(p){ return !isWide(p); }).length;
+    var oddTail = !isWide(d.order[d.order.length - 1]) && (tailCount % 2 === 1);
+    d.order.forEach(function(p, i){
+      var cls = 'dv-item' + (isWide(p) ? ' dv-wide' : '') + (oddTail && i === d.order.length - 1 ? ' dv-tail' : '');
+      h += '<article class="' + cls + '" id="dv-' + p + '"></article>';
     });
     setSafeHtml(dvBox, h + '</div>');
     var fill = {comic: dvComic, onthisday: dvDay, sky: dvSky, picture: dvPicture};
@@ -2006,6 +2678,14 @@ html.reader-on{overflow:hidden}
   setInterval(checkForNew, 5 * 60 * 1000);
   document.addEventListener('visibilitychange', checkForNew);
   document.getElementById('newEdBtn').addEventListener('click', function(){ location.reload(); });
+  (function(){
+    var ne = document.getElementById('newEd');
+    if (!ne || !window.MutationObserver) return;
+    new MutationObserver(function(){
+      var bt = document.getElementById('backTop');
+      if (bt && !ne.hidden) bt.classList.remove('show');
+    }).observe(ne, {attributes: true, attributeFilter: ['hidden']});
+  })();
 
   var btn = document.getElementById('refreshBtn');
   function resetBtn(){ btn.disabled = false; btn.textContent = 'Refresh'; }
@@ -2073,7 +2753,9 @@ html.reader-on{overflow:hidden}
     var ticking = false;
     function update(){
       ticking = false;
-      btnTop.classList.toggle('show', window.scrollY > 520);
+      var newEd = document.getElementById('newEd');
+      var bannerUp = !!(newEd && !newEd.hidden);
+      btnTop.classList.toggle('show', !bannerUp && window.scrollY > 600);
     }
     window.addEventListener('scroll', function(){
       if (!ticking) { ticking = true; requestAnimationFrame(update); }

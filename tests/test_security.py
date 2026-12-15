@@ -508,6 +508,61 @@ class SafeFetchUrlTest(_ServedTestCase):
         fake_sock.connect.assert_called_once_with((PUBLIC_IP, 80))
 
 
+class SafeDownloadToFileTest(_ServedTestCase):
+    def test_streams_to_disk_and_reports_result(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "nested" / "audio.bin"
+            result = security.safe_download_to_file(
+                self.url("/ok"),
+                dest,
+                allow_loopback=True,
+                timeout=2,
+                max_bytes=1024,
+            )
+            self.assertEqual(result["status"], 200)
+            self.assertEqual(result["bytes_written"], len(b"hello world"))
+            self.assertEqual(result["path"], str(dest))
+            self.assertEqual(dest.read_bytes(), b"hello world")
+
+    def test_oversized_download_raises_and_removes_partial_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "too-big.bin"
+            with self.assertRaises(security.ContentTooLarge):
+                security.safe_download_to_file(
+                    self.url("/large?n=4096"),
+                    dest,
+                    allow_loopback=True,
+                    timeout=2,
+                    max_bytes=1024,
+                )
+            self.assertFalse(dest.exists())
+
+    def test_redirect_default_zero_and_ssrf_policy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "redirect.bin"
+            with self.assertRaises(security.FetchError):
+                security.safe_download_to_file(
+                    self.url("/redirect-start"),
+                    dest,
+                    allow_loopback=True,
+                    timeout=2,
+                    max_bytes=1024,
+                )
+            self.assertFalse(dest.exists())
+            with self.assertRaises(security.UnsafeURLError):
+                security.safe_download_to_file(
+                    "file:///etc/passwd",
+                    dest,
+                    allow_private=True,
+                )
+            with self.assertRaises(security.UnsafeURLError):
+                security.safe_download_to_file(
+                    "http://169.254.169.254/latest/meta-data",
+                    dest,
+                    allow_private=True,
+                )
+
+
 class RobotsCacheTest(unittest.TestCase):
     ROBOTS = "User-agent: *\nDisallow: /private\nAllow: /private/public\n"
 

@@ -647,6 +647,32 @@ class FilteringAndBackfillTest(NewsFetchCase):
 
 
 class PodcastTest(NewsFetchCase):
+    def test_compute_stats_podcasts_pending_only_for_configured_asr(self):
+        def section(status, **extra):
+            sidecar = {"type": "podcast", "id": "x", "status": status}
+            sidecar.update(extra)
+            return {
+                "id": "podcasts",
+                "kind": "podcasts",
+                "items": [{"kind": "podcast", "sidecar": sidecar}],
+            }
+
+        for status, extra in (
+            ("pending", {"asr_configured": False}),
+            ("error", {"asr_configured": False}),
+            ("missing_audio", {}),
+            ("too_large", {}),
+            ("unconfigured", {"asr_configured": False}),
+            ("failed", {"asr_configured": False}),
+        ):
+            stats = nf._compute_stats([section(status, **extra)], [])
+            self.assertEqual(stats["podcasts_pending"], 0, status)
+            self.assertEqual(stats["podcasts_total"], 1)
+        stats = nf._compute_stats(
+            [section("pending", asr_configured=True), section("error")], []
+        )
+        self.assertEqual(stats["podcasts_pending"], 2)
+
     def test_podcast_section_dedupe_interleave_and_stats(self):
         feed_url = "https://news.example/rss"
         xml = rss_xml([("Story", "https://news.example/story", recent(1), "story summary long enough for the test")])

@@ -9,6 +9,7 @@ sidecars, and patches every referencing user's ``edition.json`` atomically.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import sys
 import threading
@@ -17,6 +18,7 @@ import urllib.parse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
+import auth
 import config
 import extractor
 import news_fetch
@@ -25,6 +27,7 @@ import security
 import storage
 
 BACKLOG_RETENTION_HOURS = 48.0
+_compute_stats = news_fetch._compute_stats
 
 
 # --------------------------------------------------------------------------
@@ -514,6 +517,149 @@ def _patch_podcast_edition(
     )
 
 
+def _payload_abs_value(payload: dict, key: str, default=""):
+    for container in (payload, payload.get("episode_meta"), payload.get("abs")):
+        if not isinstance(container, dict):
+            continue
+        value = container.get(key)
+        if value not in (None, ""):
+            return value
+    return default
+
+
+def _payload_audio_ino(payload: dict) -> str:
+    ino = payload.get("audio_ino") or payload.get("ino")
+    if ino:
+        return str(ino)
+    for container in (payload.get("audio"), payload.get("episode_meta")):
+        if isinstance(container, dict) and container.get("ino"):
+            return str(container.get("ino"))
+    return ""
+
+
+def _process_podcast_http_fallback(
+    payload: dict, users: list[str], old_sidecar_id: str
+) -> dict | None:
+    """Download via Audiobookshelf HTTP, transcribe, and patch editions.
+
+    Returns ``None`` when the fallback is not applicable or the download
+    failed so the caller can apply the regular missing-audio handling.
+    """
+    abs_url = str(
+        _payload_abs_value(payload, "abs_url", "")
+        or _origin_url(payload.get("canonical_url"))
+        or ""
+    ).strip()
+    library_item_id = str(_payload_abs_value(payload, "library_item_id", "") or "")
+    episode_id = str(_payload_abs_value(payload, "episode_id", "") or "")
+    audio_ino = _payload_audio_ino(payload)
+    if not abs_url or not library_item_id or not audio_ino:
+        return None
+    user_id = str(payload.get("user_id") or (users[0] if users else "") or "")
+    try:
+        token = auth.resolve_user_abs_token(user_id) if user_id else None
+    except Exception:  # noqa: BLE001
+        token = None
+    if not token:
+        return None
+    remote_path = str(
+        payload.get("remote_path")
+        or payload.get("audio_path")
+        or payload.get("relative_path")
+        or ""
+    )
+    tmp_path = podcast_ingest._temp_abs_audio_path(remote_path)
+    try:
+        try:
+            podcast_ingest._download_abs_audio(
+                abs_url, token, library_item_id, audio_ino, Path(tmp_path)
+            )
+        except Exception:  # noqa: BLE001 - degrade to missing audio
+            return None
+        audio_sha = podcast_ingest._sha256_file(Path(tmp_path))
+        content_sidecar_id = storage.podcast_sidecar_id(
+            audio_sha, user_id=user_id or None
+        )
+        temp_stat = Path(tmp_path).stat()
+        reported_size = int(
+            payload.get("audio_size_reported")
+            or podcast_ingest._coerce_number(payload.get("size"))
+            or 0
+        )
+        reported_mtime = payload.get("audio_mtime_reported")
+        if reported_mtime is None:
+            reported_mtime = payload.get("mtime")
+        effective_size = reported_size or int(temp_stat.st_size)
+        effective_mtime = (
+            float(reported_mtime)
+            if reported_mtime is not None
+            else float(temp_stat.st_mtime)
+        )
+        abs_info = podcast_ingest._abs_info_from_meta(payload)
+        if not abs_info.get("library_item_id"):
+            abs_info["library_item_id"] = library_item_id
+        if not abs_info.get("episode_id"):
+            abs_info["episode_id"] = episode_id
+        relative_path = str(payload.get("relative_path") or remote_path or "")
+        sidecar = storage.read_podcast_sidecar(content_sidecar_id)
+        audio_update = {
+            "relative_path": relative_path,
+            "remote_path": remote_path,
+            "ino": audio_ino,
+            "size_bytes": effective_size,
+            "sha256": audio_sha,
+            "mtime": effective_mtime,
+            "fingerprint": f"{effective_size}:{effective_mtime}",
+        }
+        if isinstance(sidecar, dict):
+            podcast_ingest._update_sidecar_metadata(sidecar, abs_info, audio_update)
+        else:
+            sidecar = podcast_ingest._make_sidecar(
+                content_sidecar_id,
+                abs_info,
+                relative_path=relative_path,
+                size_bytes=effective_size,
+                sha256=audio_sha,
+                mtime=effective_mtime,
+                status="pending",
+                remote_path=remote_path,
+                ino=audio_ino,
+            )
+            storage.write_podcast_sidecar(
+                content_sidecar_id, sidecar, user_id=user_id or None
+            )
+        try:
+            sidecar = podcast_ingest.transcribe_episode(
+                content_sidecar_id, tmp_path, payload, user_id=user_id or None
+            )
+        except Exception as exc:  # noqa: BLE001
+            return {"outcome": "transient", "error": f"{type(exc).__name__}: {exc}"}
+        transcription = sidecar.get("transcription") if isinstance(sidecar, dict) else {}
+        transcription = transcription if isinstance(transcription, dict) else {}
+        tstatus = str(transcription.get("status") or "error")
+
+        def _patch_all(**kwargs):
+            seen_ids = []
+            for sid in (old_sidecar_id, content_sidecar_id):
+                if sid and sid not in seen_ids:
+                    seen_ids.append(sid)
+                    _patch_podcast_edition(
+                        sid, payload, candidate_users=users, **kwargs
+                    )
+
+        if tstatus == "too_large":
+            _patch_all(sidecar=sidecar, status_override="too_large")
+            return {"outcome": "permanent", "error": "too_large"}
+        if tstatus != "ok":
+            err = str(transcription.get("last_error") or f"transcription status {tstatus}")
+            return {"outcome": "transient", "error": err}
+        _patch_all(sidecar=sidecar)
+        return {"outcome": "success"}
+    finally:
+        with contextlib.suppress(OSError):
+            Path(tmp_path).unlink()
+
+
 def _process_podcast_task(task: dict) -> dict:
     raw_task_payload = task.get("payload")
     raw_payload: dict = raw_task_payload if isinstance(raw_task_payload, dict) else {}
@@ -530,15 +676,27 @@ def _process_podcast_task(task: dict) -> dict:
             sidecar_id = storage.podcast_sidecar_id(
                 str(sha), user_id=users[0] if users else None
             )
-    if not sidecar_id:
+    fallback_possible = bool(
+        getattr(config, "ABS_AUDIO_HTTP_FALLBACK", False)
+        and _payload_abs_value(payload, "library_item_id", "")
+        and _payload_audio_ino(payload)
+    )
+    if not sidecar_id and not fallback_possible:
         return {"outcome": "permanent", "error": "invalid podcast_transcribe payload"}
 
-    existing = storage.read_podcast_sidecar(sidecar_id)
+    existing = storage.read_podcast_sidecar(sidecar_id) if sidecar_id else None
     audio_path = _resolve_podcast_audio_path(payload, existing)
     if audio_path is None or not audio_path.is_file():
-        _patch_podcast_edition(
-            sidecar_id, payload, missing=True, candidate_users=users
-        )
+        if bool(getattr(config, "ABS_AUDIO_HTTP_FALLBACK", False)):
+            fallback_result = _process_podcast_http_fallback(
+                payload, users, sidecar_id
+            )
+            if fallback_result is not None:
+                return fallback_result
+        if sidecar_id:
+            _patch_podcast_edition(
+                sidecar_id, payload, missing=True, candidate_users=users
+            )
         return {"outcome": "permanent", "error": "missing_file"}
 
     try:
@@ -576,6 +734,52 @@ def _process_podcast_task(task: dict) -> dict:
 # --------------------------------------------------------------------------
 
 
+def _mark_podcast_failed_from_task(task: dict, error: str) -> None:
+    raw_task_payload = task.get("payload")
+    raw_payload: dict = raw_task_payload if isinstance(raw_task_payload, dict) else {}
+    episode_meta = raw_payload.get("episode_meta")
+    payload: dict = dict(episode_meta) if isinstance(episode_meta, dict) else {}
+    payload.update(raw_payload)
+    users = _task_user_ids(task)
+    sidecar_id = str(payload.get("sidecar_id") or payload.get("episode_key") or "")
+    if not sidecar_id:
+        raw_audio = payload.get("audio")
+        audio_payload = raw_audio if isinstance(raw_audio, dict) else {}
+        sha = payload.get("audio_sha256") or audio_payload.get("sha256")
+        if sha:
+            sidecar_id = storage.podcast_sidecar_id(
+                str(sha), user_id=users[0] if users else None
+            )
+    canonical_url = payload.get("canonical_url")
+    if not sidecar_id and not isinstance(canonical_url, str):
+        return
+
+    def updater(item: dict) -> bool:
+        sc_raw = item.get("sidecar")
+        sc = dict(sc_raw) if isinstance(sc_raw, dict) else {}
+        current = str(sc.get("status") or item.get("status") or "")
+        if current in ("missing_audio", "too_large"):
+            return False
+        if sc.get("status") == "failed":
+            return False
+        sc["type"] = "podcast"
+        if sidecar_id:
+            sc.setdefault("id", sidecar_id)
+        sc["status"] = "failed"
+        if error:
+            sc["last_error"] = str(error)
+        item["sidecar"] = sc
+        return True
+
+    _patch_editions(
+        sidecar_id,
+        updater,
+        candidate_users=users,
+        canonical_url=canonical_url if isinstance(canonical_url, str) else None,
+        kind="podcast",
+    )
+
+
 def _execute_claimed(task: dict, now=None) -> dict:
     try:
         task_type = task.get("type")
@@ -601,14 +805,26 @@ def _commit_task_result(task: dict, result: dict, summary: dict) -> None:
         summary[task_type]["completed"] += 1
     elif outcome == "permanent":
         err = str(result.get("error") or "permanent failure")
-        storage.fail_task(task["id"], permanent=True, error=err)
+        failed_task = storage.fail_task(task["id"], permanent=True, error=err)
+        if (
+            task_type == "podcast_transcribe"
+            and failed_task
+            and failed_task.get("status") == "failed"
+        ):
+            _mark_podcast_failed_from_task(task, err)
         summary["failed"] += 1
         summary["permanent_failed"] += 1
         summary[task_type]["failed"] += 1
         summary["errors"].append(err)
     else:
         err = str(result.get("error") or "transient failure")
-        storage.fail_task(task["id"], error=err)
+        failed_task = storage.fail_task(task["id"], error=err)
+        if (
+            task_type == "podcast_transcribe"
+            and failed_task
+            and failed_task.get("status") == "failed"
+        ):
+            _mark_podcast_failed_from_task(task, err)
         summary["failed"] += 1
         summary["retried"] += 1
         summary[task_type]["failed"] += 1

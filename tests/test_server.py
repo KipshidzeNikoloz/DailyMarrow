@@ -1016,6 +1016,304 @@ class AdminTests(ServerTestCase):
         self.assertEqual(me.json["csrf"], role_csrf)
 
 
+class AdminAiConfigTests(ServerTestCase):
+    AI_ATTRS = (
+        "ASR_BASE_URL",
+        "ASR_API_MODE",
+        "ASR_MODEL",
+        "ASR_API_KEY",
+        "ASR_TIMEOUT_SECONDS",
+        "ASR_MAX_FILE_MB",
+        "ASR_CHUNK_SECONDS",
+        "LLM_BASE_URL",
+        "LLM_MODEL",
+        "LLM_API_KEY",
+        "LLM_TIMEOUT_SECONDS",
+        "LLM_MAX_INPUT_CHARS",
+        "AI_ALLOW_PRIVATE_NETWORK",
+        "ABS_AUDIO_HTTP_FALLBACK",
+        "AI_CONFIG_ENV_LOCK",
+    )
+
+    def setUp(self):
+        super().setUp()
+        self._saved_ai = {name: getattr(config, name) for name in self.AI_ATTRS}
+
+    def tearDown(self):
+        for name, value in self._saved_ai.items():
+            setattr(config, name, value)
+        config._AI_SYNC_STATE = None
+        super().tearDown()
+
+    def test_admin_ai_get_save_validate_keys_clear_reset(self):
+        admin_cookie, admin_csrf = self.login(ADMIN, ADMIN_PW)
+        user_cookie, _user_csrf = self.login(USER, USER_PW)
+        r = self.request("GET", "/api/admin/ai", cookie=user_cookie)
+        self.assertEqual(r.status, 403)
+        r = self.request("GET", "/api/admin/ai", cookie=admin_cookie)
+        self.assertEqual(r.status, 200, r.body[:300])
+        self.assertIn("asr_base_url", r.json)
+        self.assertIn("sources", r.json)
+        self.assertIn("asr_api_key_configured", r.json)
+        self.assertIn("llm_api_key_configured", r.json)
+        self.assertIn("vault_enabled", r.json)
+        self.assertIn("env_locked", r.json)
+        self.assertNotIn("api_key", r.json)
+
+        # Validation failures do not persist.
+        r = self.request(
+            "POST", "/api/admin/ai",
+            {"asr_base_url": "ftp://bad.example"},
+            cookie=admin_cookie, csrf=admin_csrf,
+        )
+        self.assertEqual(r.status, 400)
+        r = self.request(
+            "POST", "/api/admin/ai",
+            {"asr_api_mode": "bogus"},
+            cookie=admin_cookie, csrf=admin_csrf,
+        )
+        self.assertEqual(r.status, 400)
+        r = self.request(
+            "POST", "/api/admin/ai",
+            {"asr_timeout_seconds": 0},
+            cookie=admin_cookie, csrf=admin_csrf,
+        )
+        self.assertEqual(r.status, 400)
+
+        # Saving an API key is rejected when the vault is disabled.
+        with mock.patch.object(auth, "secrets_vault_enabled", return_value=False):
+            r = self.request(
+                "POST", "/api/admin/ai",
+                {"asr_api_key": "secret-value"},
+                cookie=admin_cookie, csrf=admin_csrf,
+            )
+            self.assertEqual(r.status, 400)
+
+        r = self.request(
+            "POST", "/api/admin/ai",
+            {
+                "asr_base_url": "http://127.0.0.1:8081/",
+                "asr_api_mode": "whisper_cpp",
+                "asr_model": "whisper-large",
+                "asr_timeout_seconds": 45,
+                "asr_max_file_mb": 250,
+                "asr_chunk_seconds": 30,
+                "llm_base_url": "http://127.0.0.1:8082",
+                "llm_model": "qwen-test",
+                "llm_timeout_seconds": 60,
+                "llm_max_input_chars": 20000,
+                "ai_allow_private_network": True,
+                "abs_audio_http_fallback": True,
+                "asr_api_key": "secret-asr-value",
+                "llm_api_key": "secret-llm-value",
+            },
+            cookie=admin_cookie, csrf=admin_csrf,
+        )
+        self.assertEqual(r.status, 200, r.body[:400])
+        self.assertTrue(r.json["ok"])
+        self.assertEqual(r.json["asr_base_url"], "http://127.0.0.1:8081")
+        self.assertEqual(r.json["asr_api_mode"], "whisper_cpp")
+        self.assertTrue(r.json["asr_api_key_configured"])
+        self.assertTrue(r.json["llm_api_key_configured"])
+        self.assertEqual(r.json["sources"]["asr_base_url"], "webui")
+        self.assertNotIn("secret-asr-value", r.body.decode("utf-8"))
+        self.assertNotIn("secret-llm-value", r.body.decode("utf-8"))
+        self.assertEqual(config.ASR_BASE_URL, "http://127.0.0.1:8081")
+        self.assertEqual(config.ASR_API_KEY, "secret-asr-value")
+        self.assertEqual(config.LLM_API_KEY, "secret-llm-value")
+        self.assertTrue(config.ABS_AUDIO_HTTP_FALLBACK)
+        self.assertEqual(auth.load_system_secrets().get("asr_api_key"), "secret-asr-value")
+        secrets_mode = storage.system_secrets_path().stat().st_mode & 0o777
+        self.assertEqual(secrets_mode, 0o600)
+
+        r = self.request(
+            "POST", "/api/admin/ai",
+            {"clear_asr_api_key": True},
+            cookie=admin_cookie, csrf=admin_csrf,
+        )
+        self.assertEqual(r.status, 200, r.body[:300])
+        self.assertFalse(r.json["asr_api_key_configured"])
+        self.assertNotIn("asr_api_key", auth.load_system_secrets())
+        self.assertEqual(auth.load_system_secrets().get("llm_api_key"), "secret-llm-value")
+
+        r = self.request(
+            "POST", "/api/admin/ai",
+            {"reset": True},
+            cookie=admin_cookie, csrf=admin_csrf,
+        )
+        self.assertEqual(r.status, 200, r.body[:300])
+        self.assertFalse(storage.ai_config_path().exists())
+        self.assertFalse(storage.system_secrets_path().exists())
+        self.assertEqual(r.json["asr_base_url"], self._saved_ai["ASR_BASE_URL"])
+
+    def test_discover_models_and_probe_endpoints_require_admin_and_use_drafts(self):
+        admin_cookie, admin_csrf = self.login(ADMIN, ADMIN_PW)
+        user_cookie, user_csrf = self.login(USER, USER_PW)
+        seen = []
+
+        def fake_discover(base_url, api_key="", *, timeout=5.0, kind="llm"):
+            seen.append((base_url, api_key, kind))
+            return {
+                "ok": bool(base_url),
+                "reachable": bool(base_url),
+                "status": 200 if base_url else None,
+                "endpoint": (base_url.rstrip("/") + "/v1/models") if base_url else "",
+                "models": ["m1"] if base_url else [],
+                "served_model": "m1" if base_url else "",
+                "error": None if base_url else "Base URL is not configured.",
+            }
+
+        with mock.patch.object(
+            news_server.asr_client, "discover_models", side_effect=fake_discover
+        ):
+            r = self.request("GET", "/api/admin/ai/models", cookie=user_cookie)
+            self.assertEqual(r.status, 403)
+            r = self.request(
+                "POST", "/api/admin/ai/discover",
+                {"asr_base_url": "http://draft-asr:1", "asr_api_key": "draft-a",
+                 "llm_base_url": "http://draft-llm:2", "llm_api_key": "draft-l"},
+                cookie=admin_cookie, csrf=admin_csrf,
+            )
+            self.assertEqual(r.status, 200, r.body[:300])
+            self.assertTrue(r.json["ok"])
+            self.assertEqual(r.json["asr"]["models"], ["m1"])
+            self.assertIn(("http://draft-asr:1", "draft-a", "asr"), seen)
+            self.assertIn(("http://draft-llm:2", "draft-l", "llm"), seen)
+            r = self.request(
+                "GET",
+                "/api/admin/ai/models?asr_base_url=http://query-asr:3&llm_base_url=http://query-llm:4",
+                cookie=admin_cookie,
+            )
+            self.assertEqual(r.status, 200, r.body[:300])
+            self.assertIn(("http://query-asr:3", "", "asr"), seen)
+            self.assertIn(("http://query-llm:4", "", "llm"), seen)
+
+        observed = {}
+
+        def fake_probe_asr():
+            observed["asr_url"] = config.ASR_BASE_URL
+            observed["asr_key"] = config.ASR_API_KEY
+            return {"ok": True, "configured": True}
+
+        def fake_probe_llm():
+            observed["llm_url"] = config.LLM_BASE_URL
+            observed["llm_key"] = config.LLM_API_KEY
+            return {"ok": True, "configured": True}
+
+        with mock.patch.object(
+            news_server.asr_client, "probe_asr", side_effect=fake_probe_asr
+        ), mock.patch.object(
+            news_server.asr_client, "probe_llm", side_effect=fake_probe_llm
+        ):
+            r = self.request(
+                "POST", "/api/asr/test", {"asr_base_url": "http://x"},
+                cookie=user_cookie, csrf=user_csrf,
+            )
+            self.assertEqual(r.status, 403)
+            r = self.request(
+                "POST", "/api/llm/test", {"llm_base_url": "http://y"},
+                cookie=user_cookie, csrf=user_csrf,
+            )
+            self.assertEqual(r.status, 403)
+            r = self.request(
+                "POST", "/api/asr/test",
+                {"asr_base_url": "http://draft-probe:1", "asr_api_key": "draft-key"},
+                cookie=admin_cookie, csrf=admin_csrf,
+            )
+            self.assertEqual(r.status, 200, r.body[:300])
+            self.assertEqual(observed["asr_url"], "http://draft-probe:1")
+            self.assertEqual(observed["asr_key"], "draft-key")
+            self.assertEqual(config.ASR_BASE_URL, self._saved_ai["ASR_BASE_URL"])
+            r = self.request(
+                "POST", "/api/llm/test", {"llm_base_url": "http://draft-llm-probe:2"},
+                cookie=admin_cookie, csrf=admin_csrf,
+            )
+            self.assertEqual(r.status, 200, r.body[:300])
+            self.assertEqual(observed["llm_url"], "http://draft-llm-probe:2")
+
+    def test_diagnostics_mount_summary_and_admin_mapping(self):
+        admin_cookie, _ = self.login(ADMIN, ADMIN_PW)
+        user_cookie, _ = self.login(USER, USER_PW)
+        media = NEWS_DIR / "media"
+        (media / "Show").mkdir(parents=True, exist_ok=True)
+        (media / "Show" / "ep.mp3").write_bytes(b"audio")
+        (media / "extra.txt").write_text("x", encoding="utf-8")
+        old_media = config.ABS_LOCAL_MEDIA_DIR
+        old_prefix = config.ABS_REMOTE_MEDIA_PREFIX
+        config.ABS_LOCAL_MEDIA_DIR = media
+        config.ABS_REMOTE_MEDIA_PREFIX = "/podcasts"
+        try:
+            sid = hashlib.sha256(b"mapping-sidecar").hexdigest()
+            storage.write_podcast_sidecar(sid, {
+                "schema_version": 1,
+                "id": sid,
+                "abs": {
+                    "library_id": "lib1",
+                    "library_item_id": "li1",
+                    "episode_id": "ep1",
+                    "show_title": "Show",
+                    "episode_title": "Episode",
+                },
+                "audio": {
+                    "relative_path": "Show/ep.mp3",
+                    "remote_path": "/podcasts/Show/ep.mp3",
+                    "ino": "ino1",
+                    "size_bytes": 5,
+                    "sha256": hashlib.sha256(b"audio").hexdigest(),
+                    "mtime": 1.0,
+                },
+                "transcription": {"status": "ok", "segments": []},
+                "digest": {"status": "ok", "executive_summary": "Summary"},
+            })
+            self.write_edition(ADMIN, [{
+                "id": "pod_" + sid[:12],
+                "kind": "podcast",
+                "title": "Episode",
+                "source": "Show",
+                "sidecar": {"type": "podcast", "id": sid, "status": "ok"},
+            }])
+            fake_asr = {"ok": True, "configured": True, "reachable": True, "models": []}
+            with mock.patch.object(
+                news_server.asr_client, "probe_asr", return_value=fake_asr
+            ), mock.patch.object(
+                news_server.asr_client, "probe_llm", return_value=fake_asr
+            ):
+                r = self.request("GET", "/api/diagnostics", cookie=admin_cookie)
+            self.assertEqual(r.status, 200, r.body[:300])
+            mount = r.json["audio_mount"]
+            self.assertEqual(mount["remote_prefix"], "/podcasts")
+            self.assertEqual(mount["entry_count"], 2)
+            self.assertFalse(mount["is_empty"])
+            self.assertEqual(mount["sample_entries"], ["Show", "extra.txt"])
+            mapping = mount["podcast_mapping"]
+            self.assertEqual(len(mapping), 1)
+            trace = mapping[0]
+            self.assertEqual(trace["title"], "Episode")
+            self.assertEqual(trace["show_title"], "Show")
+            self.assertEqual(trace["abs_remote_path"], "/podcasts/Show/ep.mp3")
+            self.assertEqual(trace["remote_prefix"], "/podcasts")
+            self.assertTrue(trace["prefix_matched"])
+            self.assertTrue(trace["expected_local_path"].endswith("Show/ep.mp3"))
+            self.assertTrue(trace["exists"])
+            self.assertTrue(trace["readable"])
+            self.assertEqual(trace["reason"], "ok")
+
+            with mock.patch.object(
+                news_server.asr_client, "probe_asr", return_value=fake_asr
+            ), mock.patch.object(
+                news_server.asr_client, "probe_llm", return_value=fake_asr
+            ):
+                r_user = self.request("GET", "/api/diagnostics", cookie=user_cookie)
+            self.assertEqual(r_user.status, 200)
+            mount_user = r_user.json["audio_mount"]
+            self.assertEqual(mount_user["entry_count"], 2)
+            self.assertNotIn("sample_entries", mount_user)
+            self.assertNotIn("podcast_mapping", mount_user)
+        finally:
+            config.ABS_LOCAL_MEDIA_DIR = old_media
+            config.ABS_REMOTE_MEDIA_PREFIX = old_prefix
+
+
 class RefreshTests(ServerTestCase):
     def test_refresh_csrf_cooldown_and_status(self):
         cookie, csrf = self.login(ADMIN, ADMIN_PW)

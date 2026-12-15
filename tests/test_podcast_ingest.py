@@ -239,7 +239,20 @@ class PodcastIngestTestCase(unittest.TestCase):
         published: float,
         duration: int = 600,
         description: str = "",
+        ino: str = "",
+        mime_type: str = "audio/mpeg",
+        size: int = 1024,
+        mtime: float = 1700000000,
     ) -> dict:
+        audio_file = {
+            "metadata": {
+                "path": path,
+                "size": size,
+                "mtime": mtime,
+            },
+            "ino": ino,
+            "mimeType": mime_type,
+        }
         return {
             "id": episode_id,
             "libraryItemId": item_id,
@@ -247,18 +260,14 @@ class PodcastIngestTestCase(unittest.TestCase):
             "publishedAt": int(published * 1000),
             "duration": duration,
             "description": description,
-            "audioFile": {
-                "metadata": {
-                    "path": path,
-                    "size": 1024,
-                    "mtime": 1700000000,
-                }
-            },
+            "audioFile": audio_file,
         }
 
     def make_abs_server(self, episodes_by_library: dict, expanded_by_item: dict,
-                        libraries: list | None = None, failing_libraries=None):
+                        libraries: list | None = None, failing_libraries=None,
+                        audio_files: dict | None = None):
         failing = set(failing_libraries or [])
+        audio_files = dict(audio_files or {})
 
         def responder(server, handler, request):
             path = request["url_path"]
@@ -272,6 +281,24 @@ class PodcastIngestTestCase(unittest.TestCase):
                     send_json(handler, {"error": "boom"}, status=500)
                     return
                 send_json(handler, episodes_by_library.get(library_id, []))
+                return
+            match = re.fullmatch(
+                r"/api/items/([^/]+)/file/([^/]+)(?:/download)?", path
+            )
+            if match:
+                item_id = urllib.parse.unquote(match.group(1))
+                ino = urllib.parse.unquote(match.group(2))
+                key = f"{item_id}:{ino}"
+                if key not in audio_files:
+                    send_json(handler, {"error": "missing"}, status=404)
+                    return
+                raw = audio_files[key]
+                handler.send_response(200)
+                handler.send_header("Content-Type", "audio/mpeg")
+                handler.send_header("Content-Length", str(len(raw)))
+                handler.end_headers()
+                with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+                    handler.wfile.write(raw)
                 return
             match = re.fullmatch(r"/api/items/([^/]+)", path)
             if match:
@@ -791,6 +818,213 @@ class PodcastIngestTestCase(unittest.TestCase):
             self.assertEqual(sidecar["digest"]["executive_summary"], card["summary"])
         self.assertEqual(storage.list_tasks(), [])
 
+    def test_diagnostic_reasons_and_sidecar_metadata(self):
+        audio = self.add_audio("Show/ep1.mp3", b"audio")
+        resolved, relative, reason = podcast_ingest.resolve_local_audio_path_diagnostic(
+            "/podcasts/Show/ep1.mp3"
+        )
+        self.assertEqual(resolved, audio.resolve())
+        self.assertEqual(relative, "Show/ep1.mp3")
+        self.assertEqual(reason, "ok")
+        self.assertEqual(
+            podcast_ingest.resolve_local_audio_path_diagnostic("")[2],
+            "no_audio_path",
+        )
+        self.assertEqual(
+            podcast_ingest.resolve_local_audio_path_diagnostic("/other/x.mp3")[2],
+            "prefix_mismatch",
+        )
+        self.assertEqual(
+            podcast_ingest.resolve_local_audio_path_diagnostic(
+                "/podcasts/Show/missing.mp3"
+            )[2],
+            "file_not_on_mount",
+        )
+        self.assertEqual(
+            podcast_ingest.resolve_local_audio_path_diagnostic(
+                "/podcasts/Show/ep1.mp3", local_mount=self.root / "nope"
+            )[2],
+            "mount_unavailable",
+        )
+        outside = self.root / "outside.mp3"
+        outside.write_bytes(b"secret")
+        link = self.media_dir / "Show" / "escape.mp3"
+        os.symlink(outside, link)
+        self.assertEqual(
+            podcast_ingest.resolve_local_audio_path_diagnostic(
+                "/podcasts/Show/escape.mp3"
+            )[2],
+            "symlink_escape",
+        )
+        # Backwards-compatible wrapper still returns safe paths for missing files.
+        self.assertIsNotNone(
+            podcast_ingest.resolve_local_audio_path("/podcasts/Show/missing.mp3")
+        )
+        # Local discovery stores remote path/ino metadata and sidecar diagnostics.
+        now = time.time()
+        episode = self.make_episode(
+            "ep_meta",
+            "li_abc",
+            "Metadata episode",
+            "/podcasts/Show/ep1.mp3",
+            published=now - 60,
+            description="Notes.",
+            ino="ino-123",
+            mime_type="audio/mpeg",
+        )
+        expanded = {
+            "id": "li_abc",
+            "media": {"metadata": {"title": "Catalyst"}, "episodes": []},
+        }
+        with self.make_abs_server(
+            {"lib_pod": [episode]}, {"li_abc": expanded}
+        ) as abs_server:
+            config.ASR_BASE_URL = "http://127.0.0.1:9"
+            settings = {
+                "abs_url": abs_server.base_url,
+                "abs_public_url": "https://abs.example.com",
+                "abs_library_ids": ["lib_pod"],
+            }
+            cards = podcast_ingest.discover_user_podcasts(
+                "alice", settings, "tok", budget=0
+            )
+            sidecar = self.read_sidecar(cards[0]["sidecar"]["id"])
+            self.assertEqual(sidecar["audio"]["remote_path"], "/podcasts/Show/ep1.mp3")
+            self.assertEqual(sidecar["audio"]["ino"], "ino-123")
+            self.assertTrue(cards[0]["sidecar"]["asr_configured"])
+            self.assertEqual(cards[0]["sidecar"]["summary_source"], "show_notes")
+
+    def test_unconfigured_asr_marks_show_notes_without_enqueue_and_transcribes_later(self):
+        now = time.time()
+        self.add_audio("Show/ep1.mp3", b"audio-one")
+        episode = self.make_episode(
+            "ep1",
+            "li_abc",
+            "Episode 1",
+            "/podcasts/Show/ep1.mp3",
+            published=now - 60,
+            description="Show notes.",
+            ino="ino-1",
+        )
+        expanded = {
+            "id": "li_abc",
+            "media": {"metadata": {"title": "Catalyst"}, "episodes": []},
+        }
+        with (
+            self.make_abs_server({"lib_pod": [episode]}, {"li_abc": expanded}) as abs_server,
+            MockServer(self.ai_responder) as ai_server,
+        ):
+            config.ASR_BASE_URL = ""
+            settings = {
+                "abs_url": abs_server.base_url,
+                "abs_public_url": "https://abs.example.com",
+                "abs_library_ids": ["lib_pod"],
+            }
+            cards = podcast_ingest.discover_user_podcasts(
+                "alice", settings, "tok", budget=1
+            )
+            self.assertEqual(cards[0]["sidecar"]["status"], "unconfigured")
+            self.assertFalse(cards[0]["sidecar"]["asr_configured"])
+            self.assertEqual(cards[0]["sidecar"]["summary_source"], "show_notes")
+            self.assertEqual(storage.list_tasks(), [])
+            sidecar = self.read_sidecar(cards[0]["sidecar"]["id"])
+            self.assertEqual(sidecar["transcription"]["status"], "unconfigured")
+            self.assertEqual(sidecar["digest"]["status"], "degraded")
+            self.assertEqual(sidecar["digest"]["model"], "show_notes")
+            self.assertEqual(ai_server.requests, [])
+
+            self.configure_ai(ai_server)
+            cards2 = podcast_ingest.discover_user_podcasts(
+                "alice", settings, "tok", budget=1
+            )
+            self.assertEqual(cards2[0]["sidecar"]["status"], "ok")
+            self.assertEqual(cards2[0]["sidecar"]["summary_source"], "digest")
+            self.assertTrue(cards2[0]["sidecar"]["asr_configured"])
+
+    def test_opt_in_abs_http_fallback_enqueues_without_token_and_caches_download(self):
+        now = time.time()
+        audio_bytes = b"remote-http-audio-content"
+        episode = self.make_episode(
+            "ep_http",
+            "li_abc",
+            "HTTP episode",
+            "/podcasts/Show/missing.mp3",
+            published=now - 60,
+            description="Show notes.",
+            ino="ino-http-1",
+            size=len(audio_bytes),
+            mtime=1700000123,
+        )
+        expanded = {
+            "id": "li_abc",
+            "media": {"metadata": {"title": "Catalyst"}, "episodes": []},
+        }
+        config.ABS_AUDIO_HTTP_FALLBACK = True
+        try:
+            with (
+                self.make_abs_server(
+                    {"lib_pod": [episode]},
+                    {"li_abc": expanded},
+                    audio_files={"li_abc:ino-http-1": audio_bytes},
+                ) as abs_server,
+                MockServer(self.ai_responder) as ai_server,
+            ):
+                self.configure_ai(ai_server)
+                settings = {
+                    "abs_url": abs_server.base_url,
+                    "abs_public_url": "https://abs.example.com",
+                    "abs_library_ids": ["lib_pod"],
+                }
+                cards = podcast_ingest.discover_user_podcasts(
+                    "alice", settings, "alice-secret-token", budget=0
+                )
+                self.assertEqual(cards[0]["sidecar"]["status"], "pending")
+                tasks = storage.list_tasks()
+                self.assertEqual(len(tasks), 1)
+                payload = tasks[0]["payload"]
+                self.assertEqual(payload["abs_url"], abs_server.base_url)
+                self.assertEqual(payload["library_item_id"], "li_abc")
+                self.assertEqual(payload["episode_id"], "ep_http")
+                self.assertEqual(payload["audio_ino"], "ino-http-1")
+                self.assertEqual(payload["user_id"], "alice")
+                self.assertNotIn("abs_token", json.dumps(tasks[0]))
+                self.assertNotIn("alice-secret-token", json.dumps(tasks[0]))
+
+                # Budget 1 downloads, transcribes, and saves ABS metadata for caching.
+                cards2 = podcast_ingest.discover_user_podcasts(
+                    "alice", settings, "alice-secret-token", budget=1
+                )
+                self.assertEqual(cards2[0]["sidecar"]["status"], "ok")
+                self.assertEqual(len(ai_server.requests_for("/v1/audio/transcriptions")), 1)
+                sidecar = self.read_sidecar(cards2[0]["sidecar"]["id"])
+                self.assertEqual(sidecar["audio"]["size_bytes"], len(audio_bytes))
+                self.assertEqual(sidecar["audio"]["mtime"], 1700000123)
+                self.assertEqual(
+                    sidecar["audio"]["sha256"],
+                    hashlib.sha256(audio_bytes).hexdigest(),
+                )
+                download_requests = abs_server.requests_for(
+                    "/api/items/li_abc/file/ino-http-1/download"
+                )
+                self.assertEqual(len(download_requests), 1)
+                self.assertEqual(
+                    download_requests[0]["headers"].get("authorization"),
+                    "Bearer alice-secret-token",
+                )
+                # Second run hits the fingerprint cache without downloading again.
+                with mock.patch.object(
+                    podcast_ingest.security,
+                    "safe_download_to_file",
+                    side_effect=AssertionError("should not download cached audio"),
+                ):
+                    cards3 = podcast_ingest.discover_user_podcasts(
+                        "alice", settings, "alice-secret-token", budget=1
+                    )
+                self.assertEqual(cards3[0]["sidecar"]["status"], "ok")
+                self.assertEqual(len(ai_server.requests_for("/v1/audio/transcriptions")), 1)
+        finally:
+            config.ABS_AUDIO_HTTP_FALLBACK = False
+
     def test_library_autodiscovery_and_show_allow_deny_filters(self):
         now = time.time()
         self.add_audio("ShowA/a.mp3", b"audio-a")
@@ -946,6 +1180,7 @@ class PodcastIngestTestCase(unittest.TestCase):
             {"lib_pod": [episode]}, {"li_abc": expanded}
         ) as abs_server:
             config.SHARED_TRANSCRIPT_CACHE = True
+            config.ASR_BASE_URL = "http://127.0.0.1:9"
             settings = {
                 "abs_url": abs_server.base_url,
                 "abs_public_url": "https://abs.example.com",
