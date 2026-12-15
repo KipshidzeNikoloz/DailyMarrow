@@ -37,6 +37,7 @@ _SESSION_SECRET_LOCK = threading.Lock()
 _SESSION_SECRET_CACHE: tuple[tuple[str, int, int], bytes] | None = None
 _SECRET_LOCKS_GUARD = threading.Lock()
 _SECRET_LOCKS: dict[str, threading.RLock] = {}
+_SYSTEM_SECRET_LOCK = threading.RLock()
 _VAULT_ITERATIONS_MIN = 10_000
 _VAULT_ITERATIONS_MAX = 10_000_000
 
@@ -743,6 +744,62 @@ def load_user_secret(user_id: str, field: str = DEFAULT_TOKEN_FIELD) -> str | No
 
 def has_user_secret(user_id: str, field: str = DEFAULT_TOKEN_FIELD) -> bool:
     return load_user_secret(user_id, field) is not None
+
+
+# --------------------------------------------------------------------------
+# Encrypted system-wide secret vault (AI API keys, etc.)
+# --------------------------------------------------------------------------
+
+
+def load_system_secrets() -> dict:
+    path = storage.system_secrets_path()
+    blob = storage.read_json(path)
+    return _decrypt_secret_blob(blob)
+
+
+def save_system_secret(field: str, val: str) -> None:
+    if not secrets_vault_enabled():
+        raise RuntimeError("MARROW_SECRET_KEY is not configured")
+    path = storage.system_secrets_path()
+    with _SYSTEM_SECRET_LOCK:
+        with storage.FileLock(path.with_name(path.name + ".lock")):
+            data = _decrypt_secret_blob(storage.read_json(path))
+            data[field] = str(val)
+            _write_secret_vault(path, data)
+
+
+def delete_system_secret(field: str | None = None) -> bool:
+    path = storage.system_secrets_path()
+    with _SYSTEM_SECRET_LOCK:
+        if not path.exists():
+            return False
+        try:
+            if field is None:
+                path.unlink()
+                return True
+            with storage.FileLock(path.with_name(path.name + ".lock")):
+                if not path.exists():
+                    return False
+                data = _decrypt_secret_blob(storage.read_json(path))
+                if field not in data:
+                    return False
+                data.pop(field, None)
+                if data:
+                    _write_secret_vault(path, data)
+                else:
+                    path.unlink()
+            return True
+        except OSError:
+            return False
+
+
+def load_system_secret(field: str) -> str | None:
+    value = load_system_secrets().get(field)
+    return value if isinstance(value, str) and value else None
+
+
+def has_system_secret(field: str) -> bool:
+    return load_system_secret(field) is not None
 
 
 def has_abs_token_configured(user_id: str, settings: dict | None = None) -> bool:

@@ -19,6 +19,7 @@ import os
 import re
 import secrets
 import shutil
+import socket
 import ssl
 import subprocess
 import tempfile
@@ -27,6 +28,7 @@ import wave
 from pathlib import Path
 
 import config
+import security
 import storage
 import text_utils
 
@@ -106,6 +108,19 @@ def _empty_result(
 # --------------------------------------------------------------------------
 
 
+def _ai_allow_private() -> bool:
+    return bool(getattr(config, "AI_ALLOW_PRIVATE_NETWORK", True))
+
+
+def _validate_ai_url(url: str):
+    allow_private = _ai_allow_private()
+    return security.validate_public_url(
+        url,
+        allow_loopback=allow_private,
+        allow_private=allow_private,
+    )
+
+
 def _http_request(
     method: str,
     url: str,
@@ -115,23 +130,35 @@ def _http_request(
     timeout: float = 60.0,
 ) -> tuple[int, str, dict[str, str], bytes]:
     """Perform a single HTTP(S) request without buffering the request body."""
-    parts = urllib.parse.urlsplit(url)
+    parts, resolved_ip = _validate_ai_url(url)
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise ValueError(f"unsupported URL: {url!r}")
     port = parts.port or (443 if parts.scheme == "https" else 80)
     request_path = parts.path or "/"
     if parts.query:
         request_path = f"{request_path}?{parts.query}"
+    allow_private = _ai_allow_private()
+    resolved_infos = None
+    if resolved_ip:
+        family = socket.AF_INET6 if ":" in resolved_ip else socket.AF_INET
+        if family == socket.AF_INET6:
+            sockaddr = (resolved_ip, port, 0, 0)
+        else:
+            sockaddr = (resolved_ip, port)
+        resolved_infos = [(family, socket.SOCK_STREAM, 0, "", sockaddr)]
 
     if parts.scheme == "https":
-        conn = http.client.HTTPSConnection(
+        conn: http.client.HTTPConnection = security._PinnedHTTPSConnection(
             parts.hostname,
             port,
             timeout=timeout,
             context=ssl.create_default_context(),
         )
     else:
-        conn = http.client.HTTPConnection(parts.hostname, port, timeout=timeout)
+        conn = security._PinnedHTTPConnection(parts.hostname, port, timeout=timeout)
+    conn.allow_loopback = allow_private  # type: ignore[attr-defined]
+    conn.allow_private = allow_private  # type: ignore[attr-defined]
+    conn.resolved_infos = resolved_infos  # type: ignore[attr-defined]
     try:
         conn.request(method, request_path, body=body, headers=dict(headers or {}))
         resp = conn.getresponse()
@@ -797,6 +824,7 @@ def transcribe_audio(audio_path, duration_seconds=None) -> dict:
     ``ASR_MAX_FILE_MB`` are marked ``status="too_large"`` without any request
     unless ffmpeg chunking is enabled and available.
     """
+    config.sync_ai_runtime()
     mode = _clean_text(config.ASR_API_MODE).lower() or "openai"
     model = _clean_text(config.ASR_MODEL)
     base_url = str(config.ASR_BASE_URL or "").strip().rstrip("/")
@@ -1046,6 +1074,42 @@ def _split_transcript_chunks(segments: list[dict], max_chars: int) -> list[list[
     return chunks
 
 
+def _parse_models_payload(data) -> tuple[list[str], str]:
+    models: list[str] = []
+    served_model = ""
+    if not isinstance(data, dict):
+        return models, served_model
+
+    def _collect(raw) -> None:
+        if not isinstance(raw, list):
+            return
+        for item in raw:
+            candidate = ""
+            if isinstance(item, str):
+                candidate = item.strip()
+            elif isinstance(item, dict):
+                candidate = str(
+                    item.get("id") or item.get("name") or item.get("model") or ""
+                ).strip()
+            if candidate and candidate not in models:
+                models.append(candidate)
+
+    _collect(data.get("data"))
+    _collect(data.get("models"))
+    top_model = data.get("model")
+    if isinstance(top_model, str) and top_model.strip():
+        served_model = top_model.strip()
+    elif isinstance(top_model, dict):
+        served_model = str(
+            top_model.get("id") or top_model.get("name") or ""
+        ).strip()
+    if served_model and served_model not in models:
+        models.append(served_model)
+    if not served_model and models:
+        served_model = models[0]
+    return models, served_model
+
+
 def _probe_service(base_url: str, api_key: str, timeout: float, model: str = "") -> dict:
     """Non-destructive reachability probe for an OpenAI-compatible service."""
     base = str(base_url or "").strip().rstrip("/")
@@ -1057,11 +1121,18 @@ def _probe_service(base_url: str, api_key: str, timeout: float, model: str = "")
         "status": None,
         "reachable": False,
         "model": model or "",
+        "served_model": "",
+        "models": [],
         "api_key_configured": bool(api_key),
         "error": None,
     }
     if not base:
         result["error"] = "Base URL is not configured."
+        return result
+    try:
+        _validate_ai_url(base)
+    except Exception as exc:  # noqa: BLE001 - probe reports failures
+        result["error"] = str(exc)
         return result
     errors = []
     for path in ("/v1/models", "/health"):
@@ -1090,14 +1161,10 @@ def _probe_service(base_url: str, api_key: str, timeout: float, model: str = "")
                 data = json.loads(body.decode("utf-8", errors="replace"))
             except (ValueError, UnicodeDecodeError):
                 data = None
-            if isinstance(data, dict):
-                models = data.get("data")
-                if isinstance(models, list) and models:
-                    first = models[0]
-                    if isinstance(first, dict) and isinstance(first.get("id"), str):
-                        result["served_model"] = first["id"]
-                elif isinstance(data.get("model"), str):
-                    result["served_model"] = data["model"]
+            models, served_model = _parse_models_payload(data)
+            result["models"] = models
+            if served_model:
+                result["served_model"] = served_model
             return result
         result["error"] = f"HTTP {status} {reason}".strip()
         if status in (401, 403):
@@ -1106,8 +1173,104 @@ def _probe_service(base_url: str, api_key: str, timeout: float, model: str = "")
     return result
 
 
+def discover_models(
+    base_url: str, api_key: str = "", *, timeout: float = 5.0, kind: str = "llm"
+) -> dict:
+    """Discover served models via ``/v1/models`` with health fallbacks."""
+    config.sync_ai_runtime()
+    base = str(base_url or "").strip().rstrip("/")
+    result = {
+        "ok": False,
+        "reachable": False,
+        "status": None,
+        "endpoint": "",
+        "models": [],
+        "served_model": "",
+        "error": None,
+    }
+    if not base:
+        result["error"] = "Base URL is not configured."
+        return result
+    try:
+        endpoint = _api_url(base, "/v1/models")
+    except ValueError as exc:
+        result["error"] = str(exc)
+        return result
+    allow_private = _ai_allow_private()
+    try:
+        _validate_ai_url(endpoint)
+    except Exception as exc:  # noqa: BLE001 - discovery reports failures
+        result["error"] = f"{type(exc).__name__}: {exc}"
+        return result
+    headers = {"Accept": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+
+    def _fetch(target: str):
+        return security.safe_fetch_url(
+            target,
+            timeout=float(timeout),
+            max_bytes=2 * 1024 * 1024,
+            headers=headers,
+            allow_loopback=allow_private,
+            allow_private=allow_private,
+            max_redirects=0,
+        )
+
+    try:
+        res = _fetch(endpoint)
+    except Exception as exc:  # noqa: BLE001 - discovery reports failures
+        result["error"] = f"{type(exc).__name__}: {exc}"
+        return result
+    result["endpoint"] = endpoint
+    result["status"] = res.status
+    result["reachable"] = True
+    if 200 <= res.status < 300:
+        result["ok"] = True
+        try:
+            data = json.loads(res.body.decode("utf-8", errors="replace"))
+        except (ValueError, UnicodeDecodeError):
+            data = None
+        models, served_model = _parse_models_payload(data)
+        result["models"] = models
+        result["served_model"] = served_model
+        return result
+    if res.status in (404, 405):
+        first_status = res.status
+        last_error = result["error"]
+        for path in ("/health", "/props"):
+            try:
+                fallback_endpoint = _api_url(base, path)
+                fb = _fetch(fallback_endpoint)
+            except Exception as exc:  # noqa: BLE001
+                last_error = f"{type(exc).__name__}: {exc}"
+                continue
+            result["endpoint"] = fallback_endpoint
+            result["status"] = fb.status
+            result["reachable"] = True
+            if 200 <= fb.status < 300:
+                result["ok"] = True
+                result["error"] = None
+                try:
+                    data = json.loads(fb.body.decode("utf-8", errors="replace"))
+                except (ValueError, UnicodeDecodeError):
+                    data = None
+                models, served_model = _parse_models_payload(data)
+                result["models"] = models
+                result["served_model"] = served_model
+                return result
+            last_error = f"HTTP {fb.status}"
+            if fb.status in (401, 403):
+                break
+        result["error"] = last_error or f"HTTP {first_status}"
+        return result
+    result["error"] = f"HTTP {res.status}"
+    return result
+
+
 def probe_asr() -> dict:
     """Lightweight non-destructive ASR service probe."""
+    config.sync_ai_runtime()
     base = str(config.ASR_BASE_URL or "").strip().rstrip("/")
     try:
         timeout = max(0.5, min(float(config.ASR_TIMEOUT_SECONDS or 5), 5.0))
@@ -1123,6 +1286,7 @@ def probe_asr() -> dict:
 
 def probe_llm() -> dict:
     """Lightweight non-destructive LLM service probe."""
+    config.sync_ai_runtime()
     base = str(config.LLM_BASE_URL or "").strip().rstrip("/")
     try:
         timeout = max(0.5, min(float(config.LLM_TIMEOUT_SECONDS or 5), 5.0))
@@ -1398,6 +1562,7 @@ def summarize_transcript(segments, episode_meta) -> dict:
     stdlib extractive summary (``status="degraded"``) on any error or invalid
     response.
     """
+    config.sync_ai_runtime()
     normalized = _normalize_transcript_input(segments)
     meta = episode_meta if isinstance(episode_meta, dict) else {}
     duration = _episode_duration(normalized, meta)

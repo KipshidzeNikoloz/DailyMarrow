@@ -407,6 +407,132 @@ def safe_fetch_url(
         )
 
 
+def safe_download_to_file(
+    url: str,
+    dest_path: str | Path,
+    *,
+    timeout: float = 60.0,
+    max_bytes: int | None = None,
+    headers: dict[str, str] | None = None,
+    allow_loopback: bool = False,
+    allow_private: bool = False,
+    max_redirects: int = 0,
+) -> dict:
+    """Stream ``url`` directly to ``dest_path`` with SSRF validation.
+
+    Response bodies are written in 64 KiB chunks so large audio files are
+    never buffered in memory.  Partial files are removed on any failure.
+    HTTP error statuses are returned (not raised); transport/policy errors and
+    oversized downloads raise.
+    """
+    if max_bytes is None:
+        max_bytes = int(getattr(config, "ABS_AUDIO_HTTP_MAX_MB", 500) or 500) * 1024 * 1024
+    max_bytes = int(max_bytes)
+    dest = Path(dest_path)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    req_headers = {
+        "User-Agent": USER_AGENT,
+        "Accept": "*/*",
+        "Accept-Encoding": "identity",
+        "Connection": "close",
+    }
+    if headers:
+        req_headers.update(headers)
+
+    current_url = url
+    history: list[str] = []
+    redirects = 0
+    while True:
+        parts, _ip, resolved_infos = _validate_url(
+            current_url,
+            allow_loopback=allow_loopback,
+            allow_private=allow_private,
+        )
+        scheme = parts.scheme.lower()
+        host = parts.hostname or ""
+        port = parts.port or (443 if scheme == "https" else 80)
+        path = parts.path or "/"
+        if parts.query:
+            path += "?" + parts.query
+        conn: http.client.HTTPConnection
+        if scheme == "https":
+            ctx = ssl.create_default_context()
+            conn = _PinnedHTTPSConnection(host, port, timeout=timeout, context=ctx)
+            conn.allow_loopback = allow_loopback  # type: ignore[attr-defined]
+            conn.allow_private = allow_private  # type: ignore[attr-defined]
+            conn.resolved_infos = resolved_infos  # type: ignore[attr-defined]
+        else:
+            conn = _PinnedHTTPConnection(host, port, timeout=timeout)
+            conn.allow_loopback = allow_loopback  # type: ignore[attr-defined]
+            conn.allow_private = allow_private  # type: ignore[attr-defined]
+            conn.resolved_infos = resolved_infos  # type: ignore[attr-defined]
+        try:
+            try:
+                conn.request("GET", path, headers={**req_headers, "Host": parts.netloc})
+                resp = conn.getresponse()
+                status = resp.status
+                resp_headers = dict(resp.getheaders())
+                ctype = resp.getheader("Content-Type") or ""
+                if status in (301, 302, 303, 307, 308):
+                    location = resp.getheader("Location") or ""
+                    with contextlib.suppress(OSError):
+                        resp.read(4096)
+                    if not location:
+                        raise FetchError(f"redirect from {current_url} without Location")
+                    if redirects >= max_redirects:
+                        raise FetchError(f"too many redirects downloading {url}")
+                    next_url = urllib.parse.urljoin(current_url, location)
+                    history.append(current_url)
+                    current_url = next_url
+                    redirects += 1
+                    continue
+                content_length = resp.getheader("Content-Length")
+                if content_length:
+                    try:
+                        declared = int(content_length)
+                    except (TypeError, ValueError):
+                        declared = 0
+                    if declared > max_bytes:
+                        raise ContentTooLarge(
+                            f"response larger than {max_bytes} bytes"
+                        )
+                total = 0
+                with open(dest, "wb") as fh:
+                    while True:
+                        chunk = resp.read(64 * 1024)
+                        if not chunk:
+                            break
+                        total += len(chunk)
+                        if total > max_bytes:
+                            raise ContentTooLarge(
+                                f"response larger than {max_bytes} bytes"
+                            )
+                        fh.write(chunk)
+                return {
+                    "url": current_url,
+                    "path": str(dest),
+                    "status": status,
+                    "headers": resp_headers,
+                    "content_type": ctype,
+                    "bytes_written": total,
+                    "bytes": total,
+                    "size": total,
+                    "redirect_history": history,
+                }
+            except Exception:
+                with contextlib.suppress(OSError):
+                    if dest.exists():
+                        dest.unlink()
+                raise
+        except (UnsafeURLError, FetchError):
+            raise
+        except (OSError, ssl.SSLError, http.client.HTTPException) as exc:
+            raise FetchError(f"download failed for {current_url}: {exc}") from exc
+        finally:
+            with contextlib.suppress(OSError):
+                conn.close()
+
+
 # --------------------------------------------------------------------------
 # robots.txt
 # --------------------------------------------------------------------------

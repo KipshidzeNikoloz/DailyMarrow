@@ -774,7 +774,7 @@ class PodcastWorkerTest(WorkerCase):
         edition = storage.load_user_edition("missing") or {}
         card = edition["sections"][0]["items"][0]
         self.assertEqual(card["sidecar"]["status"], "missing_audio")
-        self.assertEqual(edition["stats"]["podcasts_pending"], 1)
+        self.assertEqual(edition["stats"]["podcasts_pending"], 0)
 
     def test_podcast_transient_asr_error_retries(self):
         sid = hashlib.sha256(b"transient-episode").hexdigest()
@@ -846,6 +846,131 @@ class PodcastWorkerTest(WorkerCase):
         self.assertTrue(card["summary"])
         sidecar2 = storage.read_podcast_sidecar(sid2) or {}
         self.assertEqual(sidecar2["digest"]["status"], "degraded")
+
+    def test_permanent_failure_marks_edition_failed_unless_missing_or_too_large(self):
+        sid = hashlib.sha256(b"always-errors").hexdigest()
+        storage.save_user_edition("failmark", podcast_edition("failmark", sid))
+        task_id = storage.enqueue_task({
+            "type": "podcast_transcribe",
+            "payload": {
+                "sidecar_id": sid,
+                "audio_path": str(self.audio_file),
+                "title": "Episode title",
+                "show_title": "Show name",
+                "duration_seconds": 120,
+                "canonical_url": "https://abs.example/item/x?episode=y",
+                "abs": {"library_id": "lib1", "library_item_id": "li1", "episode_id": "ep1"},
+                "user_ids": ["failmark"],
+            },
+            "user_ids": ["failmark"],
+            "max_attempts": 1,
+        })
+        with self.config_patch(), mock.patch.object(
+            bw.podcast_ingest.asr_client, "transcribe_audio",
+            return_value={"status": "error", "last_error": "backend down"},
+        ), mock.patch.object(
+            bw.podcast_ingest.asr_client, "summarize_transcript", return_value={}
+        ):
+            summary = bw.run_once(now=time.time())
+        self.assertEqual(summary["retried"], 1)
+        task = storage.get_task(task_id) or {}
+        self.assertEqual(task["status"], "failed")
+        edition = storage.load_user_edition("failmark") or {}
+        card = edition["sections"][0]["items"][0]
+        self.assertEqual(card["sidecar"]["status"], "failed")
+        self.assertEqual(edition["stats"]["podcasts_pending"], 0)
+
+    def test_http_fallback_downloads_transcribes_and_unlinks_temp(self):
+        uid = "httpfallback"
+        sid = hashlib.sha256(b"http-placeholder").hexdigest()
+        edition = podcast_edition(uid, sid)
+        edition["sections"][0]["items"][0]["sidecar"]["status"] = "pending"
+        storage.save_user_edition(uid, edition)
+        task_id = storage.enqueue_task({
+            "type": "podcast_transcribe",
+            "payload": {
+                "sidecar_id": sid,
+                "user_id": uid,
+                "user_ids": [uid],
+                "audio_path": "",
+                "abs_url": "http://abs.local",
+                "library_item_id": "li1",
+                "episode_id": "ep1",
+                "audio_ino": "ino-worker-1",
+                "remote_path": "/podcasts/Show/ep1.mp3",
+                "relative_path": "Show/ep1.mp3",
+                "canonical_url": "https://abs.example/item/x?episode=y",
+                "title": "Episode title",
+                "show_title": "Show name",
+                "duration_seconds": 120,
+                "audio_size_reported": 4242,
+                "audio_mtime_reported": 1700000999,
+                "abs": {"library_id": "lib1", "library_item_id": "li1", "episode_id": "ep1"},
+            },
+            "user_ids": [uid],
+            "max_attempts": 3,
+        })
+        recorded = {}
+
+        def fake_download(abs_url, token, library_item_id, audio_ino, dest):
+            recorded["args"] = (abs_url, token, library_item_id, audio_ino, str(dest))
+            Path(dest).write_bytes(b"worker-http-audio")
+            return {"status": 200}
+
+        def transcribe(path, duration_seconds=None):
+            recorded["audio"] = str(path)
+            return {
+                "status": "ok",
+                "model": "asr-http",
+                "language": "en",
+                "full_text": "Hello from HTTP fallback.",
+                "segments": [
+                    {"id": 0, "start": 0.0, "end": 4.0, "text": "Hello from HTTP fallback."},
+                ],
+                "timestamps_estimated": False,
+                "attempts": 1,
+                "last_error": None,
+            }
+
+        def summarize(segments, meta):
+            return {
+                "status": "ok",
+                "model": "llm-http",
+                "generated_at": "2026-12-14T05:42:35Z",
+                "executive_summary": "Digest from HTTP audio.",
+                "takeaways": ["One"],
+                "highlights": [],
+            }
+
+        with self.config_patch(ABS_AUDIO_HTTP_FALLBACK=True), mock.patch.object(
+            bw.auth, "resolve_user_abs_token", return_value="runtime-token"
+        ) as resolve_mock, mock.patch.object(
+            bw.podcast_ingest, "_download_abs_audio", side_effect=fake_download
+        ), mock.patch.object(
+            bw.podcast_ingest.asr_client, "transcribe_audio", side_effect=transcribe
+        ), mock.patch.object(
+            bw.podcast_ingest.asr_client, "summarize_transcript", side_effect=summarize
+        ):
+            summary = bw.run_once(now=time.time())
+        self.assertEqual(summary["completed"], 1)
+        resolve_mock.assert_called_once_with(uid)
+        self.assertEqual(recorded["args"][1], "runtime-token")
+        self.assertEqual(recorded["args"][3], "ino-worker-1")
+        self.assertFalse(Path(recorded["audio"]).exists())
+        self.assertFalse(Path(recorded["args"][4]).exists())
+        task = storage.get_task(task_id) or {}
+        self.assertEqual(task["status"], "done")
+        content_sha = hashlib.sha256(b"worker-http-audio").hexdigest()
+        content_sid = storage.podcast_sidecar_id(content_sha, user_id=uid)
+        sidecar = storage.read_podcast_sidecar(content_sid) or {}
+        self.assertEqual(sidecar["transcription"]["status"], "ok")
+        self.assertEqual(sidecar["audio"]["size_bytes"], 4242)
+        self.assertEqual(sidecar["audio"]["mtime"], 1700000999)
+        self.assertEqual(sidecar["audio"]["ino"], "ino-worker-1")
+        updated = storage.load_user_edition(uid) or {}
+        card = updated["sections"][0]["items"][0]
+        self.assertEqual(card["sidecar"]["status"], "ok")
+        self.assertEqual(card["summary"], "Digest from HTTP audio.")
 
     def test_missing_asr_module_retries_without_crashing(self):
         sid = hashlib.sha256(b"no-asr").hexdigest()

@@ -7,6 +7,7 @@ import contextlib
 import http.server
 import itertools
 import json
+import os
 import re
 import socket
 import sys
@@ -22,7 +23,9 @@ if str(ROOT) not in sys.path:
 from unittest import mock
 
 import asr_client
+import auth
 import config
+import storage
 
 CONFIG_ATTRS = (
     "ASR_BASE_URL",
@@ -742,6 +745,56 @@ class ProbeTests(unittest.TestCase):
         self.assertEqual(llm["kind"], "llm")
         self.assertTrue(any(r["path"].endswith("/v1/models") for r in requests))
 
+    def test_discover_models_shapes_fallback_and_ssrf(self):
+        def responder(server, handler, request):
+            if request["path"].endswith("/v1/models"):
+                send_json(handler, {"data": [{"id": "m-one"}, {"id": "m-two"}]})
+            else:
+                send_json(handler, {"error": "missing"}, status=404)
+
+        with MockServer(responder) as server:
+            res = asr_client.discover_models(server.base_url, "key")
+        self.assertTrue(res["ok"])
+        self.assertTrue(res["reachable"])
+        self.assertEqual(res["status"], 200)
+        self.assertEqual(res["models"], ["m-one", "m-two"])
+        self.assertEqual(res["served_model"], "m-one")
+        self.assertTrue(res["endpoint"].endswith("/v1/models"))
+
+        def fallback_responder(server, handler, request):
+            if request["path"].endswith("/v1/models"):
+                send_json(handler, {"error": "nope"}, status=404)
+            elif request["path"].endswith("/health"):
+                send_json(handler, {"status": "ok"})
+            else:
+                send_json(handler, {}, status=404)
+
+        with MockServer(fallback_responder) as server:
+            fallback = asr_client.discover_models(server.base_url)
+        self.assertTrue(fallback["reachable"])
+        self.assertTrue(fallback["ok"])
+        self.assertEqual(fallback["models"], [])
+        self.assertTrue(fallback["endpoint"].endswith("/health"))
+
+        with MockServer(responder) as server:
+            with mock.patch.object(config, "AI_ALLOW_PRIVATE_NETWORK", False):
+                blocked = asr_client.discover_models(server.base_url)
+            self.assertFalse(blocked["reachable"])
+            self.assertEqual(server.requests, [])
+
+    def test_probe_reports_models_list(self):
+        def responder(server, handler, request):
+            send_json(
+                handler,
+                {"models": [{"name": "m-a"}, {"name": "m-b"}]},
+            )
+
+        with MockServer(responder) as server:
+            config.ASR_BASE_URL = server.base_url
+            asr = asr_client.probe_asr()
+        self.assertEqual(asr["models"], ["m-a", "m-b"])
+        self.assertEqual(asr["served_model"], "m-a")
+
     def test_probe_falls_back_to_health_and_reports_http_error(self):
         def responder(server, handler, request):
             if request["path"].endswith("/v1/models"):
@@ -763,6 +816,89 @@ class ProbeTests(unittest.TestCase):
         llm = asr_client.probe_llm()
         self.assertFalse(llm["ok"])
         self.assertTrue(llm["configured"])
+
+
+class RuntimeAiConfigTests(unittest.TestCase):
+    ATTRS = (
+        "NEWS_DIR",
+        "MARROW_SECRET_KEY",
+        "ASR_BASE_URL",
+        "ASR_API_MODE",
+        "ASR_MODEL",
+        "ASR_API_KEY",
+        "ASR_TIMEOUT_SECONDS",
+        "ASR_MAX_FILE_MB",
+        "ASR_CHUNK_SECONDS",
+        "LLM_BASE_URL",
+        "LLM_MODEL",
+        "LLM_API_KEY",
+        "LLM_TIMEOUT_SECONDS",
+        "LLM_MAX_INPUT_CHARS",
+        "AI_ALLOW_PRIVATE_NETWORK",
+        "AI_CONFIG_ENV_LOCK",
+        "ABS_AUDIO_HTTP_FALLBACK",
+    )
+
+    def setUp(self):
+        self._saved_env = dict(os.environ)
+        self._saved = {name: getattr(config, name) for name in self.ATTRS}
+        self._tmp = tempfile.TemporaryDirectory()
+        os.environ["NEWS_DIR"] = self._tmp.name
+        os.environ.pop("LLM_BASE_URL", None)
+        os.environ.pop("LLM_API_KEY", None)
+        os.environ["ASR_BASE_URL"] = "http://asr-env.example"
+        os.environ["ASR_API_KEY"] = "asr-env-key"
+        os.environ["MARROW_SECRET_KEY"] = "unit-vault-key"
+        config.reload()
+        self.assertEqual(config.LLM_BASE_URL, "")
+        self.assertEqual(config.LLM_API_KEY, "")
+
+    def tearDown(self):
+        os.environ.clear()
+        os.environ.update(self._saved_env)
+        config.reload()
+        for name, value in self._saved.items():
+            setattr(config, name, value)
+        self._tmp.cleanup()
+
+    def test_sync_noop_without_files_and_overlays_when_present(self):
+        config.ASR_BASE_URL = "http://keep-me.example"
+        config.sync_ai_runtime()
+        self.assertEqual(config.ASR_BASE_URL, "http://keep-me.example")
+        old_vault = auth._VAULT_ITERATIONS
+        auth._VAULT_ITERATIONS = 10_000
+        try:
+            auth.save_system_secret("asr_api_key", "vault-asr-key")
+            storage.atomic_write_json(
+                storage.ai_config_path(),
+                {
+                    "asr_base_url": "http://webui-asr.example/",
+                    "llm_base_url": "http://webui-llm.example",
+                    "asr_timeout_seconds": 33,
+                    "llm_max_input_chars": 20000,
+                    "ai_allow_private_network": False,
+                    "abs_audio_http_fallback": True,
+                },
+            )
+            config.sync_ai_runtime()
+            self.assertEqual(config.ASR_BASE_URL, "http://webui-asr.example")
+            self.assertEqual(config.LLM_BASE_URL, "http://webui-llm.example")
+            self.assertEqual(config.ASR_TIMEOUT_SECONDS, 33)
+            self.assertEqual(config.LLM_MAX_INPUT_CHARS, 20000)
+            self.assertFalse(config.AI_ALLOW_PRIVATE_NETWORK)
+            self.assertTrue(config.ABS_AUDIO_HTTP_FALLBACK)
+            self.assertEqual(config.ASR_API_KEY, "vault-asr-key")
+            self.assertEqual(config.LLM_API_KEY, "")
+            # Unchanged mtimes must not clobber a runtime monkeypatch.
+            config.ASR_BASE_URL = "http://runtime-patch.example"
+            config.sync_ai_runtime()
+            self.assertEqual(config.ASR_BASE_URL, "http://runtime-patch.example")
+            # Env lock ignores the persisted file.
+            config.AI_CONFIG_ENV_LOCK = True
+            config.sync_ai_runtime(force=True)
+            self.assertEqual(config.ASR_BASE_URL, "http://asr-env.example")
+        finally:
+            auth._VAULT_ITERATIONS = old_vault
 
 
 if __name__ == "__main__":

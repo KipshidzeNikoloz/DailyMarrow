@@ -754,6 +754,388 @@ def _start_background_threads(stop_event: threading.Event) -> None:
 
 
 # --------------------------------------------------------------------------
+# Runtime AI configuration
+# --------------------------------------------------------------------------
+
+
+def _ai_effective_view() -> dict:
+    config.sync_ai_runtime()
+    ai_path = storage.ai_config_path()
+    raw_file = storage.read_json(ai_path, {})
+    file_data = raw_file if isinstance(raw_file, dict) else {}
+    env_locked = bool(getattr(config, "AI_CONFIG_ENV_LOCK", False))
+    explicit_env = getattr(config, "_ENV_EXPLICIT", set()) or set()
+    sources: dict[str, str] = {}
+    view: dict = {"ok": True}
+    for field, attr in config._AI_FIELD_TO_ATTR.items():
+        view[field] = getattr(config, attr, None)
+        env_name = config._AI_ENV_NAMES.get(attr, "")
+        has_env = bool(attr in explicit_env or (env_name and os.environ.get(env_name)))
+        if env_locked:
+            sources[field] = "env" if has_env else "default"
+        elif file_data.get(field) is not None:
+            sources[field] = "webui"
+        elif has_env:
+            sources[field] = "env"
+        else:
+            sources[field] = "default"
+    view["sources"] = sources
+    view["asr_api_key_configured"] = bool(
+        str(config.ASR_API_KEY or "").strip()
+        or auth.has_system_secret("asr_api_key")
+    )
+    view["llm_api_key_configured"] = bool(
+        str(config.LLM_API_KEY or "").strip()
+        or auth.has_system_secret("llm_api_key")
+    )
+    view["vault_enabled"] = auth.secrets_vault_enabled()
+    view["env_locked"] = env_locked
+    return view
+
+
+def _strict_bool(value) -> bool | None:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if value in (0, 1):
+            return bool(value)
+        return None
+    if isinstance(value, str):
+        raw = value.strip().lower()
+        if raw in ("true", "1", "yes", "on"):
+            return True
+        if raw in ("false", "0", "no", "off"):
+            return False
+    return None
+
+
+def _ai_save_payload(payload: dict) -> tuple[dict, dict, list[str]]:
+    clean_fields: dict = {}
+    key_updates: dict = {}
+    errors: list[str] = []
+    allowed_modes = ("openai", "whisper_cpp", "llama_chat")
+    int_bounds = {
+        "asr_timeout_seconds": (1, 24 * 3600),
+        "asr_max_file_mb": (1, 100_000),
+        "asr_chunk_seconds": (0, 24 * 3600),
+        "llm_timeout_seconds": (1, 24 * 3600),
+        "llm_max_input_chars": (1000, 10_000_000),
+    }
+    url_fields = {
+        "asr_base_url": "ASR base URL",
+        "llm_base_url": "LLM base URL",
+    }
+    for field in config.AI_CONFIG_FIELDS:
+        if field not in payload:
+            continue
+        raw = payload.get(field)
+        if raw is None:
+            continue
+        if field in url_fields:
+            value, errs = _validate_http_url_or_empty(raw, url_fields[field])
+            if value:
+                parsed_url = urllib.parse.urlsplit(value)
+                if parsed_url.username is not None or parsed_url.password is not None:
+                    errs.append(f"{url_fields[field]} must not include credentials.")
+            if errs:
+                errors.extend(errs)
+            else:
+                clean_fields[field] = value.rstrip("/")
+        elif field == "asr_api_mode":
+            mode = str(raw or "").strip().lower()
+            if mode not in allowed_modes:
+                errors.append(
+                    "ASR API mode must be one of: " + ", ".join(allowed_modes) + "."
+                )
+            else:
+                clean_fields[field] = mode
+        elif field in int_bounds:
+            lo, hi = int_bounds[field]
+            try:
+                if isinstance(raw, bool):
+                    raise ValueError
+                number = int(raw)
+            except (TypeError, ValueError):
+                errors.append(f"{field} must be an integer between {lo} and {hi}.")
+                continue
+            if number < lo or number > hi:
+                errors.append(f"{field} must be between {lo} and {hi}.")
+            else:
+                clean_fields[field] = number
+        elif field in ("ai_allow_private_network", "abs_audio_http_fallback"):
+            parsed = _strict_bool(raw)
+            if parsed is None:
+                errors.append(f"{field} must be true or false.")
+            else:
+                clean_fields[field] = parsed
+        else:
+            clean_fields[field] = str(raw).strip()[:500]
+
+    for field in ("asr_api_key", "llm_api_key"):
+        raw = payload.get(field)
+        if raw is None:
+            continue
+        value = str(raw)
+        if not value.strip():
+            continue
+        if not auth.secrets_vault_enabled():
+            errors.append(
+                "MARROW_SECRET_KEY is not configured; API keys cannot be saved."
+            )
+        else:
+            key_updates[field] = value
+
+    for clear_field, key_field in (
+        ("clear_asr_api_key", "asr_api_key"),
+        ("clear_llm_api_key", "llm_api_key"),
+    ):
+        if _strict_bool(payload.get(clear_field)) is True and key_field not in key_updates:
+            key_updates[key_field] = None
+    return clean_fields, key_updates, errors
+
+
+def _save_ai_runtime_config(payload: dict) -> tuple[dict, list[str]]:
+    if _strict_bool(payload.get("reset")) is True:
+        ai_path = storage.ai_config_path()
+        with contextlib.suppress(OSError):
+            if ai_path.exists():
+                ai_path.unlink()
+        with contextlib.suppress(Exception):
+            auth.delete_system_secret()
+        config.sync_ai_runtime(force=True)
+        return _ai_effective_view(), []
+    clean_fields, key_updates, errors = _ai_save_payload(payload)
+    if errors:
+        return {}, errors
+    ai_path = storage.ai_config_path()
+    existing_raw = storage.read_json(ai_path, {})
+    merged = dict(existing_raw) if isinstance(existing_raw, dict) else {}
+    merged.update(clean_fields)
+    if clean_fields or path_exists_safe(ai_path):
+        with storage.FileLock(ai_path.with_name(ai_path.name + ".lock")):
+            storage.atomic_write_json(ai_path, merged)
+    try:
+        for field, value in key_updates.items():
+            if value is None:
+                auth.delete_system_secret(field)
+            else:
+                auth.save_system_secret(field, value)
+    except Exception as exc:  # noqa: BLE001
+        return {}, [str(exc)]
+    config.sync_ai_runtime(force=True)
+    return _ai_effective_view(), []
+
+
+def path_exists_safe(path: Path) -> bool:
+    try:
+        return path.exists()
+    except OSError:
+        return False
+
+
+def _discover_ai_models(draft: dict | None) -> dict:
+    draft = draft if isinstance(draft, dict) else {}
+    config.sync_ai_runtime()
+
+    def pick(key: str, fallback: str) -> str:
+        value = draft.get(key)
+        if value is not None and str(value).strip():
+            return str(value).strip()
+        return fallback
+
+    asr_base = pick("asr_base_url", str(config.ASR_BASE_URL or "").strip())
+    asr_key = pick("asr_api_key", str(config.ASR_API_KEY or ""))
+    llm_base = pick("llm_base_url", str(config.LLM_BASE_URL or "").strip())
+    llm_key = pick("llm_api_key", str(config.LLM_API_KEY or ""))
+    asr = asr_client.discover_models(asr_base, asr_key, timeout=5.0, kind="asr")
+    llm = asr_client.discover_models(llm_base, llm_key, timeout=5.0, kind="llm")
+    return {"ok": True, "asr": asr, "llm": llm}
+
+
+def _probe_with_draft(kind: str, payload: dict | None) -> dict:
+    config.sync_ai_runtime()
+    overrides: dict = {}
+    if isinstance(payload, dict):
+        if kind == "asr":
+            mapping = {
+                "ASR_BASE_URL": ("asr_base_url", "base_url"),
+                "ASR_MODEL": ("asr_model", "model"),
+                "ASR_API_MODE": ("asr_api_mode", "api_mode"),
+            }
+            key_names = ("asr_api_key", "api_key")
+            key_attr = "ASR_API_KEY"
+        else:
+            mapping = {
+                "LLM_BASE_URL": ("llm_base_url", "base_url"),
+                "LLM_MODEL": ("llm_model", "model"),
+            }
+            key_names = ("llm_api_key", "api_key")
+            key_attr = "LLM_API_KEY"
+        for attr, names in mapping.items():
+            for name in names:
+                if name in payload and payload.get(name) is not None:
+                    overrides[attr] = str(payload.get(name) or "").strip()
+                    break
+        for name in key_names:
+            if name in payload and payload.get(name) is not None:
+                value = str(payload.get(name) or "")
+                if value.strip():
+                    overrides[key_attr] = value
+                break
+    saved = {}
+    try:
+        for attr, value in overrides.items():
+            saved[attr] = getattr(config, attr)
+            setattr(config, attr, value)
+        if kind == "asr":
+            return asr_client.probe_asr()
+        return asr_client.probe_llm()
+    finally:
+        for attr, value in saved.items():
+            setattr(config, attr, value)
+
+
+def _podcast_mapping_traces(uid: str, limit: int = 5) -> list[dict]:
+    candidates: list[tuple[str, str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    edition = storage.load_user_edition(uid)
+    if isinstance(edition, dict):
+        sections = edition.get("sections")
+        if isinstance(sections, list):
+            for section in sections:
+                if not isinstance(section, dict):
+                    continue
+                items = section.get("items")
+                if not isinstance(items, list):
+                    continue
+                for item in items:
+                    if not isinstance(item, dict):
+                        continue
+                    sc_raw = item.get("sidecar")
+                    sc = sc_raw if isinstance(sc_raw, dict) else {}
+                    is_podcast = (
+                        item.get("kind") == "podcast"
+                        or sc.get("type") == "podcast"
+                        or section.get("kind") in ("podcast", "podcasts")
+                    )
+                    if not is_podcast:
+                        continue
+                    sid = str(sc.get("id") or "").lower()
+                    sidecar = storage.read_podcast_sidecar(sid) if sid else None
+                    title = str(item.get("title") or "")
+                    show_title = str(item.get("source") or "")
+                    remote_path = ""
+                    if isinstance(sidecar, dict):
+                        abs_info = sidecar.get("abs")
+                        abs_info = abs_info if isinstance(abs_info, dict) else {}
+                        audio_info = sidecar.get("audio")
+                        audio_info = audio_info if isinstance(audio_info, dict) else {}
+                        title = title or str(abs_info.get("episode_title") or "")
+                        show_title = show_title or str(abs_info.get("show_title") or "")
+                        remote_path = str(audio_info.get("remote_path") or "")
+                    key = (sid, remote_path)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    candidates.append((title, show_title, remote_path))
+                    if len(candidates) >= limit:
+                        break
+                if len(candidates) >= limit:
+                    break
+    if len(candidates) < limit:
+        directory = storage.podcast_store_dir()
+        entries: list[tuple[int, Path]] = []
+        try:
+            files = list(directory.glob("*.json"))
+        except OSError:
+            files = []
+        for path in files:
+            if path.name == "index.json":
+                continue
+            try:
+                entries.append((path.stat().st_mtime_ns, path))
+            except OSError:
+                continue
+        entries.sort(key=lambda pair: pair[0], reverse=True)
+        for _mtime, path in entries:
+            if len(candidates) >= limit:
+                break
+            sidecar = storage.read_json(path, None)
+            if not isinstance(sidecar, dict):
+                continue
+            abs_info = sidecar.get("abs")
+            abs_info = abs_info if isinstance(abs_info, dict) else {}
+            audio_info = sidecar.get("audio")
+            audio_info = audio_info if isinstance(audio_info, dict) else {}
+            sid = str(sidecar.get("id") or path.stem).lower()
+            remote_path = str(audio_info.get("remote_path") or "")
+            key = (sid, remote_path)
+            if key in seen:
+                continue
+            seen.add(key)
+            candidates.append(
+                (
+                    str(abs_info.get("episode_title") or ""),
+                    str(abs_info.get("show_title") or ""),
+                    remote_path,
+                )
+            )
+    traces: list[dict] = []
+    remote_prefix = config.ABS_REMOTE_MEDIA_PREFIX
+    local_mount = config.ABS_LOCAL_MEDIA_DIR
+    for title, show_title, remote_path in candidates[:limit]:
+        resolved, relative, reason = (
+            podcast_ingest.resolve_local_audio_path_diagnostic(
+                remote_path,
+                remote_prefix=remote_prefix,
+                local_mount=local_mount,
+            )
+        )
+        prefix_matched = bool(relative) and reason not in (
+            "no_audio_path",
+            "prefix_mismatch",
+        )
+        expected_local_path = ""
+        exists = False
+        readable = False
+        if resolved is not None:
+            expected_local_path = str(resolved)
+            try:
+                exists = resolved.is_file()
+                readable = bool(exists and os.access(resolved, os.R_OK))
+            except OSError:
+                exists = False
+                readable = False
+        elif relative:
+            try:
+                expected_local_path = str(Path(local_mount) / relative)
+            except (TypeError, ValueError):
+                expected_local_path = ""
+            if reason == "permission_denied" and expected_local_path:
+                try:
+                    expected_path = Path(expected_local_path)
+                    exists = expected_path.is_file()
+                    readable = bool(exists and os.access(expected_path, os.R_OK))
+                except OSError:
+                    exists = False
+                    readable = False
+        traces.append(
+            {
+                "title": title,
+                "show_title": show_title,
+                "abs_remote_path": remote_path,
+                "remote_prefix": str(remote_prefix or ""),
+                "prefix_matched": bool(prefix_matched),
+                "expected_local_path": expected_local_path,
+                "exists": bool(exists),
+                "readable": bool(readable),
+                "reason": reason,
+            }
+        )
+    return traces
+
+
+# --------------------------------------------------------------------------
 # HTTP Handler
 # --------------------------------------------------------------------------
 
@@ -1205,6 +1587,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
             self._json({"ok": True, "users": auth.list_users()})
             return
+        if path == "/api/admin/ai":
+            if not self._require_admin(session):
+                return
+            self._json(_ai_effective_view())
+            return
+        if path == "/api/admin/ai/models":
+            if not self._require_admin(session):
+                return
+            draft = {}
+            for key in ("asr_base_url", "asr_api_key", "llm_base_url", "llm_api_key"):
+                if qs.get(key):
+                    draft[key] = qs[key][-1]
+            self._json(_discover_ai_models(draft))
+            return
         if path == "/api/diagnostics":
             self._json(self._diagnostics_payload(session))
             return
@@ -1284,10 +1680,33 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._handle_abs_test(session, payload)
             return
         if path == "/api/asr/test":
-            self._json(asr_client.probe_asr())
+            if not self._require_admin(session):
+                return
+            self._json(_probe_with_draft("asr", payload))
             return
         if path == "/api/llm/test":
-            self._json(asr_client.probe_llm())
+            if not self._require_admin(session):
+                return
+            self._json(_probe_with_draft("llm", payload))
+            return
+        if path == "/api/admin/ai":
+            if not self._require_admin(session):
+                return
+            view, errors = _save_ai_runtime_config(payload)
+            if errors:
+                self._json({"ok": False, "errors": errors, "error": errors[0]}, 400)
+                return
+            self._json(view)
+            return
+        if path == "/api/admin/ai/discover":
+            if not self._require_admin(session):
+                return
+            draft = {
+                key: payload.get(key)
+                for key in ("asr_base_url", "asr_api_key", "llm_base_url", "llm_api_key")
+                if key in payload
+            }
+            self._json(_discover_ai_models(draft))
             return
         if path == "/api/admin/users":
             if not self._require_admin(session):
@@ -1834,22 +2253,35 @@ class Handler(http.server.BaseHTTPRequestHandler):
             "is_dir": False,
             "readable": False,
             "error": None,
+            "remote_prefix": str(config.ABS_REMOTE_MEDIA_PREFIX or ""),
+            "entry_count": 0,
+            "is_empty": True,
         }
+        media_entries: list[Path] = []
         try:
             mount["exists"] = media.exists()
             mount["is_dir"] = media.is_dir()
             if mount["is_dir"]:
                 try:
-                    next(iter(media.iterdir()), None)
+                    media_entries = list(media.iterdir())
                     mount["readable"] = os.access(media, os.R_OK | os.X_OK)
                 except OSError as exc:
                     mount["error"] = str(exc)
+                    media_entries = []
             elif not mount["exists"]:
                 mount["error"] = "Directory does not exist."
             else:
                 mount["error"] = "Path is not a directory."
         except OSError as exc:
             mount["error"] = str(exc)
+            media_entries = []
+        mount["entry_count"] = len(media_entries)
+        mount["is_empty"] = len(media_entries) == 0
+        if session.get("role") == "admin":
+            mount["sample_entries"] = sorted(
+                entry.name for entry in media_entries
+            )[:8]
+            mount["podcast_mapping"] = _podcast_mapping_traces(uid)
         backlog = {
             "path": str(storage.backlog_path()),
             "exists": storage.backlog_path().is_file(),

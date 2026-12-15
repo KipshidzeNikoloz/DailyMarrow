@@ -9,13 +9,18 @@ enqueued for ``backlog_worker.py``.
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import datetime
+import errno
 import hashlib
 import json
 import math
+import os
 import posixpath
 import re
+import stat
+import tempfile
 import time
 import urllib.parse
 from pathlib import Path
@@ -196,6 +201,73 @@ def _remote_relative(remote_path, remote_prefix=None) -> str:
     return relative
 
 
+def resolve_local_audio_path_diagnostic(
+    remote_path, remote_prefix=None, local_mount=None
+) -> tuple[Path | None, str, str]:
+    """Map an ABS container path onto the local mount with a failure reason.
+
+    Returns ``(resolved_path, relative_path, reason)`` where reason is one of
+    ``ok``, ``no_audio_path``, ``prefix_mismatch``, ``mount_unavailable``,
+    ``symlink_escape``, ``permission_denied``, or ``file_not_on_mount``.
+    """
+    remote = str(remote_path or "").strip()
+    if (
+        not remote
+        or "\x00" in remote
+        or "\\" in remote
+        or not remote.startswith("/")
+    ):
+        return None, "", "no_audio_path"
+    if any(part == ".." for part in remote.split("/")):
+        return None, "", "prefix_mismatch"
+    prefix = _normalize_remote_prefix(remote_prefix)
+    if prefix is None:
+        return None, "", "prefix_mismatch"
+    normalized = posixpath.normpath(remote)
+    if prefix == "/":
+        relative = normalized.lstrip("/")
+    else:
+        if not normalized.startswith(prefix + "/"):
+            return None, "", "prefix_mismatch"
+        relative = normalized[len(prefix) + 1:]
+    if not relative or relative == "." or ".." in relative.split("/"):
+        return None, relative, "no_audio_path"
+    root = config.ABS_LOCAL_MEDIA_DIR if local_mount is None else local_mount
+    if not root:
+        return None, relative, "mount_unavailable"
+    root_path = Path(root)
+    try:
+        if not root_path.exists() or not root_path.is_dir():
+            return None, relative, "mount_unavailable"
+        if not os.access(root_path, os.R_OK | os.X_OK):
+            return None, relative, "permission_denied"
+    except PermissionError:
+        return None, relative, "permission_denied"
+    except OSError:
+        return None, relative, "mount_unavailable"
+    resolved = security.safe_join_under(root_path, relative)
+    if resolved is None:
+        return None, relative, "symlink_escape"
+    try:
+        file_stat = resolved.stat()
+    except (FileNotFoundError, NotADirectoryError):
+        return None, relative, "file_not_on_mount"
+    except PermissionError:
+        return None, relative, "permission_denied"
+    except OSError as exc:
+        if exc.errno in (errno.EACCES, errno.EPERM):
+            return None, relative, "permission_denied"
+        return None, relative, "file_not_on_mount"
+    if not stat.S_ISREG(file_stat.st_mode):
+        return None, relative, "file_not_on_mount"
+    try:
+        if not os.access(resolved, os.R_OK):
+            return None, relative, "permission_denied"
+    except OSError:
+        return None, relative, "permission_denied"
+    return resolved, relative, "ok"
+
+
 def resolve_local_audio_path(
     remote_path, remote_prefix=None, local_mount=None
 ) -> Path | None:
@@ -204,13 +276,66 @@ def resolve_local_audio_path(
     Traversal components, paths outside ``remote_prefix``, and resolved paths
     that escape the local mount (including via symlinks) return ``None``.
     """
-    relative = _remote_relative(remote_path, remote_prefix)
-    if not relative:
-        return None
-    root = config.ABS_LOCAL_MEDIA_DIR if local_mount is None else local_mount
-    if not root:
-        return None
-    return security.safe_join_under(root, relative)
+    resolved, relative, reason = resolve_local_audio_path_diagnostic(
+        remote_path, remote_prefix=remote_prefix, local_mount=local_mount
+    )
+    if reason == "ok":
+        return resolved
+    if reason == "file_not_on_mount" and relative:
+        root = config.ABS_LOCAL_MEDIA_DIR if local_mount is None else local_mount
+        if root:
+            return security.safe_join_under(root, relative)
+    return None
+
+
+def _abs_audio_download_urls(abs_url: str, library_item_id: str, audio_ino: str) -> list[str]:
+    base = str(abs_url or "").strip().rstrip("/")
+    item = urllib.parse.quote(str(library_item_id), safe="")
+    ino = urllib.parse.quote(str(audio_ino), safe="")
+    return [
+        f"{base}/api/items/{item}/file/{ino}/download",
+        f"{base}/api/items/{item}/file/{ino}",
+    ]
+
+
+def _download_abs_audio(abs_url: str, token: str, library_item_id: str, audio_ino: str, dest_path: Path) -> dict:
+    urls = _abs_audio_download_urls(abs_url, library_item_id, audio_ino)
+    headers = {"Accept": "*/*"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    allow_private = bool(getattr(config, "ABS_ALLOW_PRIVATE_NETWORK", True))
+    max_mb = int(getattr(config, "ABS_AUDIO_HTTP_MAX_MB", 500) or 500)
+    max_bytes = max_mb * 1024 * 1024
+    last_status = None
+    for index, url in enumerate(urls):
+        result = security.safe_download_to_file(
+            url,
+            dest_path,
+            timeout=120.0,
+            max_bytes=max_bytes,
+            headers=headers,
+            allow_loopback=allow_private,
+            allow_private=allow_private,
+            max_redirects=0,
+        )
+        last_status = result.get("status")
+        if index == 0 and last_status == 404:
+            continue
+        if not (200 <= int(last_status or 0) < 300):
+            raise security.FetchError(f"ABS audio download HTTP {last_status}")
+        return result
+    raise security.FetchError(f"ABS audio download failed (HTTP {last_status})")
+
+
+def _temp_abs_audio_path(remote_path: str) -> str:
+    suffix = Path(str(remote_path or "")).suffix or ".audio"
+    directory = "/tmp" if os.path.isdir("/tmp") else None
+    try:
+        fd, name = tempfile.mkstemp(prefix="marrow-abs-", suffix=suffix, dir=directory)
+    except OSError:
+        fd, name = tempfile.mkstemp(prefix="marrow-abs-", suffix=suffix)
+    os.close(fd)
+    return name
 
 
 def build_abs_episode_url(
@@ -440,6 +565,19 @@ def _extract_audio_info(recent: dict, expanded_episode: dict) -> dict:
             metadata = raw_metadata if isinstance(raw_metadata, dict) else {}
             path = metadata.get("path") or audio_file.get("path")
             if path:
+                ino = str(audio_file.get("ino") or metadata.get("ino") or "")
+                mime_type = str(
+                    audio_file.get("mimeType") or metadata.get("mimeType") or ""
+                )
+                if not ino or not mime_type:
+                    for other in (recent, expanded_episode):
+                        other_audio = other.get("audioFile")
+                        if not isinstance(other_audio, dict):
+                            continue
+                        if not ino and other_audio.get("ino"):
+                            ino = str(other_audio.get("ino"))
+                        if not mime_type and other_audio.get("mimeType"):
+                            mime_type = str(other_audio.get("mimeType"))
                 return {
                     "path": str(path),
                     "filename": str(
@@ -449,6 +587,8 @@ def _extract_audio_info(recent: dict, expanded_episode: dict) -> dict:
                     ),
                     "size": _coerce_number(metadata.get("size") or audio_file.get("size")) or 0,
                     "mtime": _coerce_number(metadata.get("mtime") or audio_file.get("mtime")),
+                    "ino": ino,
+                    "mime_type": mime_type,
                 }
     for source in (recent, expanded_episode):
         path = source.get("audioPath") or source.get("path")
@@ -458,8 +598,17 @@ def _extract_audio_info(recent: dict, expanded_episode: dict) -> dict:
                 "filename": Path(str(path)).name,
                 "size": _coerce_number(source.get("size")) or 0,
                 "mtime": _coerce_number(source.get("mtime")),
+                "ino": str(source.get("ino") or ""),
+                "mime_type": str(source.get("mimeType") or ""),
             }
-    return {"path": "", "filename": "", "size": 0, "mtime": None}
+    return {
+        "path": "",
+        "filename": "",
+        "size": 0,
+        "mtime": None,
+        "ino": "",
+        "mime_type": "",
+    }
 
 
 def _first_value(*values):
@@ -554,6 +703,8 @@ def _extract_episode_meta(
         "audio_filename": audio["filename"],
         "audio_size_reported": audio["size"],
         "audio_mtime_reported": audio["mtime"],
+        "audio_ino": audio["ino"],
+        "audio_mime_type": audio["mime_type"],
     }
 
 
@@ -655,6 +806,8 @@ def _make_sidecar(
     mtime: float | None,
     status: str = "pending",
     last_error: str | None = None,
+    remote_path: str = "",
+    ino: str = "",
 ) -> dict:
     digest = {
         "status": status,
@@ -664,7 +817,7 @@ def _make_sidecar(
         "takeaways": [],
         "highlights": [],
     }
-    if status == "missing_audio":
+    if status in ("missing_audio", "unconfigured"):
         digest = {
             "status": "degraded",
             "model": "show_notes",
@@ -675,6 +828,8 @@ def _make_sidecar(
         }
     audio = {
         "relative_path": relative_path,
+        "remote_path": remote_path,
+        "ino": ino,
         "size_bytes": int(size_bytes or 0),
         "sha256": sha256,
         "mtime": mtime,
@@ -758,6 +913,14 @@ def transcribe_episode(
             sha256=str(_ai_field(meta, "audio_sha256") or ""),
             mtime=audio_mtime,
             status="pending",
+            remote_path=str(
+                _ai_field(meta, "remote_path")
+                or _ai_field(meta, "audio_path")
+                or ""
+            ),
+            ino=str(
+                _ai_field(meta, "audio_ino") or _ai_field(meta, "ino") or ""
+            ),
         )
         storage.write_podcast_sidecar(sidecar_id, sidecar, user_id=user_id)
 
@@ -915,10 +1078,13 @@ def _enqueue_transcribe_task(
     *,
     user_id: str,
     sidecar_id: str,
-    audio_path: Path,
+    audio_path: Path | None,
     abs_info: dict,
     relative_path: str,
     audio_sha256: str,
+    audio_remote_path: str = "",
+    audio_ino: str = "",
+    extra_payload: dict | None = None,
 ) -> str | None:
     episode_meta = {
         "library_id": abs_info.get("library_id") or "",
@@ -931,17 +1097,21 @@ def _enqueue_transcribe_task(
         "duration_seconds": abs_info.get("duration_seconds") or 0,
         "description": abs_info.get("description") or "",
         "relative_path": relative_path,
+        "remote_path": audio_remote_path,
+        "audio_ino": audio_ino,
         "audio_sha256": audio_sha256,
     }
     payload = {
         "user_id": user_id,
-        "audio_path": str(audio_path),
+        "audio_path": str(audio_path) if audio_path is not None else "",
         "sidecar_id": sidecar_id,
         "relative_path": relative_path,
         "audio_sha256": audio_sha256,
         "episode_meta": dict(episode_meta),
         **episode_meta,
     }
+    if isinstance(extra_payload, dict):
+        payload.update(extra_payload)
     try:
         return storage.enqueue_task(
             {
@@ -1027,6 +1197,17 @@ def _build_card(sidecar: dict, settings: dict) -> dict:
         or str(config.ASR_MODEL or "")
         or ""
     )
+    digest_summary = _clean_text(digest.get("executive_summary"))
+    if digest_summary:
+        summary_source = (
+            "show_notes"
+            if str(digest.get("model") or "") == "show_notes"
+            else "digest"
+        )
+    elif _clean_text(abs_info.get("description")):
+        summary_source = "show_notes"
+    else:
+        summary_source = "none"
     return {
         "id": f"pod_{sidecar_id[:12]}",
         "kind": "podcast",
@@ -1054,11 +1235,42 @@ def _build_card(sidecar: dict, settings: dict) -> dict:
             "summary_status": summary_status,
             "transcribed_at": transcription.get("transcribed_at"),
             "segment_count": len(segments),
+            "asr_configured": bool(str(config.ASR_BASE_URL or "").strip()),
+            "timestamps_estimated": bool(transcription.get("timestamps_estimated")),
+            "language": str(transcription.get("language") or ""),
+            "summary_source": summary_source,
+            "status_detail": str(transcription.get("missing_reason") or ""),
+            "last_error": str(transcription.get("last_error") or ""),
         },
     }
 
 
 build_card = _build_card
+
+
+def _show_notes_digest(description: str) -> dict:
+    return {
+        "status": "degraded",
+        "model": "show_notes",
+        "generated_at": storage.now_iso(),
+        "executive_summary": description or "",
+        "takeaways": [],
+        "highlights": [],
+    }
+
+
+def _missing_audio_message(reason: str, remote_path: str) -> str:
+    if not str(remote_path or "").strip():
+        return "episode has no audio file path"
+    messages = {
+        "no_audio_path": "audio path is invalid",
+        "prefix_mismatch": "audio path is outside ABS_REMOTE_MEDIA_PREFIX",
+        "mount_unavailable": "local podcast media mount is unavailable",
+        "symlink_escape": "audio path resolves outside the local mount",
+        "permission_denied": "local audio file is not readable",
+        "file_not_on_mount": "audio file is not available under the local mount",
+    }
+    return messages.get(reason, "audio file is not available under the local mount")
 
 
 def discover_user_podcasts(
@@ -1237,14 +1449,25 @@ def discover_user_podcasts(
 
     cards: list[dict] = []
     remaining_budget = budget
+    public_url = str(settings.get("abs_public_url") or settings.get("abs_url") or "")
+    asr_configured = bool(str(config.ASR_BASE_URL or "").strip())
+    fallback_enabled = bool(getattr(config, "ABS_AUDIO_HTTP_FALLBACK", False))
     for meta, _expanded_episode in candidates:
         try:
             library_item_id = meta["library_item_id"]
             episode_id = meta["episode_id"]
             remote_path = meta.get("audio_path") or ""
             remote_prefix = config.ABS_REMOTE_MEDIA_PREFIX
-            relative_path = _remote_relative(remote_path, remote_prefix)
-            local_path = resolve_local_audio_path(remote_path)
+            (
+                local_path,
+                relative_path,
+                diag_reason,
+            ) = resolve_local_audio_path_diagnostic(
+                remote_path,
+                remote_prefix=remote_prefix,
+                local_mount=config.ABS_LOCAL_MEDIA_DIR,
+            )
+            audio_ino = str(meta.get("audio_ino") or "")
 
             abs_info = {
                 "library_id": meta["library_id"],
@@ -1256,6 +1479,9 @@ def discover_user_podcasts(
                 "duration_seconds": meta["duration_seconds"],
                 "description": meta["description"],
             }
+            abs_info_full = {**abs_info, "_published_epoch": meta.get("published_epoch")}
+            reported_size = int(meta.get("audio_size_reported") or 0)
+            reported_mtime = meta.get("audio_mtime_reported")
 
             audio_ok = False
             stat_result = None
@@ -1264,10 +1490,334 @@ def discover_user_podcasts(
                     if local_path.is_file():
                         stat_result = local_path.stat()
                         audio_ok = True
+                except PermissionError:
+                    diag_reason = "permission_denied"
+                    audio_ok = False
                 except OSError:
+                    diag_reason = "permission_denied"
                     audio_ok = False
 
+            fallback_eligible = (
+                not audio_ok
+                and fallback_enabled
+                and bool(library_item_id)
+                and bool(audio_ino)
+            )
             if not audio_ok:
+                relative_or_remote = relative_path or str(remote_path or "")
+                cached_http = None
+                if fallback_eligible and reported_mtime is not None:
+                    try:
+                        cached_http = _cache_lookup(
+                            library_item_id=library_item_id,
+                            episode_id=episode_id,
+                            relative_path=relative_or_remote,
+                            size=reported_size,
+                            mtime=float(reported_mtime),
+                            user_id=user_id,
+                        )
+                    except (TypeError, ValueError):
+                        cached_http = None
+                if isinstance(cached_http, dict):
+                    cached_status = str(
+                        (cached_http.get("transcription") or {}).get("status") or ""
+                    )
+                    if cached_status == "ok" or not asr_configured:
+                        sidecar = cached_http
+                        sidecar_id = str(sidecar.get("id") or "").lower()
+                        audio_sha = str(
+                            (sidecar.get("audio") or {}).get("sha256") or ""
+                        )
+                        before_sidecar = copy.deepcopy(sidecar)
+                        _update_sidecar_metadata(
+                            sidecar,
+                            abs_info_full,
+                            {
+                                "relative_path": relative_or_remote,
+                                "remote_path": remote_path,
+                                "ino": audio_ino,
+                                "size_bytes": reported_size,
+                                "sha256": audio_sha or None,
+                                "mtime": reported_mtime,
+                                "fingerprint": (
+                                    f"{reported_size}:{reported_mtime}"
+                                    if reported_mtime is not None
+                                    else None
+                                ),
+                            },
+                        )
+                        if not asr_configured and cached_status != "ok":
+                            transcription = sidecar.setdefault("transcription", {})
+                            transcription["status"] = "unconfigured"
+                            transcription["last_error"] = None
+                            transcription.pop("missing_reason", None)
+                            existing_summary = (
+                                (sidecar.get("digest") or {}).get("executive_summary")
+                                or abs_info.get("description")
+                                or ""
+                            )
+                            sidecar["digest"] = _show_notes_digest(existing_summary)
+                        if before_sidecar != sidecar:
+                            storage.write_podcast_sidecar(
+                                sidecar_id, sidecar, user_id=user_id
+                            )
+                        cards.append(_build_card(sidecar, settings))
+                        continue
+                if fallback_eligible and not asr_configured:
+                    placeholder_key = hashlib.sha256(
+                        f"abs-http:{library_item_id}:{episode_id}:{audio_ino}".encode()
+                    ).hexdigest()
+                    sidecar_id = storage.podcast_sidecar_id(
+                        placeholder_key, user_id=user_id
+                    )
+                    sidecar = storage.read_podcast_sidecar(sidecar_id)
+                    had_existing = isinstance(sidecar, dict)
+                    before_sidecar = copy.deepcopy(sidecar) if had_existing else None
+                    if not had_existing:
+                        sidecar = _make_sidecar(
+                            sidecar_id,
+                            abs_info_full,
+                            relative_path=relative_or_remote,
+                            size_bytes=reported_size,
+                            sha256=None,
+                            mtime=reported_mtime,
+                            status="unconfigured",
+                            last_error=None,
+                            remote_path=remote_path,
+                            ino=audio_ino,
+                        )
+                    else:
+                        _update_sidecar_metadata(
+                            sidecar,
+                            abs_info_full,
+                            {
+                                "relative_path": relative_or_remote,
+                                "remote_path": remote_path,
+                                "ino": audio_ino,
+                                "size_bytes": reported_size,
+                                "mtime": reported_mtime,
+                            },
+                        )
+                        transcription = sidecar.setdefault("transcription", {})
+                        transcription["status"] = "unconfigured"
+                        transcription["last_error"] = None
+                        transcription.pop("missing_reason", None)
+                        sidecar["digest"] = _show_notes_digest(
+                            abs_info.get("description") or ""
+                        )
+                    if before_sidecar != sidecar:
+                        storage.write_podcast_sidecar(
+                            sidecar_id, sidecar, user_id=user_id
+                        )
+                    cards.append(_build_card(sidecar, settings))
+                    continue
+                if fallback_eligible and asr_configured:
+                    if remaining_budget <= 0:
+                        placeholder_key = hashlib.sha256(
+                            f"abs-http:{library_item_id}:{episode_id}:{audio_ino}".encode()
+                        ).hexdigest()
+                        sidecar_id = storage.podcast_sidecar_id(
+                            placeholder_key, user_id=user_id
+                        )
+                        sidecar = storage.read_podcast_sidecar(sidecar_id)
+                        had_existing = isinstance(sidecar, dict)
+                        before_sidecar = (
+                            copy.deepcopy(sidecar) if had_existing else None
+                        )
+                        if not had_existing:
+                            sidecar = _make_sidecar(
+                                sidecar_id,
+                                abs_info_full,
+                                relative_path=relative_or_remote,
+                                size_bytes=reported_size,
+                                sha256=None,
+                                mtime=reported_mtime,
+                                status="pending",
+                                remote_path=remote_path,
+                                ino=audio_ino,
+                            )
+                        else:
+                            _update_sidecar_metadata(
+                                sidecar,
+                                abs_info_full,
+                                {
+                                    "relative_path": relative_or_remote,
+                                    "remote_path": remote_path,
+                                    "ino": audio_ino,
+                                    "size_bytes": reported_size,
+                                    "mtime": reported_mtime,
+                                },
+                            )
+                            transcription = sidecar.setdefault("transcription", {})
+                            transcription["status"] = "pending"
+                            transcription.pop("missing_reason", None)
+                        if before_sidecar != sidecar:
+                            storage.write_podcast_sidecar(
+                                sidecar_id, sidecar, user_id=user_id
+                            )
+                        canonical_url = build_abs_episode_url(
+                            public_url, library_item_id, episode_id
+                        )
+                        _enqueue_transcribe_task(
+                            user_id=user_id,
+                            sidecar_id=sidecar_id,
+                            audio_path=None,
+                            abs_info=abs_info,
+                            relative_path=relative_or_remote,
+                            audio_sha256="",
+                            audio_remote_path=remote_path,
+                            audio_ino=audio_ino,
+                            extra_payload={
+                                "abs_url": abs_url,
+                                "canonical_url": canonical_url,
+                                "library_item_id": library_item_id,
+                                "episode_id": episode_id,
+                                "audio_ino": audio_ino,
+                                "remote_path": remote_path,
+                                "audio_size_reported": reported_size,
+                                "audio_mtime_reported": reported_mtime,
+                            },
+                        )
+                        cards.append(_build_card(sidecar, settings))
+                        continue
+                    remaining_budget -= 1
+                    tmp_path = _temp_abs_audio_path(remote_path)
+                    downloaded = False
+                    try:
+                        try:
+                            _download_abs_audio(
+                                abs_url,
+                                abs_token,
+                                library_item_id,
+                                audio_ino,
+                                Path(tmp_path),
+                            )
+                            downloaded = True
+                        except Exception:  # noqa: BLE001 - fall back to missing
+                            downloaded = False
+                        if downloaded:
+                            audio_sha = _sha256_file(Path(tmp_path))
+                            sidecar_id = storage.podcast_sidecar_id(
+                                audio_sha, user_id=user_id, shared=shared
+                            )
+                            sidecar = storage.read_podcast_sidecar(sidecar_id)
+                            temp_stat = Path(tmp_path).stat()
+                            effective_size = reported_size or int(temp_stat.st_size)
+                            effective_mtime = (
+                                reported_mtime
+                                if reported_mtime is not None
+                                else float(temp_stat.st_mtime)
+                            )
+                            if isinstance(sidecar, dict):
+                                before_sidecar = copy.deepcopy(sidecar)
+                                _update_sidecar_metadata(
+                                    sidecar,
+                                    abs_info_full,
+                                    {
+                                        "relative_path": relative_or_remote,
+                                        "remote_path": remote_path,
+                                        "ino": audio_ino,
+                                        "size_bytes": effective_size,
+                                        "sha256": audio_sha,
+                                        "mtime": effective_mtime,
+                                        "fingerprint": (
+                                            f"{effective_size}:{effective_mtime}"
+                                        ),
+                                    },
+                                )
+                            else:
+                                sidecar = _make_sidecar(
+                                    sidecar_id,
+                                    abs_info_full,
+                                    relative_path=relative_or_remote,
+                                    size_bytes=effective_size,
+                                    sha256=audio_sha,
+                                    mtime=effective_mtime,
+                                    status="pending",
+                                    remote_path=remote_path,
+                                    ino=audio_ino,
+                                )
+                                storage.write_podcast_sidecar(
+                                    sidecar_id, sidecar, user_id=user_id
+                                )
+                                before_sidecar = copy.deepcopy(sidecar)
+                            episode_meta = {
+                                "library_id": meta["library_id"],
+                                "library_item_id": library_item_id,
+                                "episode_id": episode_id,
+                                "show_title": meta["show_title"],
+                                "episode_title": meta["episode_title"],
+                                "title": meta["episode_title"],
+                                "published_at": meta["published_at"],
+                                "duration_seconds": meta["duration_seconds"],
+                                "description": meta["description"],
+                                "relative_path": relative_or_remote,
+                                "remote_path": remote_path,
+                                "audio_ino": audio_ino,
+                                "audio_sha256": audio_sha,
+                            }
+                            try:
+                                sidecar = transcribe_episode(
+                                    sidecar_id, tmp_path, episode_meta, user_id=user_id
+                                )
+                            except Exception as exc:  # noqa: BLE001
+                                transcription = sidecar.setdefault("transcription", {})
+                                transcription["status"] = "error"
+                                transcription["last_error"] = (
+                                    f"{type(exc).__name__}: {exc}"
+                                )
+                                sidecar.setdefault("digest", {}).update(
+                                    {
+                                        "status": "error",
+                                        "model": "",
+                                        "generated_at": None,
+                                        "executive_summary": "",
+                                        "takeaways": [],
+                                        "highlights": [],
+                                    }
+                                )
+                                storage.write_podcast_sidecar(
+                                    sidecar_id, sidecar, user_id=user_id
+                                )
+                            status = (
+                                (sidecar.get("transcription") or {}).get("status")
+                                or "error"
+                            )
+                            if status not in (
+                                "ok",
+                                "too_large",
+                                "missing_audio",
+                                "unconfigured",
+                            ):
+                                canonical_url = build_abs_episode_url(
+                                    public_url, library_item_id, episode_id
+                                )
+                                _enqueue_transcribe_task(
+                                    user_id=user_id,
+                                    sidecar_id=sidecar_id,
+                                    audio_path=None,
+                                    abs_info=abs_info,
+                                    relative_path=relative_or_remote,
+                                    audio_sha256=audio_sha,
+                                    audio_remote_path=remote_path,
+                                    audio_ino=audio_ino,
+                                    extra_payload={
+                                        "abs_url": abs_url,
+                                        "canonical_url": canonical_url,
+                                        "library_item_id": library_item_id,
+                                        "episode_id": episode_id,
+                                        "audio_ino": audio_ino,
+                                        "remote_path": remote_path,
+                                        "audio_size_reported": reported_size,
+                                        "audio_mtime_reported": reported_mtime,
+                                    },
+                                )
+                            cards.append(_build_card(sidecar, settings))
+                            continue
+                    finally:
+                        with contextlib.suppress(OSError):
+                            Path(tmp_path).unlink()
+
                 missing_key = hashlib.sha256(
                     (
                         f"missing-audio:{library_item_id}:{episode_id}:{remote_path}"
@@ -1277,29 +1827,30 @@ def discover_user_podcasts(
                 sidecar = storage.read_podcast_sidecar(sidecar_id)
                 had_existing = isinstance(sidecar, dict)
                 before_sidecar = copy.deepcopy(sidecar) if had_existing else None
-                abs_info_full = {**abs_info, "_published_epoch": meta.get("published_epoch")}
+                missing_error = _missing_audio_message(diag_reason, remote_path)
                 if not had_existing:
                     sidecar = _make_sidecar(
                         sidecar_id,
                         abs_info_full,
-                        relative_path=relative_path or str(remote_path or ""),
+                        relative_path=relative_or_remote,
                         size_bytes=0,
                         sha256=None,
                         mtime=None,
                         status="missing_audio",
-                        last_error=(
-                            "audio file is not available under the local mount"
-                            if remote_path
-                            else "episode has no audio file path"
-                        ),
+                        last_error=missing_error,
+                        remote_path=remote_path,
+                        ino=audio_ino,
                     )
+                    sidecar["transcription"]["missing_reason"] = diag_reason
                     storage.write_podcast_sidecar(sidecar_id, sidecar, user_id=user_id)
                 else:
                     _update_sidecar_metadata(
                         sidecar,
                         abs_info_full,
                         {
-                            "relative_path": relative_path or str(remote_path or ""),
+                            "relative_path": relative_or_remote,
+                            "remote_path": remote_path,
+                            "ino": audio_ino,
                             "size_bytes": 0,
                             "sha256": None,
                             "mtime": None,
@@ -1308,9 +1859,8 @@ def discover_user_podcasts(
                     )
                     transcription = sidecar.setdefault("transcription", {})
                     transcription["status"] = "missing_audio"
-                    transcription["last_error"] = (
-                        "audio file is not available under the local mount"
-                    )
+                    transcription["last_error"] = missing_error
+                    transcription["missing_reason"] = diag_reason
                     digest = sidecar.setdefault("digest", {})
                     if not digest.get("executive_summary"):
                         digest.update(
@@ -1332,7 +1882,6 @@ def discover_user_podcasts(
                 continue
             file_size = int(stat_result.st_size)
             file_mtime = float(stat_result.st_mtime)
-            abs_info_full = {**abs_info, "_published_epoch": meta.get("published_epoch")}
 
             cached_sidecar = _cache_lookup(
                 library_item_id=library_item_id,
@@ -1352,6 +1901,8 @@ def discover_user_podcasts(
                     abs_info_full,
                     {
                         "relative_path": relative_path,
+                        "remote_path": remote_path,
+                        "ino": audio_ino,
                         "size_bytes": file_size,
                         "sha256": audio_sha,
                         "mtime": file_mtime,
@@ -1374,6 +1925,8 @@ def discover_user_podcasts(
                         abs_info_full,
                         {
                             "relative_path": relative_path,
+                            "remote_path": remote_path,
+                            "ino": audio_ino,
                             "size_bytes": file_size,
                             "sha256": audio_sha,
                             "mtime": file_mtime,
@@ -1389,6 +1942,8 @@ def discover_user_podcasts(
                         sha256=audio_sha,
                         mtime=file_mtime,
                         status="pending",
+                        remote_path=remote_path,
+                        ino=audio_ino,
                     )
                     storage.write_podcast_sidecar(sidecar_id, sidecar, user_id=user_id)
                     before_sidecar = copy.deepcopy(sidecar)
@@ -1406,7 +1961,7 @@ def discover_user_podcasts(
             )
             if status == "too_large":
                 needs_work = False
-            if status == "missing_audio":
+            if status in ("missing_audio", "unconfigured"):
                 # The file now exists at this content id; allow transcription.
                 needs_work = True
 
@@ -1421,11 +1976,22 @@ def discover_user_podcasts(
                 "duration_seconds": meta["duration_seconds"],
                 "description": meta["description"],
                 "relative_path": relative_path,
+                "remote_path": remote_path,
+                "audio_ino": audio_ino,
                 "audio_sha256": audio_sha,
             }
 
             if needs_work:
-                if remaining_budget > 0:
+                if not asr_configured:
+                    transcription["status"] = "unconfigured"
+                    transcription["last_error"] = None
+                    transcription.pop("missing_reason", None)
+                    sidecar["digest"] = _show_notes_digest(
+                        meta.get("description") or ""
+                    )
+                    if before_sidecar != sidecar:
+                        storage.write_podcast_sidecar(sidecar_id, sidecar, user_id=user_id)
+                elif remaining_budget > 0:
                     remaining_budget -= 1
                     try:
                         sidecar = transcribe_episode(
@@ -1451,7 +2017,7 @@ def discover_user_podcasts(
                         storage.write_podcast_sidecar(sidecar_id, sidecar, user_id=user_id)
                         before_sidecar = copy.deepcopy(sidecar)
                     status = (sidecar.get("transcription") or {}).get("status") or "error"
-                    if status not in ("ok", "too_large", "missing_audio"):
+                    if status not in ("ok", "too_large", "missing_audio", "unconfigured"):
                         _enqueue_transcribe_task(
                             user_id=user_id,
                             sidecar_id=sidecar_id,
@@ -1459,6 +2025,8 @@ def discover_user_podcasts(
                             abs_info=abs_info,
                             relative_path=relative_path,
                             audio_sha256=audio_sha,
+                            audio_remote_path=remote_path,
+                            audio_ino=audio_ino,
                         )
                 else:
                     # Ensure the sidecar records pending while queued.
@@ -1473,6 +2041,8 @@ def discover_user_podcasts(
                         abs_info=abs_info,
                         relative_path=relative_path,
                         audio_sha256=audio_sha,
+                        audio_remote_path=remote_path,
+                        audio_ino=audio_ino,
                     )
             else:
                 if before_sidecar != sidecar:

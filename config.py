@@ -11,6 +11,7 @@ attributes such as ``config.NEWS_DIR`` so tests can monkeypatch them.
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
@@ -81,6 +82,8 @@ PODCAST_LOOKBACK_HOURS: float
 SHARED_TRANSCRIPT_CACHE: bool
 ABS_ALLOW_SHARED_DEFAULT_TOKEN: bool
 ABS_ALLOW_PRIVATE_NETWORK: bool
+ABS_AUDIO_HTTP_FALLBACK: bool
+ABS_AUDIO_HTTP_MAX_MB: int
 ABS_TOKEN: str
 ASR_BASE_URL: str
 ASR_API_MODE: str
@@ -94,6 +97,8 @@ LLM_MODEL: str
 LLM_API_KEY: str
 LLM_TIMEOUT_SECONDS: int
 LLM_MAX_INPUT_CHARS: int
+AI_ALLOW_PRIVATE_NETWORK: bool
+AI_CONFIG_ENV_LOCK: bool
 EXTRACTOR_CHAIN: list[str]
 FETCH_EXTRACT_BUDGET_ITEMS: int
 FETCH_EXTRACT_BUDGET_SECONDS: float
@@ -115,6 +120,157 @@ ROBOTS_CACHE_TTL_SECONDS: float
 REFRESH_COOLDOWN_SECONDS: int
 READ_RATE_PER_MINUTE: int
 LOGIN_RATE_PER_MINUTE: int
+
+# AI runtime configuration fields and their config attribute names.
+_AI_FIELD_TO_ATTR = {
+    "asr_base_url": "ASR_BASE_URL",
+    "asr_api_mode": "ASR_API_MODE",
+    "asr_model": "ASR_MODEL",
+    "asr_timeout_seconds": "ASR_TIMEOUT_SECONDS",
+    "asr_max_file_mb": "ASR_MAX_FILE_MB",
+    "asr_chunk_seconds": "ASR_CHUNK_SECONDS",
+    "llm_base_url": "LLM_BASE_URL",
+    "llm_model": "LLM_MODEL",
+    "llm_timeout_seconds": "LLM_TIMEOUT_SECONDS",
+    "llm_max_input_chars": "LLM_MAX_INPUT_CHARS",
+    "ai_allow_private_network": "AI_ALLOW_PRIVATE_NETWORK",
+    "abs_audio_http_fallback": "ABS_AUDIO_HTTP_FALLBACK",
+}
+_AI_ENV_NAMES = {
+    "ASR_BASE_URL": "ASR_BASE_URL",
+    "ASR_API_MODE": "ASR_API_MODE",
+    "ASR_MODEL": "ASR_MODEL",
+    "ASR_API_KEY": "ASR_API_KEY",
+    "ASR_TIMEOUT_SECONDS": "ASR_TIMEOUT_SECONDS",
+    "ASR_MAX_FILE_MB": "ASR_MAX_FILE_MB",
+    "ASR_CHUNK_SECONDS": "ASR_CHUNK_SECONDS",
+    "LLM_BASE_URL": "LLM_BASE_URL",
+    "LLM_MODEL": "LLM_MODEL",
+    "LLM_API_KEY": "LLM_API_KEY",
+    "LLM_TIMEOUT_SECONDS": "LLM_TIMEOUT_SECONDS",
+    "LLM_MAX_INPUT_CHARS": "LLM_MAX_INPUT_CHARS",
+    "AI_ALLOW_PRIVATE_NETWORK": "AI_ALLOW_PRIVATE_NETWORK",
+    "ABS_AUDIO_HTTP_FALLBACK": "ABS_AUDIO_HTTP_FALLBACK",
+}
+_AI_DEFAULTS = {
+    "ASR_BASE_URL": "",
+    "ASR_API_MODE": "openai",
+    "ASR_MODEL": "",
+    "ASR_API_KEY": "",
+    "ASR_TIMEOUT_SECONDS": 600,
+    "ASR_MAX_FILE_MB": 200,
+    "ASR_CHUNK_SECONDS": 0,
+    "LLM_BASE_URL": "",
+    "LLM_MODEL": "",
+    "LLM_API_KEY": "",
+    "LLM_TIMEOUT_SECONDS": 120,
+    "LLM_MAX_INPUT_CHARS": 48000,
+    "AI_ALLOW_PRIVATE_NETWORK": True,
+    "ABS_AUDIO_HTTP_FALLBACK": False,
+}
+AI_CONFIG_FIELDS = tuple(_AI_FIELD_TO_ATTR.keys())
+_ENV_BASELINE: dict = {}
+_ENV_EXPLICIT: set[str] = set()
+_AI_SYNC_STATE: tuple | None = None
+
+
+def _coerce_ai_value(field: str, value):
+    if field in ("ai_allow_private_network", "abs_audio_http_fallback"):
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, (int, float)):
+            return bool(value)
+        return str(value).strip().lower() in ("1", "true", "yes", "on")
+    if field in (
+        "asr_timeout_seconds",
+        "asr_max_file_mb",
+        "asr_chunk_seconds",
+        "llm_timeout_seconds",
+        "llm_max_input_chars",
+    ):
+        try:
+            number = int(value)
+        except (TypeError, ValueError):
+            return None
+        bounds = {
+            "asr_timeout_seconds": (1, 24 * 3600),
+            "asr_max_file_mb": (1, 100_000),
+            "asr_chunk_seconds": (0, 24 * 3600),
+            "llm_timeout_seconds": (1, 24 * 3600),
+            "llm_max_input_chars": (1000, 10_000_000),
+        }[field]
+        return max(bounds[0], min(bounds[1], number))
+    text = str(value or "").strip()
+    if field in ("asr_base_url", "llm_base_url"):
+        return text.rstrip("/")
+    if field == "asr_api_mode":
+        return text.lower()
+    return text
+
+
+def _mtime_ns(path: Path) -> int | None:
+    try:
+        return path.stat().st_mtime_ns
+    except OSError:
+        return None
+
+
+def sync_ai_runtime(force: bool = False) -> None:
+    """Overlay persisted WebUI AI config onto runtime config values.
+
+    With no config files present this is a no-op so tests that monkeypatch
+    ``config.*`` attributes directly are never overwritten.
+    """
+    global _AI_SYNC_STATE
+    news_dir = str(globals().get("NEWS_DIR") or "")
+    ai_path = Path(news_dir) / "ai_config.json"
+    secrets_path = Path(news_dir) / "system_secrets.enc"
+    ai_mtime = _mtime_ns(ai_path)
+    secrets_mtime = _mtime_ns(secrets_path)
+    key = (news_dir, ai_mtime, secrets_mtime)
+    env_locked = bool(globals().get("AI_CONFIG_ENV_LOCK", False))
+    if not force:
+        if key == _AI_SYNC_STATE:
+            return
+        if ai_mtime is None and secrets_mtime is None:
+            _AI_SYNC_STATE = key
+            return
+        if env_locked:
+            _AI_SYNC_STATE = key
+            return
+    for attr in _AI_ENV_NAMES:
+        globals()[attr] = _ENV_BASELINE.get(attr, _AI_DEFAULTS.get(attr))
+    _AI_SYNC_STATE = key
+    if env_locked:
+        return
+    ai_data = None
+    if ai_mtime is not None:
+        try:
+            with open(ai_path, encoding="utf-8") as fh:
+                loaded = json.load(fh)
+            if isinstance(loaded, dict):
+                ai_data = loaded
+        except (OSError, ValueError):
+            ai_data = None
+    if isinstance(ai_data, dict):
+        for field, attr in _AI_FIELD_TO_ATTR.items():
+            if field not in ai_data or ai_data.get(field) is None:
+                continue
+            coerced = _coerce_ai_value(field, ai_data.get(field))
+            if coerced is not None:
+                globals()[attr] = coerced
+    if secrets_mtime is not None:
+        try:
+            import auth as _auth
+
+            secrets = _auth.load_system_secrets()
+        except Exception:
+            secrets = {}
+        if isinstance(secrets, dict):
+            for field, attr in (("asr_api_key", "ASR_API_KEY"), ("llm_api_key", "LLM_API_KEY")):
+                if field in secrets and secrets.get(field) is not None:
+                    globals()[attr] = str(secrets.get(field) or "")
+
 
 def reload() -> None:
     """Re-read every configuration value from ``os.environ``."""
@@ -155,11 +311,15 @@ def reload() -> None:
         "ASR_TIMEOUT_SECONDS": env_int("ASR_TIMEOUT_SECONDS", 600, 1, 24 * 3600),
         "ASR_MAX_FILE_MB": env_int("ASR_MAX_FILE_MB", 200, 1, 100_000),
         "ASR_CHUNK_SECONDS": env_int("ASR_CHUNK_SECONDS", 0, 0, 24 * 3600),
-        "LLM_BASE_URL": (env_str("LLM_BASE_URL", "") or asr_base_url).rstrip("/"),
+        "LLM_BASE_URL": env_str("LLM_BASE_URL", "").rstrip("/"),
         "LLM_MODEL": env_str("LLM_MODEL", ""),
-        "LLM_API_KEY": env_str("LLM_API_KEY", "") or asr_api_key,
+        "LLM_API_KEY": env_str("LLM_API_KEY", ""),
         "LLM_TIMEOUT_SECONDS": env_int("LLM_TIMEOUT_SECONDS", 120, 1, 24 * 3600),
         "LLM_MAX_INPUT_CHARS": env_int("LLM_MAX_INPUT_CHARS", 48000, 1000, 10_000_000),
+        "AI_ALLOW_PRIVATE_NETWORK": env_bool("AI_ALLOW_PRIVATE_NETWORK", True),
+        "AI_CONFIG_ENV_LOCK": env_bool("AI_CONFIG_ENV_LOCK", False),
+        "ABS_AUDIO_HTTP_FALLBACK": env_bool("ABS_AUDIO_HTTP_FALLBACK", False),
+        "ABS_AUDIO_HTTP_MAX_MB": env_int("ABS_AUDIO_HTTP_MAX_MB", 500, 1, 10_000),
         # Article extraction
         "EXTRACTOR_CHAIN": [
             s.strip().lower()
@@ -193,6 +353,14 @@ def reload() -> None:
         "LOGIN_RATE_PER_MINUTE": env_int("LOGIN_RATE_PER_MINUTE", 10, 1, 100_000),
     }
     globals().update(values)
+    global _ENV_BASELINE, _ENV_EXPLICIT, _AI_SYNC_STATE
+    _ENV_BASELINE = {attr: values.get(attr, _AI_DEFAULTS.get(attr)) for attr in _AI_ENV_NAMES}
+    _ENV_EXPLICIT = {
+        attr
+        for attr, env_name in _AI_ENV_NAMES.items()
+        if os.environ.get(env_name) not in (None, "")
+    }
+    _AI_SYNC_STATE = None
 
 
 reload()

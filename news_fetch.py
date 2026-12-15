@@ -980,8 +980,9 @@ def _compute_stats(sections, feed_errors, filtered_count=0):
                 podcasts_total += 1
                 if status == "ok":
                     podcasts_transcribed += 1
-                elif status in ("pending", "error", "missing_audio", "too_large"):
-                    podcasts_pending += 1
+                elif status in ("pending", "error"):
+                    if sc.get("asr_configured") is not False:
+                        podcasts_pending += 1
             else:
                 articles_total += 1
                 if status == "ok":
