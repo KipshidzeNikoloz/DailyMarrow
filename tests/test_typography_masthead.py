@@ -164,6 +164,106 @@ class TypographyMastheadTests(unittest.TestCase):
             for token in ("--bad:", "--ok:", "--warn:", "--display:", "--serif:"):
                 self.assertIn(token, text, f"{name} missing {token}")
 
+    def test_round3_palette_aliases_and_lifted_pewter_dark(self) -> None:
+        light = (
+            "--bg:#F5F1EA",
+            "--surface:#FFFDF9",
+            "--sunken:#ECE6DB",
+            "--ink:#171514",
+            "--ink-2:#4B4742",
+            "--ink-3:#655F58",
+            "--accent:#B9402C",
+        )
+        dark = (
+            "--bg:#1E1D1B",
+            "--surface:#272522",
+            "--sunken:#312E2A",
+            "--ink:#F4F1EA",
+            "--ink-2:#C0BBB0",
+            "--ink-3:#A09A8E",
+            "--accent:#F3785E",
+            "--border:#7E786E",
+        )
+        aliases = (
+            "--bg-2:",
+            "--surface-sunken:",
+            "--button:",
+            "--button-ink:",
+            "--shadow:",
+            "--dv-paper:",
+            "--dv-hit:",
+            "--dv-near:",
+            "--dv-miss:",
+            "--dv-tile-ink:",
+            "--dv-lit:",
+            "--dv-dark:",
+        )
+        for name in ("index.html", "settings.html", "login.html"):
+            text = (ROOT / name).read_text(encoding="utf-8")
+            for token in light + dark + aliases:
+                self.assertIn(token, text, f"{name} missing {token}")
+            self.assertIn("@media (prefers-color-scheme:dark)", text, name)
+            self.assertIn(':root[data-theme="dark"]', text, name)
+            self.assertIn(':root[data-theme="light"]', text, name)
+            self.assertIn("<script>", text, name)
+            # No pure black anywhere in the palette or shadows.
+            self.assertNotIn("#000000", text, name)
+            self.assertNotRegex(text, r"#000(?![0-9A-Fa-f])", name)
+            self.assertNotIn("rgba(0, 0, 0", text, name)
+            self.assertNotIn("rgba(0,0,0", text, name)
+
+    def test_wordmark_plus_upright_and_focus_outlines_preserved(self) -> None:
+        for name in ("index.html", "settings.html", "login.html"):
+            text = (ROOT / name).read_text(encoding="utf-8")
+            self.assertIn('<span class="plus">+</span>', text, name)
+            match = re.search(r"\.plus\s*\{([^}]*)\}", text)
+            self.assertIsNotNone(match, f"{name} missing .plus rule")
+            rule = re.sub(r"\s+", "", match.group(1))
+            self.assertIn("font-style:normal", rule, name)
+            self.assertIn("color:var(--accent)", rule, name)
+            self.assertNotIn("outline:none", re.sub(r"\s+", "", text), name)
+            self.assertIn("outline:2pxsolidvar(--accent)", re.sub(r"\s+", "", text), name)
+            self.assertIn(":focus-visible", text, name)
+
+    def test_compact_masthead_account_menu_and_mobile_controls(self) -> None:
+        for name in ("index.html", "settings.html"):
+            text = (ROOT / name).read_text(encoding="utf-8")
+            self.assertIn('<div class="mast-top">', text, name)
+            self.assertIn('id="themeBtn"', text, name)
+            self.assertIn('class="acct-wrap"', text, name)
+            self.assertIn('id="acctMenu"', text, name)
+            self.assertIn('id="acctWho"', text, name)
+            self.assertIn('id="acctRole"', text, name)
+            self.assertIn('id="logoutBtn"', text, name)
+            self.assertIn('id="acctBtnName"', text, name)
+            self.assertIn('<a class="acct-menu-link" href="/settings">Settings</a>', text, name)
+            self.assertIn('aria-haspopup="true"', text, name)
+        index = (ROOT / "index.html").read_text(encoding="utf-8")
+        self.assertIn('class="pill" id="statusPill"', index)
+        self.assertIn('id="pillText"', index)
+        self.assertIn('class="cat-nav desk-rail" id="chips"', index)
+        self.assertLess(index.index('class="dateline"'), index.index("desk-rail"))
+        login = (ROOT / "login.html").read_text(encoding="utf-8")
+        self.assertIn('<div class="mast-top">', login)
+        self.assertIn('id="themeBtn"', login)
+        self.assertNotIn("desk-rail", login)
+        # Mobile: two-row masthead that never hides Settings, theme toggle or pill.
+        for name in ("index.html", "settings.html", "login.html"):
+            text = (ROOT / name).read_text(encoding="utf-8")
+            compact = re.sub(r"\s+", "", text)
+            self.assertIn('@media(max-width:640px){', compact, name)
+            self.assertIn('grid-template-areas:"right""brand"', compact, name)
+            self.assertIn("flex-wrap:nowrap", compact, name)
+            for forbidden in (
+                ".btn.ghost{display:none}",
+                ".theme-toggle{display:none}",
+                ".pill{display:none}",
+                ".acct-menu{display:none}",
+                "#themeBtn{display:none}",
+            ):
+                self.assertNotIn(forbidden, compact, f"{name} hides a mobile control: {forbidden}")
+            self.assertIn("overflow-x:clip", compact, name)
+
     def test_all_pages_have_valid_csp_script_hashes(self) -> None:
         cookie = self.login_cookie()
         cases = (
