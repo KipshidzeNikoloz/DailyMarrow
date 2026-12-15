@@ -299,13 +299,16 @@ class BacklogTests(_StorageTestCase):
             }
         )
         storage.claim_due_tasks(limit=10, now=2000.0)
+        failed_by_recovery = []
         self.assertEqual(
             storage.claim_due_tasks(
                 limit=10,
                 now=2000.0 + float(config.WORKER_TASK_STALE_SECONDS) + 5.0,
+                stale_failed=failed_by_recovery,
             ),
             [],
         )
+        self.assertEqual([t["id"] for t in failed_by_recovery], [dead_id])
         dead = storage.get_task(dead_id) or {}
         self.assertEqual(dead.get("status"), "failed")
         self.assertIsNone(dead.get("next_attempt_at"))

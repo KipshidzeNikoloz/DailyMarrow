@@ -814,12 +814,19 @@ def _task_due(task: dict, now: float) -> bool:
         return True
 
 
-def claim_due_tasks(limit: int | None = 10, now: float | None = None, types=None) -> list[dict]:
+def claim_due_tasks(
+    limit: int | None = 10,
+    now: float | None = None,
+    types=None,
+    stale_failed: list[dict] | None = None,
+) -> list[dict]:
     """Mark up to ``limit`` due pending tasks as running and return copies.
 
     ``limit=None`` claims every due task.  Stale ``running`` tasks left over
     from a crashed/restarted worker are recovered (reset to pending, or marked
-    failed once they have exhausted their attempts).
+    failed once they have exhausted their attempts).  When ``stale_failed`` is
+    supplied, copies of tasks failed by stale recovery are appended so the
+    caller can update their editions.
     """
     now = time.time() if now is None else float(now)
     claimed: list[dict] = []
@@ -843,6 +850,8 @@ def claim_due_tasks(limit: int | None = 10, now: float | None = None, types=None
                 task["next_attempt_at"] = None
                 if not task.get("last_error"):
                     task["last_error"] = "stale claim recovery: max attempts reached"
+                if stale_failed is not None:
+                    stale_failed.append(copy.deepcopy(task))
             else:
                 task["status"] = "pending"
                 task["next_attempt_at"] = now
