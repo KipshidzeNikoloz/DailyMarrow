@@ -1,8 +1,9 @@
-"""Static checks for the front-page UX, reader modal and podcast transcript UX.
+"""Static checks for the Round 3 front page, routing, reader and read sync.
 
-The front end is one self-contained HTML file with an inline script, so these
-tests assert the structural contracts that keep the layout, keyboard controls
-and sidecar status handling from regressing.
+The front end is one self-contained HTML file with bare inline scripts, so
+these tests assert the structural and behavioural contracts that keep the
+three-column broadsheet, hash router, overlay stack, focused views,
+deterministic thumbnails, accessible reader and read-state sync intact.
 """
 
 import re
@@ -13,104 +14,192 @@ REPO = Path(__file__).resolve().parent.parent
 INDEX = (REPO / "index.html").read_text(encoding="utf-8")
 
 
+def block(start: str, end: str) -> str:
+    """Return the slice of INDEX between two unique markers."""
+    i = INDEX.index(start)
+    j = INDEX.index(end, i)
+    return INDEX[i:j]
+
+
 class FrontPageUxTests(unittest.TestCase):
-    def test_edition_bar_replaces_raw_health_banner(self):
+    def test_round3_three_column_broadsheet_and_dateline(self):
         self.assertNotIn("edHealth", INDEX)
         self.assertIn('<div class="ed-bar" id="edBar" hidden></div>', INDEX)
-        dateline = INDEX.index('class="dateline"')
-        ed_bar = INDEX.index('id="edBar"')
-        weather = INDEX.index('<section class="wx" id="wx"')
-        self.assertLess(dateline, ed_bar)
-        self.assertLess(ed_bar, weather)
+        for marker in (
+            'class="rail-l"',
+            'class="rail-r"',
+            'class="desks"',
+            'class="lead',
+            'class="secondaries"',
+            "class=\"rail-h\"",
+        ):
+            self.assertIn(marker, INDEX, marker)
+        self.assertIn("Front Index", INDEX)
+        self.assertIn('class="page"', INDEX)
+        self.assertLess(INDEX.index('class="dateline"'), INDEX.index('id="edBar"'))
+        self.assertLess(INDEX.index('id="edBar"'), INDEX.index('<section class="wx" id="wx"'))
+
+    def test_dateline_unread_print_refresh_and_hide_gated(self):
+        self.assertIn('id="unreadCount"', INDEX)
+        self.assertIn('data-unread-count>0</strong> unread', INDEX)
+        self.assertIn('id="printBtn"', INDEX)
+        self.assertIn('id="refreshBtn"', INDEX)
         self.assertIn("dm-hide-gated", INDEX)
         self.assertIn('id="hideGatedBtn"', INDEX)
-        self.assertIn('aria-pressed', INDEX)
+        self.assertIn("aria-pressed", INDEX)
         self.assertIn("gatedCount > 0", INDEX)
-        self.assertIn(" feed notes", INDEX)
-        self.assertIn("Extracting ", INDEX)
-        self.assertIn("Transcribing ", INDEX)
+        self.assertIn("Hide paywalled / snippet-only", INDEX)
+        self.assertIn("localStorage.getItem('dm-hide-gated')", INDEX)
+        self.assertIn("localStorage.setItem('dm-hide-gated'", INDEX)
+        for text in (" feed notes", "Extracting ", "Transcribing "):
+            self.assertIn(text, INDEX)
 
-    def test_sticky_nav_has_front_rail_and_scroll_to(self):
-        self.assertIn("id=\"lead-story\"", INDEX)
-        self.assertIn('<a href="#lead-story">Front</a>', INDEX)
-        self.assertIn("nav.scrollTo({ left:", INDEX)
-        self.assertIn("behavior: 'smooth'", INDEX)
+    def test_front_index_ten_balanced_items_with_accessibility(self):
+        fn = block("function buildFrontIndex(", "function leadHtml(")
+        self.assertIn("out.length < 10", fn)
+        self.assertIn("it !== leadIt", fn)
+        self.assertIn("sec.kind === 'podcasts'", fn)
+        # A real <a href="/read?url=..."> headline, plus a dedicated dot button.
+        self.assertIn("class=\"ix-link\"", INDEX)
+        self.assertIn("'/read?url=' + encodeURIComponent(u)", INDEX)
+        self.assertIn("data-url=", INDEX)
+        self.assertIn("class=\"unread-btn\"", INDEX)
+        self.assertIn("aria-pressed=", INDEX)
+        self.assertIn("Mark read: ", INDEX)
+        self.assertIn("Mark unread: ", INDEX)
+        self.assertIn("if (e.key !== 'm' && e.key !== 'M') return;", INDEX)
+        self.assertIn("toggleReadUrl(u)", INDEX)
+        # Read rows are regular weight + --ink-2, never opacity:.5.
+        self.assertIn(".ix li.read .ix-link", INDEX)
+        self.assertIn("color:var(--ink-2);font-weight:400", INDEX)
+        self.assertNotIn("opacity:.5", INDEX)
+        self.assertNotIn("opacity: .5", INDEX)
+
+    def test_lead_secondaries_noimg_and_gated_fallback(self):
+        self.assertIn("function resolveLeadRef(ed)", INDEX)
+        self.assertIn("function resolveSecondaries(", INDEX)
+        lead_fn = block("function leadHtml(", "function secondaryHtml(")
+        self.assertIn("lead--noimg", lead_fn)
+        self.assertIn("image_caption", lead_fn)
+        self.assertIn("Photo ", lead_fn)
+        self.assertIn("lead-media", lead_fn)
+        # Hidden paywalled lead falls back instead of rendering a blank slot.
+        pick = block("function pickLead(", "function resolveSecondaries(")
+        self.assertIn("isHiddenByGated", pick)
+        # Secondaries resolve ed.front_layout.secondaries with distinct-desk fallback.
+        sec = block("function resolveSecondaries(", "function buildFrontIndex(")
+        self.assertIn("ed.front_layout", sec)
+        self.assertIn("secondaries", sec)
+        self.assertIn("usedDesks", sec)
+        self.assertIn("partitionArticles(cands)[0]", sec)
+        self.assertIn("class=\"secondaries\"", INDEX)
+        self.assertIn("class=\"sec\"", INDEX)
+
+    def test_deterministic_thumb_and_lazy_desks_previews(self):
+        self.assertIn("function thumbHue(", INDEX)
+        hue = block("function thumbHue(", "function thumbLabel(")
+        self.assertIn("Math.imul", hue)
+        self.assertIn("String(source || '') + '|' + String(title || '')", hue)
+        self.assertIn("background:hsl(var(--h) 32% 24%)", INDEX)
+        self.assertIn("#F4F1EA", INDEX)
+        thumb = block("function thumbHtml(", "function wireThumbFallbacks(")
+        self.assertIn('<img loading="lazy"', thumb)
+        self.assertIn('width="\' + width + \'" height="\' + height + \'"', thumb)
+        self.assertIn("function wireThumbFallbacks(", INDEX)
+        self.assertIn(".thumb.thumb-104{width:104px;height:72px", INDEX)
+        # Desk previews have a 104x72 top thumb, ledger rows, read dots and View all.
+        desks = block("function renderDesksHtml(", "function storyRowHtml(")
+        self.assertIn("thumbHtml(top, 'thumb-104', 104, 72)", desks)
+        self.assertIn("class=\"top\"", desks)
+        self.assertIn("class=\"row\"", desks)
+        self.assertIn("unreadBtnHtml", desks)
+        self.assertIn("itemMetaBits", desks)
+        self.assertIn("View all in ", desks)
+        self.assertIn("→", desks)
+        self.assertIn("data-route=\"desk\"", desks)
+        self.assertIn('href="#desk/', desks)
+        # Desks omit leadIt + secondaries unless that would leave the desk empty.
+        self.assertIn("it !== leadIt && secItems.indexOf(it) < 0", desks)
+        self.assertIn("if (!remaining.length && visible.length) remaining = visible.slice();", desks)
+
+    def test_on_the_air_health_and_sky_diversions_rail(self):
+        health = block("function podcastHealth(", "function podcastNeedsAttention(")
+        self.assertIn("transcript_status", health)
+        self.assertIn("'ready'", health)
+        self.assertIn("healthy: true", health)
+        self.assertIn("missing_audio", health)
+        self.assertIn("function podcastNeedsAttention(", INDEX)
+        rail = block("function renderFront(", "function renderDesksHtml(")
+        self.assertIn("healthyPods", rail)
+        self.assertIn("Press Queue · Needs attention", rail)
+        self.assertIn('href="#drawer" data-overlay="drawer"', rail)
+        self.assertIn("quiet-note", rail)
+        self.assertIn("weatherSummaryHtml", rail)
+        self.assertIn("data-wx-toggle", rail)
+        self.assertIn("railDv", rail)
+        self.assertIn("railDiversionsHtml", rail)
+        # 5-day forecast with Open-Meteo attribution.
+        wx = block("function renderWeather(", "function loadWeather(")
+        self.assertIn("w.days.forEach", wx)
+        self.assertIn('<section class="wx" id="wx"', INDEX)
+        self.assertIn("https://open-meteo.com/", wx)
+        self.assertIn("Weather: Open-Meteo", wx)
+        self.assertIn("data-dv-target", INDEX)
+        self.assertIn("data-route=\"diversions\"", INDEX)
+
+    def test_hash_router_and_desk_rail_active_state(self):
+        self.assertIn("function parseRoute(", INDEX)
+        route = block("function parseRoute(", "function updateDeskRailActive(")
+        for token in ("'front'", "'desk/'", "'podcasts'", "'diversions'", "'watch'"):
+            self.assertIn(token, route)
+        self.assertIn("function navigateRoute(", INDEX)
+        self.assertIn("history.pushState", INDEX)
+        self.assertIn("location.hash", INDEX)
+        # Desk-rail and View-all links prevent default scroll jumps.
+        self.assertIn("t.closest('a[data-route]')", INDEX)
+        self.assertIn("e.preventDefault();", INDEX)
+        active = block("function updateDeskRailActive(", "function navigateRoute(")
+        self.assertIn("aria-current", active)
+        self.assertIn("'page'", active)
+        self.assertIn("classList.toggle('active', active)", active)
+        self.assertIn("nav.scrollTo({ left:", active)
+        self.assertIn("behavior: 'smooth'", active)
         self.assertIn("mask-image:linear-gradient", INDEX)
-        self.assertIn("scroll-margin-top:4.25rem", INDEX)
 
-    def test_lead_story_single_meta_and_safe_image(self):
-        lead = INDEX[INDEX.index("function lead(") : INDEX.index("function cards(")]
-        self.assertEqual(lead.count("meta(it)"), 1)
-        self.assertNotIn("articleInfo(it)", lead)
-        self.assertNotIn("Screened as a halftone", INDEX)
-        self.assertIn("image_caption", lead)
-        self.assertIn("Photo ", lead)
-        self.assertIn("lead--noimg", lead)
-        self.assertIn(".lead.lead--noimg{grid-template-columns:1fr;max-width:46rem}", INDEX)
+    def test_overlay_stack_coordinator_reader_and_drawer(self):
+        self.assertIn("OVERLAY_STACK", INDEX)
+        self.assertIn("OVERLAY_DEFS", INDEX)
+        self.assertIn("function openOverlay(", INDEX)
+        self.assertIn("function closeTopOverlay(", INDEX)
+        self.assertIn("function syncOverlayState(", INDEX)
+        sync = block("function syncOverlayState(", "function openOverlay(")
+        self.assertIn("wrap.inert = active", sync)
+        self.assertIn("el.inert", sync)
+        self.assertIn("overflow = active ? 'hidden' : ''", sync)
+        self.assertIn("overlay-on", sync)
+        self.assertIn("history.pushState({overlay: id", INDEX)
+        self.assertIn("opener.focus()", INDEX)
+        self.assertIn("e.key !== 'Escape'", INDEX)
+        self.assertIn("closeTopOverlay();", INDEX)
+        self.assertIn('class="drawer-bg" id="drawer"', INDEX)
+        self.assertIn('id="openDrawerBtn"', INDEX)
+        self.assertIn('id="closeDrawerBtn"', INDEX)
+        self.assertIn('role="dialog"', INDEX)
 
-    def test_collapsible_desks_and_newsprint_more(self):
-        self.assertIn("dm-collapsed-secs", INDEX)
-        self.assertIn("sec-toggle", INDEX)
-        self.assertIn('class="np-more" hidden', INDEX)
-        self.assertIn("np-more-btn", INDEX)
-        self.assertIn("Show ' + rest.length + ' more in '", INDEX)
-        self.assertIn("partitionArticles", INDEX)
-        self.assertIn(".card{display:flex;flex-direction:column;height:100%}", INDEX)
-        self.assertIn("margin-top:auto", INDEX)
+    def test_focused_desk_podcasts_diversions_and_watch_views(self):
+        desk = block("function renderDesk(", "function renderPodcastsView(")
+        self.assertIn("data-mark-desk", desk)
+        self.assertIn("Mark all read", desk)
+        self.assertIn("data-reset-gated", desk)
+        self.assertIn("Show all stories", desk)
+        self.assertIn("No stories in this desk yet", desk)
+        self.assertIn("data-desk-id", desk)
+        self.assertIn("storyRowHtml(it, sec.id)", desk)
+        self.assertIn("class=\"story-row\"", INDEX)
 
-    def test_curated_shelf_and_external_labels(self):
-        self.assertIn("#watch-curated{background:var(--surface-sunken, var(--bg-2));", INDEX)
-        self.assertIn("border-top:2px solid var(--ink)", INDEX)
-        self.assertIn("reader === false", INDEX)
-        self.assertIn("Watch \\u2197", INDEX)
-        self.assertIn("External \\u2197", INDEX)
-
-    def test_back_to_top_is_compact_and_clear_of_banner(self):
-        self.assertIn("window.scrollY > 600", INDEX)
-        self.assertIn("bannerUp", INDEX)
-        self.assertIn("env(safe-area-inset-bottom)", INDEX)
-
-    def test_reader_modal_bar_scroll_and_progress(self):
-        self.assertNotIn("rd-head", INDEX)
-        self.assertIn('class="rd-bar"', INDEX)
-        element_ids = ("rdSrc", "rdOrigHead", "rdFont", "rdSmaller", "rdBigger", "rdPrev", "rdNext", "rdX", "rdProg")
-        for element_id in element_ids:
-            self.assertIn(f'id="{element_id}"', INDEX)
-        self.assertIn("dm-rd-font", INDEX)
-        self.assertIn("dm-rd-size", INDEX)
-        self.assertIn(".rd-prog", INDEX)
-        self.assertIn("height:2px", INDEX)
-        self.assertIn('class="rd-scroll"', INDEX)
-        self.assertIn("max-width:64ch", INDEX)
-        scroll_block = INDEX[INDEX.index('class="rd-scroll"') : INDEX.index('<div id="rdContent">')]
-        self.assertIn('id="rdTitle"', scroll_block)
-        self.assertIn('id="rdBy"', scroll_block)
-
-    def test_reader_notice_retry_nav_and_keyboard(self):
-        self.assertIn("rd-notice", INDEX)
-        self.assertIn("Retry extraction", INDEX)
-        self.assertIn("data-rd-retry", INDEX)
-        self.assertIn("noticeSt === 'degraded'", INDEX)
-        self.assertIn("rdLoadRead(it, u, tok, true)", INDEX)
-        self.assertIn('class="rd-nav"', INDEX)
-        self.assertIn("ArrowLeft", INDEX)
-        self.assertIn("ArrowRight", INDEX)
-        self.assertIn("'k'", INDEX)
-        self.assertIn("'j'", INDEX)
-        self.assertIn("Escape", INDEX)
-
-    def test_diversions_dark_mode_and_grid_polish(self):
-        self.assertIn("sky-dial", INDEX)
-        self.assertIn("background:#161518", INDEX)
-        self.assertIn("moonSvg(m, !!s.south)", INDEX)
-        self.assertIn("margin-inline:auto", INDEX)
-        self.assertIn(".potd img{width:auto;max-width:100%;max-height:75vh;margin:0 auto", INDEX)
-        for token in ("--sdk-near", "--sdk-same", "--sdk-sel", "--sdk-bad", "--sdk-box"):
-            self.assertIn(token, INDEX)
-        self.assertIn("dv-tail", INDEX)
-        self.assertIn("grid-column:1 / -1", INDEX)
-
-    def test_podcast_card_status_matrix_and_metadata(self):
+        pods = block("function renderPodcastsView(", "function renderWatch(")
+        self.assertIn("podcastGrid(pods)", pods)
+        self.assertIn("Audio briefings & transcripts", pods)
         for text in (
             "Transcript ready",
             "Transcribing",
@@ -120,7 +209,6 @@ class FrontPageUxTests(unittest.TestCase):
             "Over size limit",
             "Retrying",
             "Transcript unavailable",
-            "Audio briefings & transcripts",
             "Read transcript",
             "Listen in Audiobookshelf \\u2197",
             "Show notes & details",
@@ -139,37 +227,128 @@ class FrontPageUxTests(unittest.TestCase):
             "no_audio_path",
         ):
             self.assertIn(field, INDEX)
-        self.assertNotIn("Transcript pending", INDEX)
-        self.assertIn("-webkit-line-clamp:4", INDEX)
-        self.assertIn("ME.user.role === 'admin'", INDEX)
-        self.assertIn("/settings#system", INDEX)
-        self.assertIn("/settings#podcasts", INDEX)
+        self.assertIn("tr-anchor", INDEX)
+        self.assertIn("tr-abs-jump", INDEX)
+        self.assertIn("tr-tick", INDEX)
 
-    def test_transcript_modal_tools_and_layout(self):
+        dv = block("function renderDiversions(", "function addDvChip(")
         for text in (
-            "tr-briefing",
-            "tr-transcript",
-            "tr-tools",
-            "trSearch",
-            "trClear",
-            "trPrev",
-            "trNext",
-            "Matches only",
-            "tr-anchor",
-            "tr-abs-jump",
-            "tr-tick",
-            "Back to top of transcript",
-            "POD_UI_STATE",
-            "top:0",
+            "Daily Diversions",
+            "Chess puzzle",
+            "Wordplay / Crossword clues",
+            "Trivia / On This Day",
+            "Quote",
+            'id="dv-chess"',
+            'id="dv-quote"',
         ):
             self.assertIn(text, INDEX)
-        self.assertIn("key moments", INDEX.lower())
-        # Counter renders like "1 / N".
+        self.assertIn("dv-grid", dv)
+        self.assertIn("dvSudoku", dv)
+        self.assertIn("dvWords", dv)
+        self.assertIn("dvDay", dv)
+        self.assertIn("sky-dial", INDEX)
+        self.assertIn("moonSvg(m, !!s.south)", INDEX)
+        self.assertIn("potd img{width:auto;max-width:100%;max-height:75vh;margin:0 auto", INDEX)
+        for token in ("--sdk-near", "--sdk-same", "--sdk-sel", "--sdk-bad", "--sdk-box"):
+            self.assertIn(token, INDEX)
+        self.assertIn("dv-tail", INDEX)
+        self.assertIn("grid-column:1 / -1", INDEX)
+
+        watch = block("function renderWatch(", "function renderChips(")
+        self.assertIn("it.reader === false", watch)
+        self.assertIn("data-external-read", watch)
+        self.assertIn('target="_blank" rel="noopener"', watch)
+        self.assertIn("Watch \\u2197", watch)
+        self.assertIn("External \\u2197", watch)
+        # External clicks mark read through /api/state/read, not /read.
+        self.assertNotIn("'/read?", watch)
+
+    def test_reader_accessibility_counter_step_read_and_keyboard(self):
+        self.assertNotIn("rd-head", INDEX)
+        self.assertIn('class="rd-bar"', INDEX)
+        element_ids = (
+            "rdSrc",
+            "rdOrigHead",
+            "rdCount",
+            "rdFont",
+            "rdSmaller",
+            "rdBigger",
+            "rdPrev",
+            "rdNext",
+            "rdX",
+            "rdProg",
+        )
+        for element_id in element_ids:
+            self.assertIn(f'id="{element_id}"', INDEX)
+        self.assertIn("dm-rd-font", INDEX)
+        self.assertIn("dm-rd-size", INDEX)
+        self.assertIn(".rd-ctl{min-width:38px;height:38px;min-height:38px", INDEX)
+        self.assertIn(".rd-prog", INDEX)
+        self.assertIn("height:2px", INDEX)
+        self.assertIn('class="rd-scroll"', INDEX)
+        self.assertIn("max-width:64ch", INDEX)
+        scroll_block = block('class="rd-scroll"', '<div id="rdContent">')
+        self.assertIn('id="rdTitle"', scroll_block)
+        self.assertIn('id="rdBy"', scroll_block)
+        self.assertIn("(n.index + ' / ' + n.total)", INDEX)
+        self.assertIn("rdPrevBtn.disabled = !(n && n.prev)", INDEX)
+        self.assertIn("rdNextBtn.disabled = !(n && n.next)", INDEX)
+        go = block("function rdGo(", "if (rdPrevBtn)")
+        self.assertIn("rdOpenArticle(u, rdLast, {fromStep: true})", go)
+        self.assertIn("markReadUrls([u], true)", block("function rdOpenArticle(", "function pendingReason("))
+        self.assertIn("rdShow({focus: !fromStep})", INDEX)
+        # Stepping must not pull focus back to the close button.
+        self.assertNotIn("rdX.focus()", go)
+        self.assertIn("rd-notice", INDEX)
+        self.assertIn("Retry extraction", INDEX)
+        self.assertIn("data-rd-retry", INDEX)
+        self.assertIn("noticeSt === 'degraded'", INDEX)
+        self.assertIn("rdLoadRead(it, u, tok, true)", INDEX)
+        self.assertIn('class="rd-nav"', INDEX)
+        self.assertIn("ArrowLeft", INDEX)
+        self.assertIn("ArrowRight", INDEX)
+        self.assertIn("'k'", INDEX)
+        self.assertIn("'j'", INDEX)
+        self.assertIn("Escape", INDEX)
+        self.assertIn("POD_UI_STATE", INDEX)
+        self.assertIn("trSearch", INDEX)
+        self.assertIn("Matches only", INDEX)
         self.assertRegex(INDEX, r"\(matchIdx \+ 1\) \+ ' / ' \+ marks\.length")
 
-    def test_inline_script_blocks_are_present(self):
+    def test_read_state_sync_hydration_migration_and_csrf_posts(self):
+        self.assertIn("ed.read_urls", INDEX)
+        self.assertIn("var READ_URLS = new Set()", INDEX)
+        self.assertIn("function canonicalUrl(", INDEX)
+        self.assertIn("function hydrateReadUrls(", INDEX)
+        self.assertIn("dm_read_", INDEX)
+        self.assertIn("dm_read_migrated", INDEX)
+        self.assertIn("localStorage.getItem('dm_read_urls')", INDEX)
+        self.assertIn("function migrateLegacyReadState(", INDEX)
+        # Single and batch payloads both use the CSRF-protected helper.
+        queue = block("function queueReadSync(", "function markReadUrls(")
+        self.assertIn("'X-CSRF-Token': CSRF", INDEX)
+        self.assertIn("apiPost('/api/state/read'", queue)
+        self.assertIn("chunk.length === 1", queue)
+        self.assertIn("{url: chunk[0], read: !!read}", queue)
+        self.assertIn("{urls: chunk, read: !!read}", queue)
+        self.assertIn("res.data.read_urls", queue)
+        self.assertIn("READ_OPS", queue)
+        # Optimistic UI update, then authoritative reconciliation + counter refresh.
+        mark = block("function markReadUrls(", "function toggleReadUrl(")
+        self.assertIn("addReadUrl", mark)
+        self.assertIn("removeReadUrl", mark)
+        self.assertIn("refreshReadUI()", mark)
+        self.assertIn("queueReadSync(list, next)", mark)
+        self.assertIn("function computeUnreadCount(", INDEX)
+        self.assertIn("function refreshReadUI(", INDEX)
+        self.assertIn("unreadCount", INDEX)
+        self.assertIn("data-read-row", INDEX)
+
+    def test_source_quality_and_self_contained_scripts(self):
         scripts = re.findall(r"<script(?![^>]*\bsrc=)[^>]*>.*?</script>", INDEX, flags=re.S | re.I)
         self.assertGreaterEqual(len(scripts), 2)
+        # No inline event-handler attributes in the served markup.
+        self.assertNotRegex(INDEX, r"<[^>]+\son[a-z]+\s*=")
 
 
 if __name__ == "__main__":
