@@ -10,6 +10,10 @@ import threading
 import types
 import unittest
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 from unittest import mock
 
 import config
@@ -90,6 +94,21 @@ class TestBase(unittest.TestCase):
         if name not in self._saved_config:
             self._saved_config[name] = getattr(config, name)
         setattr(config, name, value)
+
+
+class DocumentScannerEntitiesTest(unittest.TestCase):
+    def test_document_scanner_preserves_html_entities(self):
+        parser = extractor._DocumentScanner()
+        parser.feed(
+            "<html><head><title>Tom &amp; Jerry</title></head>"
+            "<body><h1>AT&amp;T&#39;s Plan</h1>"
+            '<script type="application/ld+json">{"x":"&amp;"}</script>'
+            "</body></html>"
+        )
+        parser.close()
+        self.assertEqual("".join(parser.title_parts), "Tom & Jerry")
+        self.assertEqual("".join(parser.h1_parts), "AT&T's Plan")
+        self.assertEqual(parser.blocks, ['{"x":"&amp;"}'])
 
 
 class JsonLdExtraction(TestBase):

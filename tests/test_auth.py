@@ -9,9 +9,14 @@ import io
 import json
 import os
 import stat
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 import auth
 import config
@@ -141,6 +146,13 @@ class UsersTest(_AuthTestCase):
             auth.create_user("bob", "")
         with self.assertRaises(ValueError):
             auth.create_user("bob", "password", role="root")
+
+    def test_create_user_rejects_dot_usernames_without_mutating_store(self):
+        for username in (".", ".."):
+            with self.subTest(username=username), self.assertRaises(ValueError):
+                auth.create_user(username, "password1")
+        self.assertEqual(auth.list_users(), [])
+        self.assertFalse(storage.users_db_path().exists())
 
     def test_roles_list_users_and_no_password_hash_leakage(self):
         auth.create_user("admin1", "admin-password", role="admin")
@@ -279,12 +291,135 @@ class SessionCsrfTest(_AuthTestCase):
         auth.delete_user("bob")
         self.assertIsNone(auth.verify_session(bob_token))
 
+    def test_session_secret_disk_rotation_invalidates_cache(self):
+        first = auth.get_session_secret()
+        key_path = auth._session_key_path()
+        self.assertTrue(key_path.is_file())
+        rotated = "rotated-session-secret-0123456789abcdef\n"
+        storage.atomic_write_text(key_path, rotated)
+        second = auth.get_session_secret()
+        self.assertNotEqual(first, second)
+        self.assertEqual(second, rotated.strip().encode("utf-8"))
+
     def test_session_secret_rotation_invalidates_old_cookie(self):
         auth.create_user("alice", "alice-password")
         old_token = auth.create_session("alice", "user", ttl=3600)
         self.assertIsNotNone(auth.verify_session(old_token))
         self.enable_vault("rotated-secret-key")
         self.assertIsNone(auth.verify_session(old_token))
+
+
+class SessionInvalidationTests(_AuthTestCase):
+    def test_password_and_role_change_invalidate_sessions(self):
+        auth.create_user("alice", "password-one")
+        token = auth.create_session("alice", "user", ttl=3600)
+        self.assertIsNotNone(auth.verify_session(token))
+        auth.set_password("alice", "password-two")
+        self.assertIsNone(auth.verify_session(token))
+        fresh = auth.create_session("alice", "user", ttl=3600)
+        self.assertIsNotNone(auth.verify_session(fresh))
+        raw = storage.read_json(storage.users_db_path(), {})
+        self.assertIn("tokens_valid_after", raw["users"]["alice"])
+
+        auth.set_role("alice", "admin")
+        self.assertIsNone(auth.verify_session(fresh))
+        newest = auth.create_session("alice", "admin", ttl=3600)
+        session = auth.verify_session(newest)
+        self.assertIsNotNone(session)
+        assert session is not None
+        self.assertEqual(session["role"], "admin")
+
+    def test_delete_user_strips_or_removes_pending_tasks(self):
+        auth.create_user("admin", "admin-password", role="admin")
+        auth.create_user("reader", "reader-password", role="user")
+        shared_id = storage.enqueue_task(
+            {
+                "type": "article_extract",
+                "payload": {
+                    "url": "https://example.com/shared",
+                    "user_ids": ["reader", "admin"],
+                },
+                "user_ids": ["reader", "admin"],
+            }
+        )
+        solo_id = storage.enqueue_task(
+            {
+                "type": "article_extract",
+                "payload": {
+                    "url": "https://example.com/solo",
+                    "user_ids": ["reader"],
+                },
+                "user_ids": ["reader"],
+            }
+        )
+        self.assertTrue(auth.delete_user("reader"))
+        shared = storage.get_task(shared_id) or {}
+        self.assertEqual(shared.get("user_ids"), ["admin"])
+        self.assertEqual(shared.get("payload", {}).get("user_ids"), ["admin"])
+        self.assertIsNone(storage.get_task(solo_id))
+
+
+class CliTest(_AuthTestCase):
+    def run_cli(self, argv):
+        out = io.StringIO()
+        err = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = auth._main(argv)
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_cli_create_list_reset_role_delete(self):
+        rc, out, _ = self.run_cli(
+            ["create-user", "alice", "--password", "first-password"]
+        )
+        self.assertEqual(rc, 0)
+        self.assertIn("created alice (user)", out)
+        self.assertEqual((auth.get_user("alice") or {}).get("role"), "user")
+        self.assertIsNotNone(auth.verify_user("alice", "first-password"))
+
+        rc, out, _ = self.run_cli(
+            ["create-user", "boss", "--password", "boss-password", "--admin"]
+        )
+        self.assertEqual(rc, 0)
+        self.assertIn("created boss (admin)", out)
+        self.assertEqual((auth.get_user("boss") or {}).get("role"), "admin")
+
+        rc, out, _ = self.run_cli(["list-users"])
+        self.assertEqual(rc, 0)
+        rows = [line.split("\t") for line in out.strip().splitlines()]
+        self.assertEqual(
+            [(row[0], row[1]) for row in rows],
+            [("alice", "user"), ("boss", "admin")],
+        )
+
+        rc, out, _ = self.run_cli(
+            ["reset-password", "alice", "--password", "second-password"]
+        )
+        self.assertEqual(rc, 0)
+        self.assertEqual(out.strip(), "updated")
+        self.assertIsNone(auth.verify_user("alice", "first-password"))
+        self.assertIsNotNone(auth.verify_user("alice", "second-password"))
+
+        rc, out, _ = self.run_cli(["set-role", "alice", "admin"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(out.strip(), "updated")
+        self.assertEqual((auth.get_user("alice") or {}).get("role"), "admin")
+
+        rc, out, _ = self.run_cli(["delete-user", "alice"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(out.strip(), "deleted")
+        self.assertIsNone(auth.get_user("alice"))
+
+        rc, out, _ = self.run_cli(["delete-user", "nobody"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(out.strip(), "not found")
+        rc, out, _ = self.run_cli(
+            ["reset-password", "nobody", "--password", "x-password"]
+        )
+        self.assertEqual(rc, 0)
+        self.assertEqual(out.strip(), "not found")
+        rc, out, _ = self.run_cli(["set-role", "nobody", "user"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(out.strip(), "not found")
 
 
 class SecretVaultTest(_AuthTestCase):
@@ -298,6 +433,22 @@ class SecretVaultTest(_AuthTestCase):
         self.assertIsNone(auth.load_user_secret("alice"))
         self.assertFalse(auth.has_user_secret("alice"))
         self.assertFalse(auth.delete_user_secret("alice"))
+
+    def test_vault_rejects_bad_kdf_and_iteration_counts(self):
+        blob = auth.encrypt_vault({"abs_token": "secret"}, "test-key")
+        self.assertEqual(
+            auth.decrypt_vault(blob, "test-key"), {"abs_token": "secret"}
+        )
+        for mutate in (
+            lambda b: b.update(kdf="scrypt"),
+            lambda b: b.update(iterations=9_999),
+            lambda b: b.update(iterations=10_000_001),
+            lambda b: b.pop("kdf"),
+        ):
+            bad = copy.deepcopy(blob)
+            mutate(bad)
+            with self.assertRaises(ValueError):
+                auth.decrypt_vault(bad, "test-key")
 
     def test_vault_roundtrip_delete_and_file_permissions(self):
         auth.create_user("alice", "alice-password")
@@ -497,6 +648,42 @@ class BootstrapTest(_AuthTestCase):
         config.reload()
         self.assertIsNone(auth.ensure_bootstrap_admin())
         self.assertEqual([u["username"] for u in auth.list_users()], ["alice"])
+
+
+class BootstrapValidationTest(_AuthTestCase):
+    def test_bootstrap_rejects_dot_usernames_before_writing(self):
+        for username in (".", ".."):
+            with self.subTest(username=username):
+                self.set_env("BOOTSTRAP_ADMIN_USER", username)
+                self.set_env("BOOTSTRAP_ADMIN_PASSWORD", "bootstrap-password")
+                config.reload()
+                stderr = io.StringIO()
+                with contextlib.redirect_stderr(stderr):
+                    self.assertIsNone(auth.ensure_bootstrap_admin())
+                self.assertEqual(auth.list_users(), [])
+                self.assertFalse(storage.users_db_path().exists())
+
+
+class InsecureDefaultsWarningTest(_AuthTestCase):
+    def test_placeholder_secrets_emit_stderr_warnings(self):
+        self.set_env("MARROW_SECRET_KEY", "change-me-to-a-long-random-string")
+        self.set_env("BOOTSTRAP_ADMIN_PASSWORD", "change-me-at-least-8-chars")
+        config.reload()
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            warnings = auth.warn_insecure_defaults()
+        self.assertEqual(len(warnings), 2)
+        text = stderr.getvalue()
+        self.assertIn("MARROW_SECRET_KEY", text)
+        self.assertIn("BOOTSTRAP_ADMIN_PASSWORD", text)
+
+        self.set_env("MARROW_SECRET_KEY", "unique-random-secret")
+        self.set_env("BOOTSTRAP_ADMIN_PASSWORD", "unique-admin-password")
+        config.reload()
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            self.assertEqual(auth.warn_insecure_defaults(), [])
+        self.assertEqual(stderr.getvalue(), "")
 
 
 if __name__ == "__main__":

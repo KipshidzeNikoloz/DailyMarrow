@@ -1,10 +1,15 @@
 """news_fetch.py: feed parsing, filtering and the edition it writes."""
 
+import sys
 import unittest
 from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime
 from pathlib import Path
 from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 import _support as T
 

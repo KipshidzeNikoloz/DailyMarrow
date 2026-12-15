@@ -9,12 +9,17 @@ import json
 import os
 import re
 import socket
+import sys
 import tempfile
 import threading
 import time
 import unittest
 import urllib.parse
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 from unittest import mock
 
 import config
@@ -1133,6 +1138,25 @@ class PodcastIngestTestCase(unittest.TestCase):
         self.assertEqual(len(cards), 1)
         self.assertEqual(cards[0]["sidecar"]["status"], "missing_audio")
         self.assertFalse(Path(self.media_dir / "Show/ep1.mp3").exists())
+
+
+    def test_discovery_returns_structured_abs_errors_on_api_failure(self):
+        with self.make_abs_server(
+            {"lib_good": []}, {}, failing_libraries={"lib_bad"}
+        ) as abs_server:
+            settings = {
+                "abs_url": abs_server.base_url,
+                "abs_public_url": "https://abs.example.com",
+                "abs_library_ids": ["lib_bad", "lib_good"],
+            }
+            cards = podcast_ingest.discover_user_podcasts(
+                "alice", settings, "tok", budget=0
+            )
+        self.assertEqual(cards, [])
+        self.assertTrue(getattr(cards, "errors", None))
+        self.assertEqual(cards.errors[0]["feed_url"], settings["abs_url"])
+        self.assertEqual(cards.errors[0]["source"], "audiobookshelf")
+        self.assertIn("lib_bad", cards.errors[0]["error"])
 
 
 if __name__ == "__main__":
