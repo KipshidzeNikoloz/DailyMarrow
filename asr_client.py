@@ -23,6 +23,7 @@ import socket
 import ssl
 import subprocess
 import tempfile
+import time
 import urllib.parse
 import wave
 from pathlib import Path
@@ -88,6 +89,7 @@ def _empty_result(
     attempts: int = 0,
     endpoint: str = "",
     api_mode: str = "",
+    elapsed_seconds: float = 0.0,
 ) -> dict:
     return {
         "status": status,
@@ -100,7 +102,25 @@ def _empty_result(
         "last_error": last_error,
         "endpoint": endpoint,
         "api_mode": api_mode,
+        "elapsed_seconds": round(float(elapsed_seconds or 0.0), 3),
     }
+
+
+def _with_elapsed(result: dict, started: float) -> dict:
+    if isinstance(result, dict):
+        stamped = dict(result)
+        stamped["elapsed_seconds"] = round(max(0.0, time.monotonic() - started), 3)
+        return stamped
+    return result
+
+
+def _notify_progress(progress_cb, stage: str, chunk_idx: int, chunk_total: int) -> None:
+    if not callable(progress_cb):
+        return
+    try:
+        progress_cb(stage, int(chunk_idx), max(1, int(chunk_total)))
+    except Exception:  # noqa: BLE001 - progress callbacks must not abort ASR
+        pass
 
 
 # --------------------------------------------------------------------------
@@ -583,6 +603,7 @@ def _transcribe_file(
     model: str,
     api_key: str,
 ) -> dict:
+    started = time.monotonic()
     endpoint = ""
     try:
         if mode in ("openai", "whisper_cpp"):
@@ -600,15 +621,18 @@ def _transcribe_file(
                 ]
             if model:
                 fields.append(("model", model))
-            return _post_multipart_transcription(
-                audio_path,
-                endpoint=endpoint,
-                mode=mode,
-                fields=fields,
-                timeout=timeout,
-                api_key=api_key,
-                duration_seconds=duration_seconds,
-                model=model,
+            return _with_elapsed(
+                _post_multipart_transcription(
+                    audio_path,
+                    endpoint=endpoint,
+                    mode=mode,
+                    fields=fields,
+                    timeout=timeout,
+                    api_key=api_key,
+                    duration_seconds=duration_seconds,
+                    model=model,
+                ),
+                started,
             )
         if mode == "llama_chat":
             endpoint = _api_url(base_url, "/v1/chat/completions")
@@ -650,49 +674,64 @@ def _transcribe_file(
                 body=json.dumps(payload).encode("utf-8"),
                 timeout=timeout,
             )
-            return _parse_asr_response(
-                status,
-                reason,
-                body,
-                mode=mode,
-                endpoint=endpoint,
-                duration_seconds=duration_seconds,
-                configured_model=model,
+            return _with_elapsed(
+                _parse_asr_response(
+                    status,
+                    reason,
+                    body,
+                    mode=mode,
+                    endpoint=endpoint,
+                    duration_seconds=duration_seconds,
+                    configured_model=model,
+                ),
+                started,
             )
-        return _empty_result(
-            "error",
-            model=model,
-            last_error=f"unsupported ASR_API_MODE: {mode!r}",
-            attempts=0,
-            endpoint=endpoint,
-            api_mode=mode,
+        return _with_elapsed(
+            _empty_result(
+                "error",
+                model=model,
+                last_error=f"unsupported ASR_API_MODE: {mode!r}",
+                attempts=0,
+                endpoint=endpoint,
+                api_mode=mode,
+            ),
+            started,
         )
     except ValueError as exc:
-        return _empty_result(
-            "error",
-            model=model,
-            last_error=f"configuration error: {exc}",
-            attempts=0,
-            endpoint=endpoint,
-            api_mode=mode,
+        return _with_elapsed(
+            _empty_result(
+                "error",
+                model=model,
+                last_error=f"configuration error: {exc}",
+                attempts=0,
+                endpoint=endpoint,
+                api_mode=mode,
+            ),
+            started,
         )
     except TimeoutError as exc:
-        return _empty_result(
-            "error",
-            model=model,
-            last_error=f"timeout: {exc}",
-            attempts=1,
-            endpoint=endpoint,
-            api_mode=mode,
+        return _with_elapsed(
+            _empty_result(
+                "error",
+                model=model,
+                last_error=f"timeout: {exc}",
+                attempts=1,
+                endpoint=endpoint,
+                api_mode=mode,
+            ),
+            started,
         )
     except (OSError, http.client.HTTPException) as exc:
-        return _empty_result(
-            "error",
-            model=model,
-            last_error=f"network error: {type(exc).__name__}: {exc}",
-            attempts=1,
-            endpoint=endpoint,
-            api_mode=mode,
+        return _with_elapsed(
+            _empty_result(
+                "error",
+                model=model,
+                last_error=f"network error: {type(exc).__name__}: {exc}",
+                attempts=1,
+                endpoint=endpoint,
+                api_mode=mode,
+            ),
+            started,
         )
 
 
@@ -816,7 +855,7 @@ def _parse_asr_response(
     }
 
 
-def transcribe_audio(audio_path, duration_seconds=None) -> dict:
+def transcribe_audio(audio_path, duration_seconds=None, progress_cb=None) -> dict:
     """Transcribe ``audio_path`` using the configured llama.cpp adapter.
 
     Returns a normalized dictionary; transport/HTTP/config failures are
@@ -824,6 +863,7 @@ def transcribe_audio(audio_path, duration_seconds=None) -> dict:
     ``ASR_MAX_FILE_MB`` are marked ``status="too_large"`` without any request
     unless ffmpeg chunking is enabled and available.
     """
+    started = time.monotonic()
     config.sync_ai_runtime()
     mode = _clean_text(config.ASR_API_MODE).lower() or "openai"
     model = _clean_text(config.ASR_MODEL)
@@ -878,6 +918,8 @@ def transcribe_audio(audio_path, duration_seconds=None) -> dict:
                 )
             chunks = []
         if chunks:
+            chunk_total = len(chunks)
+            _notify_progress(progress_cb, "transcribing", 0, chunk_total)
             try:
                 all_segments: list[dict] = []
                 texts: list[str] = []
@@ -887,7 +929,7 @@ def transcribe_audio(audio_path, duration_seconds=None) -> dict:
                 endpoint = ""
                 attempts = 0
                 offset = 0.0
-                for chunk_path, chunk_duration in chunks:
+                for chunk_idx, (chunk_path, chunk_duration) in enumerate(chunks, 1):
                     result = _transcribe_file(
                         chunk_path,
                         duration_seconds=chunk_duration,
@@ -900,13 +942,23 @@ def transcribe_audio(audio_path, duration_seconds=None) -> dict:
                     attempts += int(result.get("attempts") or 0)
                     endpoint = result.get("endpoint") or endpoint
                     if result.get("status") != "ok":
-                        return {
+                        _notify_progress(
+                            progress_cb, "transcribing", chunk_idx - 1, chunk_total
+                        )
+                        failed = {
                             **result,
                             "attempts": attempts,
                             "last_error": (
                                 f"chunk transcription failed: {result.get('last_error')}"
                             ),
                         }
+                        failed["elapsed_seconds"] = round(
+                            max(0.0, time.monotonic() - started), 3
+                        )
+                        return failed
+                    _notify_progress(
+                        progress_cb, "transcribing", chunk_idx, chunk_total
+                    )
                     result_model = result.get("model") or result_model
                     language = language or result.get("language") or ""
                     texts.append(result.get("full_text") or "")
@@ -936,6 +988,9 @@ def transcribe_audio(audio_path, duration_seconds=None) -> dict:
                     "last_error": None,
                     "endpoint": endpoint,
                     "api_mode": mode,
+                    "elapsed_seconds": round(
+                        max(0.0, time.monotonic() - started), 3
+                    ),
                 }
             finally:
                 if tmpdir:
@@ -953,7 +1008,8 @@ def transcribe_audio(audio_path, duration_seconds=None) -> dict:
             api_mode=mode,
         )
 
-    return _transcribe_file(
+    _notify_progress(progress_cb, "transcribing", 0, 1)
+    result = _transcribe_file(
         path,
         duration_seconds=duration_seconds,
         mode=mode,
@@ -962,6 +1018,11 @@ def transcribe_audio(audio_path, duration_seconds=None) -> dict:
         model=model,
         api_key=api_key,
     )
+    _notify_progress(progress_cb, "transcribing", 1, 1)
+    if isinstance(result, dict):
+        result = dict(result)
+        result["elapsed_seconds"] = round(max(0.0, time.monotonic() - started), 3)
+    return result
 
 
 # --------------------------------------------------------------------------

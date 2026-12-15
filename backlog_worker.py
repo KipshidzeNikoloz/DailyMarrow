@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import os
 import sys
 import threading
 import time
@@ -27,12 +28,62 @@ import security
 import storage
 
 BACKLOG_RETENTION_HOURS = 48.0
+HEARTBEAT_INTERVAL_SECONDS = 5.0
 _compute_stats = news_fetch._compute_stats
 
 
 # --------------------------------------------------------------------------
 # Small helpers
 # --------------------------------------------------------------------------
+
+
+def _write_worker_status(mode: str = "daemon") -> dict:
+    payload = {
+        "last_heartbeat_at": storage.now_iso(),
+        "pid": os.getpid(),
+        "mode": mode,
+    }
+    try:
+        storage.write_worker_status(payload)
+    except Exception as exc:  # noqa: BLE001 - heartbeat must never crash the worker
+        sys.stderr.write(f"could not write worker status: {exc}\n")
+    return payload
+
+
+def _heartbeat_loop(stop_event: threading.Event, mode: str) -> None:
+    while not stop_event.is_set():
+        _write_worker_status(mode)
+        if stop_event.wait(float(HEARTBEAT_INTERVAL_SECONDS)):
+            break
+
+
+def _make_progress_callback(task_id: str, started_monotonic: float | None = None):
+    start = time.monotonic() if started_monotonic is None else started_monotonic
+
+    def progress(stage: str, chunk_idx: int, chunk_total: int) -> None:
+        if not task_id:
+            return
+        try:
+            idx = int(chunk_idx)
+        except (TypeError, ValueError):
+            idx = 0
+        try:
+            total = int(chunk_total)
+        except (TypeError, ValueError):
+            total = 1
+        record = {
+            "stage": str(stage or "working"),
+            "chunk_idx": max(0, idx),
+            "chunk_total": max(1, total),
+            "elapsed_seconds": round(max(0.0, time.monotonic() - start), 2),
+            "updated_at": storage.now_iso(),
+        }
+        try:
+            storage.update_live_stage(task_id, **record)
+        except Exception as exc:  # noqa: BLE001 - progress is best effort
+            sys.stderr.write(f"could not update live stage: {exc}\n")
+
+    return progress
 
 
 def _task_user_ids(task: dict) -> list[str]:
@@ -190,8 +241,9 @@ def _patch_editions(
             continue
         changed = False
         try:
+            user_settings = storage.load_user_settings(uid)
             excluded = (
-                news_fetch.excluded_statuses(storage.load_user_settings(uid))
+                news_fetch.excluded_statuses(user_settings)
                 if kind == "article"
                 else set()
             )
@@ -287,8 +339,10 @@ def _patch_editions(
                         edition.get("feed_errors") or [],
                         prev_filtered + evicted_count,
                     )
-                    edition["lead_story"] = news_fetch._lead_ref(
-                        edition.get("sections") or []
+                    news_fetch._apply_front_layout(
+                        edition,
+                        settings=user_settings,
+                        now_ts=time.time(),
                     )
                     save()
         except Exception as exc:  # noqa: BLE001 - one bad edition must not stop others
@@ -538,7 +592,10 @@ def _payload_audio_ino(payload: dict) -> str:
 
 
 def _process_podcast_http_fallback(
-    payload: dict, users: list[str], old_sidecar_id: str
+    payload: dict,
+    users: list[str],
+    old_sidecar_id: str,
+    progress_cb=None,
 ) -> dict | None:
     """Download via Audiobookshelf HTTP, transcribe, and patch editions.
 
@@ -629,9 +686,18 @@ def _process_podcast_http_fallback(
                 content_sidecar_id, sidecar, user_id=user_id or None
             )
         try:
-            sidecar = podcast_ingest.transcribe_episode(
-                content_sidecar_id, tmp_path, payload, user_id=user_id or None
-            )
+            if progress_cb is not None:
+                sidecar = podcast_ingest.transcribe_episode(
+                    content_sidecar_id,
+                    tmp_path,
+                    payload,
+                    user_id=user_id or None,
+                    progress_cb=progress_cb,
+                )
+            else:
+                sidecar = podcast_ingest.transcribe_episode(
+                    content_sidecar_id, tmp_path, payload, user_id=user_id or None
+                )
         except Exception as exc:  # noqa: BLE001
             return {"outcome": "transient", "error": f"{type(exc).__name__}: {exc}"}
         transcription = sidecar.get("transcription") if isinstance(sidecar, dict) else {}
@@ -687,10 +753,11 @@ def _process_podcast_task(task: dict) -> dict:
 
     existing = storage.read_podcast_sidecar(sidecar_id) if sidecar_id else None
     audio_path = _resolve_podcast_audio_path(payload, existing)
+    progress_cb = _make_progress_callback(str(task.get("id") or ""))
     if audio_path is None or not audio_path.is_file():
         if bool(getattr(config, "ABS_AUDIO_HTTP_FALLBACK", False)):
             fallback_result = _process_podcast_http_fallback(
-                payload, users, sidecar_id
+                payload, users, sidecar_id, progress_cb=progress_cb
             )
             if fallback_result is not None:
                 return fallback_result
@@ -706,6 +773,7 @@ def _process_podcast_task(task: dict) -> dict:
             audio_path,
             payload,
             user_id=users[0] if users else None,
+            progress_cb=progress_cb,
         )
     except Exception as exc:
         return {"outcome": "transient", "error": f"{type(exc).__name__}: {exc}"}
@@ -786,8 +854,26 @@ def _mark_podcast_failed_from_task(task: dict, error: str) -> None:
 
 
 def _execute_claimed(task: dict, now=None) -> dict:
+    task_id = str(task.get("id") or "")
+    task_type = task.get("type")
+    started = time.monotonic()
+    if task_id:
+        initial_stage = (
+            "transcribing" if task_type == "podcast_transcribe" else "extracting"
+        )
+        try:
+            storage.update_live_stage(
+                task_id,
+                stage=initial_stage,
+                chunk_idx=0,
+                chunk_total=1,
+                elapsed_seconds=0.0,
+                started_at=storage.now_iso(),
+                updated_at=storage.now_iso(),
+            )
+        except Exception as exc:  # noqa: BLE001
+            sys.stderr.write(f"could not initialize live stage: {exc}\n")
     try:
-        task_type = task.get("type")
         if task_type == "article_extract":
             return _process_article_task(task)
         if task_type == "podcast_transcribe":
@@ -795,6 +881,13 @@ def _execute_claimed(task: dict, now=None) -> dict:
         return {"outcome": "permanent", "error": f"unknown task type: {task_type}"}
     except Exception as exc:
         return {"outcome": "transient", "error": f"{type(exc).__name__}: {exc}"}
+    finally:
+        if task_id:
+            try:
+                storage.clear_live_stage(task_id)
+            except Exception as exc:  # noqa: BLE001
+                sys.stderr.write(f"could not clear live stage: {exc}\n")
+        _ = started
 
 
 def _commit_task_result(task: dict, result: dict, summary: dict) -> None:
@@ -928,24 +1021,38 @@ def start_background(stop_event=None) -> threading.Thread:
     exposed as ``thread.stop_event``).
     """
     stop = stop_event if stop_event is not None else threading.Event()
+    _write_worker_status("daemon")
+    heartbeat = threading.Thread(
+        target=_heartbeat_loop,
+        args=(stop, "daemon"),
+        name="marrow-worker-heartbeat",
+        daemon=True,
+    )
+    heartbeat.start()
 
     def loop():
-        while not stop.is_set():
-            try:
-                run_once()
-            except Exception as exc:
+        try:
+            while not stop.is_set():
                 try:
-                    sys.stderr.write(f"backlog worker error: {exc}\n")
-                except Exception:
-                    _ = exc
-            try:
-                interval = max(0.01, float(config.WORKER_POLL_SECONDS))
-            except (TypeError, ValueError):
-                interval = 15.0
-            stop.wait(interval)
+                    run_once()
+                except Exception as exc:
+                    try:
+                        sys.stderr.write(f"backlog worker error: {exc}\n")
+                    except Exception:
+                        _ = exc
+                try:
+                    interval = max(0.01, float(config.WORKER_POLL_SECONDS))
+                except (TypeError, ValueError):
+                    interval = 15.0
+                stop.wait(interval)
+        finally:
+            # Ensure the heartbeat writer has finished before the worker
+            # thread is considered stopped (clean shutdown / temp-dir tests).
+            heartbeat.join(timeout=1.0)
 
     thread = threading.Thread(target=loop, name="marrow-backlog-worker", daemon=True)
     thread.stop_event = stop  # type: ignore[attr-defined]
+    thread.heartbeat_thread = heartbeat  # type: ignore[attr-defined]
     thread.start()
     return thread
 
@@ -956,13 +1063,26 @@ def main(argv=None) -> int:
     parser.add_argument("--loop", action="store_true", help="poll continuously")
     args = parser.parse_args(argv)
     if args.loop:
+        stop = threading.Event()
+        _write_worker_status("cli")
+        heartbeat = threading.Thread(
+            target=_heartbeat_loop,
+            args=(stop, "cli"),
+            name="marrow-worker-heartbeat-cli",
+            daemon=True,
+        )
+        heartbeat.start()
         try:
             while True:
                 run_once()
                 time.sleep(max(0.05, float(config.WORKER_POLL_SECONDS)))
         except KeyboardInterrupt:
+            stop.set()
+            heartbeat.join(timeout=1.0)
             return 0
+    _write_worker_status("cli")
     result = run_once()
+    _write_worker_status("cli")
     print(json.dumps(result, ensure_ascii=False))
     return 0
 

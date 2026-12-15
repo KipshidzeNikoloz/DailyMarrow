@@ -1004,14 +1004,149 @@ def _compute_stats(sections, feed_errors, filtered_count=0):
     }
 
 
-def _lead_ref(sections):
+_FRONT_STATUS_SCORES = {
+    "ok": 300.0,
+    "degraded": 150.0,
+    "pending": 50.0,
+    "paywalled": -1000.0,
+    "blocked": -1000.0,
+}
+_FRONT_STATUS_SCORES_PASS1 = {
+    "ok": 300.0,
+    "degraded": 150.0,
+    "pending": 300.0,
+    "paywalled": -500.0,
+    "blocked": -500.0,
+}
+
+
+def _front_item_status(item):
+    raw_sidecar = item.get("sidecar") if isinstance(item, dict) else None
+    sidecar = raw_sidecar if isinstance(raw_sidecar, dict) else {}
+    return str(sidecar.get("status") or item.get("status") or "pending")
+
+
+def _front_item_ts(item):
+    ts = item.get("ts") if isinstance(item, dict) else 0
+    try:
+        ts_val = float(ts or 0)
+    except (TypeError, ValueError):
+        ts_val = 0.0
+    if ts_val <= 0 and isinstance(item, dict):
+        ts_val = _parse_iso_epoch(item.get("published_at")) or 0.0
+    return ts_val
+
+
+def _front_recency_score(item, now_ts):
+    ts_val = _front_item_ts(item)
+    if ts_val <= 0 or now_ts is None:
+        return 0.0
+    age_hours = max(0.0, (float(now_ts) - ts_val) / 3600.0)
+    if age_hours >= 48.0:
+        return 0.0
+    return (1.0 - (age_hours / 48.0)) * 20.0
+
+
+def _front_desk_rank_map(sections, settings=None):
+    ranks: dict[str, int] = {}
+    if isinstance(settings, dict) and isinstance(settings.get("sections"), list):
+        idx = 0
+        for sec in settings["sections"]:
+            if not isinstance(sec, dict):
+                continue
+            sec_id = str(sec.get("id") or "").strip()
+            if sec_id and sec_id not in ranks:
+                ranks[sec_id] = idx
+                idx += 1
+    for fallback_idx, sec in enumerate(sections or []):
+        if not isinstance(sec, dict):
+            continue
+        sec_id = str(sec.get("id") or "").strip()
+        if sec_id and sec_id not in ranks:
+            ranks[sec_id] = fallback_idx
+    return ranks
+
+
+def _score_front_item(item, desk_rank, now_ts, pass_number=2):
+    status = _front_item_status(item)
+    table = _FRONT_STATUS_SCORES_PASS1 if pass_number == 1 else _FRONT_STATUS_SCORES
+    score = float(table.get(status, 50.0))
+    try:
+        rank = max(0, int(desk_rank))
+    except (TypeError, ValueError):
+        rank = 0
+    score += 100.0 / float(rank + 1)
+    if item.get("image_url"):
+        score += 10.0
+    score += _front_recency_score(item, now_ts)
+    return score
+
+
+def _iter_front_articles(sections, settings=None, now_ts=None, pass_number=2):
+    if now_ts is None:
+        now_ts = time.time()
+    rank_map = _front_desk_rank_map(sections, settings)
+    out = []
     for si, sec in enumerate(sections or []):
+        if not isinstance(sec, dict):
+            continue
         if sec.get("kind") in ("podcasts", "podcast"):
             continue
+        sec_id = str(sec.get("id") or "").strip() or f"section-{si}"
+        desk_rank = rank_map.get(sec_id, si)
         for ii, item in enumerate(sec.get("items") or []):
-            if isinstance(item, dict) and item.get("kind") == "article":
-                return {"$ref": f"#/sections/{si}/items/{ii}"}
-    return None
+            if not isinstance(item, dict) or item.get("kind") != "article":
+                continue
+            score = _score_front_item(item, desk_rank, now_ts, pass_number)
+            out.append({
+                "score": score,
+                "si": si,
+                "ii": ii,
+                "sec_id": sec_id,
+                "item": item,
+            })
+    out.sort(key=lambda row: (-row["score"], row["si"], row["ii"]))
+    return out
+
+
+def _front_layout(sections, settings=None, now_ts=None):
+    """Return deterministic lead + up-to-two distinct-desk secondaries."""
+    ranked = _iter_front_articles(sections, settings, now_ts, pass_number=2)
+    if not ranked:
+        return {"lead_story": None, "secondaries": []}
+    readable = [
+        row for row in ranked
+        if _front_item_status(row["item"]) not in ("paywalled", "blocked")
+    ]
+    pool = readable or ranked
+    lead = pool[0]
+    lead_ref = {"$ref": f"#/sections/{lead['si']}/items/{lead['ii']}"}
+    secondaries = []
+    used_desks = {lead["sec_id"]}
+    for row in pool[1:]:
+        if row["sec_id"] in used_desks:
+            continue
+        used_desks.add(row["sec_id"])
+        secondaries.append({"$ref": f"#/sections/{row['si']}/items/{row['ii']}"})
+        if len(secondaries) >= 2:
+            break
+    return {"lead_story": lead_ref, "secondaries": secondaries}
+
+
+def _lead_ref(sections, settings=None, now_ts=None):
+    return _front_layout(sections, settings=settings, now_ts=now_ts)["lead_story"]
+
+
+def _apply_front_layout(edition, settings=None, now_ts=None):
+    layout = _front_layout(
+        edition.get("sections") if isinstance(edition, dict) else [],
+        settings=settings,
+        now_ts=now_ts,
+    )
+    if isinstance(edition, dict):
+        edition["lead_story"] = layout["lead_story"]
+        edition["front_layout"] = {"secondaries": layout["secondaries"]}
+    return layout
 
 
 def _normalize_podcast_cards(cards):
@@ -1175,7 +1310,12 @@ def _refresh_user_internal(user_id, sections=None, feed_cache=None):
                 return True
         return False
 
+    _desk_rank_map = _front_desk_rank_map(sections_out)
+
     def _sort_candidates(items):
+        # Pass 1: score candidates without penalising uncached pending items
+        # against already-cached ones, while preserving top-per-section
+        # fairness for the extraction budget.
         pos = {}
         for si, sec in enumerate(sections_out):
             for ii, entry in enumerate(sec.get("items") or []):
@@ -1183,25 +1323,33 @@ def _refresh_user_internal(user_id, sections=None, feed_cache=None):
         curated_base = len(sections_out)
         for ci, entry in enumerate(curated_items):
             pos[id(entry)] = (curated_base + ci, 0)
-        tops = []
-        for sec in sections_out:
-            for entry in sec.get("items") or []:
-                if isinstance(entry, dict) and entry.get("kind") == "article":
-                    tops.append(entry)
-                    break
-        lead_id = id(tops[0]) if tops else None
 
-        def priority(entry):
+        by_section: dict[int, list[dict]] = {}
+        for entry in items:
             si, ii = pos.get(id(entry), (999, 999))
-            if si >= curated_base:
-                return (3, si, ii)
-            if id(entry) == lead_id:
-                return (0, 0, 0)
-            if ii == 0:
-                return (1, si, 0)
-            return (2, ii, si)
+            sec_id = ""
+            if si < len(sections_out):
+                sec_id = str(sections_out[si].get("id") or "").strip()
+            rank = _desk_rank_map.get(sec_id, si)
+            score = _score_front_item(entry, rank, now_ts, pass_number=1)
+            by_section.setdefault(si, []).append({
+                "item": entry, "si": si, "ii": ii, "score": score,
+            })
 
-        items.sort(key=priority)
+        top_rows = []
+        rest_rows = []
+        for si in sorted(by_section):
+            rows = sorted(
+                by_section[si], key=lambda r: (-r["score"], r["ii"])
+            )
+            top_rows.append(rows[0])
+            rest_rows.extend(rows[1:])
+        top_rows.sort(key=lambda r: (r["si"] >= curated_base, r["si"], r["ii"]))
+        rest_rows.sort(
+            key=lambda r: (r["si"] >= curated_base, -r["score"], r["si"], r["ii"])
+        )
+        ordered = [row["item"] for row in top_rows + rest_rows]
+        items[:] = ordered
 
     # Cache-check every active article, then extract uncached reader-safe
     # candidates by priority.
@@ -1448,7 +1596,7 @@ def _refresh_user_internal(user_id, sections=None, feed_cache=None):
             sections_out.append(podcast_section)
 
     stats = _compute_stats(sections_out, feed_errors, filtered_count)
-    lead_story = _lead_ref(sections_out)
+    layout = _front_layout(sections_out, settings=settings, now_ts=time.time())
     finish_local = _user_datetime(settings, now_utc)
     generated_at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     edition = {
@@ -1457,7 +1605,8 @@ def _refresh_user_internal(user_id, sections=None, feed_cache=None):
         "generated_at": generated_at,
         "user_id": user_id,
         "stats": stats,
-        "lead_story": lead_story,
+        "lead_story": layout["lead_story"],
+        "front_layout": {"secondaries": layout["secondaries"]},
         "sections": sections_out,
         "feed_errors": feed_errors,
         "generated": finish_local.isoformat(),
@@ -1472,26 +1621,28 @@ def _refresh_user_internal(user_id, sections=None, feed_cache=None):
         stored_edition.update(edition)
         save_edition()
 
-    state = storage.load_user_state(user_id)
-    raw_health = state.get("feed_health")
-    prev_health = raw_health if isinstance(raw_health, dict) else {}
-    new_health: dict = {str(k): v for k, v in prev_health.items()}
-    for url, h in health_updates.items():
-        rec_raw = new_health.get(url)
-        rec: dict = dict(rec_raw) if isinstance(rec_raw, dict) else {}
-        rec["ok"] = bool(h["ok"])
-        rec["error"] = h["error"]
-        rec["last_checked_at"] = generated_at
-        if h["ok"]:
-            rec["last_success_at"] = generated_at
-        new_health[url] = rec
-    state.update({
-        "last_fetch": generated_at,
-        "last_edition_id": generated_at,
-        "feed_health": new_health,
-        "last_stats": stats,
-    })
-    storage.save_user_state(user_id, state)
+    with storage.locked_json(storage.user_state_path(user_id), {}) as (state, save_state):
+        raw_health = state.get("feed_health")
+        prev_health = raw_health if isinstance(raw_health, dict) else {}
+        new_health: dict = {str(k): v for k, v in prev_health.items()}
+        for url, h in health_updates.items():
+            rec_raw = new_health.get(url)
+            rec: dict = dict(rec_raw) if isinstance(rec_raw, dict) else {}
+            rec["ok"] = bool(h["ok"])
+            rec["error"] = h["error"]
+            rec["last_checked_at"] = generated_at
+            if h["ok"]:
+                rec["last_success_at"] = generated_at
+            new_health[url] = rec
+        if "read_urls" in state:
+            state["read_urls"] = storage.sanitize_read_urls(state.get("read_urls") or [])
+        state.update({
+            "last_fetch": generated_at,
+            "last_edition_id": generated_at,
+            "feed_health": new_health,
+            "last_stats": stats,
+        })
+        save_state()
     return edition
 
 
@@ -1512,6 +1663,7 @@ def _minimal_edition(user_id, error):
         "user_id": user_id,
         "stats": stats,
         "lead_story": None,
+        "front_layout": {"secondaries": []},
         "sections": [],
         "feed_errors": feed_errors,
         "generated": now_local.isoformat(),
