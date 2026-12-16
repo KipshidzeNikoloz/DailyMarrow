@@ -50,6 +50,7 @@ import backup  # noqa: E402
 import config  # noqa: E402
 import diversions  # noqa: E402
 import extractor  # noqa: E402
+import feed_discover  # noqa: E402
 import login_throttle  # noqa: E402
 import news_fetch  # noqa: E402
 import observability  # noqa: E402
@@ -185,6 +186,7 @@ _refresh_limit_state: dict[str, object] = {"limit": None, "limiter": None}
 _resummarize_limit_state: dict[str, object] = {"limit": None, "limiter": None}
 _login_limit_state: dict[str, object] = {"limit": None, "limiter": None}
 _abs_limit_state: dict[str, object] = {"limit": None, "limiter": None}
+_discover_limit_state: dict[str, object] = {"limit": None, "limiter": None}
 _limit_lock = threading.Lock()
 _login_gate = threading.Lock()
 _login_slots = threading.BoundedSemaphore(4)
@@ -230,6 +232,10 @@ def _abs_test_limiter():
     return _limiter_for(_abs_limit_state, 10)
 
 
+def _discover_limiter():
+    return _limiter_for(_discover_limit_state, 20)
+
+
 _refresh_lock = threading.Lock()
 _refresh_states: dict[str, dict] = {}
 
@@ -266,6 +272,7 @@ def reset_runtime_state() -> None:
         _refresh_limit_state.update(limit=None, limiter=None)
         _login_limit_state.update(limit=None, limiter=None)
         _abs_limit_state.update(limit=None, limiter=None)
+        _discover_limit_state.update(limit=None, limiter=None)
     with _refresh_lock:
         _refresh_states.clear()
     with _weather_lock:
@@ -2865,6 +2872,33 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path.startswith("/api/podcast/") and path.endswith("/resummarize"):
             raw_sid = path[len("/api/podcast/") : -len("/resummarize")]
             self._handle_podcast_resummarize(session, raw_sid)
+            return
+        if path == "/api/feeds/discover":
+            if not _discover_limiter().allow(uid):
+                self._json({
+                    "ok": False,
+                    "error": "Too many feed discovery requests. Wait a moment and try again.",
+                }, 429)
+                return
+            raw_url = str(payload.get("url") or payload.get("site_url") or "").strip()
+            if not raw_url:
+                self._json({"ok": False, "error": "A page URL is required."}, 400)
+                return
+            try:
+                found = feed_discover.discover_feeds(raw_url)
+            except ValueError as exc:
+                self._json({"ok": False, "error": str(exc)}, 400)
+                return
+            except security.UnsafeURLError:
+                self._json({"ok": False, "error": "That URL cannot be fetched."}, 400)
+                return
+            except security.ContentTooLarge:
+                self._json({"ok": False, "error": "That page is too large to scan for feeds."}, 400)
+                return
+            except security.FetchError:
+                self._json({"ok": False, "error": "Could not reach that site to look for feeds."}, 502)
+                return
+            self._json({"ok": True, **found})
             return
         if path == "/api/tasks/bulk":
             if not self._require_admin(session):

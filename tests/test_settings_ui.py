@@ -102,6 +102,18 @@ class SettingsUIStructureTests(unittest.TestCase):
         self.assertIn("block_remote_images", self.js)
         self.assertIn("state.blockRemoteImages", self.js)
 
+    def test_feed_discovery_controls(self):
+        for control in ('id="discoverFeedBtn"', 'id="discoverResults"', 'id="discoverMsg"',
+                        "Find feeds on this page"):
+            self.assertIn(control, self.html, control)
+        for token in ("/api/feeds/discover", "discoverFeeds", "discoverFeedBtn"):
+            self.assertIn(token, self.js, token)
+        self.assertIn(".feed select{padding:.45rem .5rem;font-size:.88rem}\n.discover-row{", self.html)
+        self.assertLess(
+            self.html.index(".feed-discover-results{"),
+            self.html.index("@media (max-width:760px){\n  .add-form{"),
+        )
+
     def test_sources_search_filter_and_collapsible_desks(self):
         self.assertIn('placeholder="Source name (optional)"', self.html)
         self.assertIn("Failed last print", self.html)

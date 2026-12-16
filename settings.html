@@ -304,6 +304,8 @@ body.dragging{user-select:none;cursor:grabbing}
 .add-form #addNewWrap{grid-column:3}
 .add-form #addNewWrap:not([hidden]) ~ .add-go{grid-column:4;grid-row:2}
 .feed select{padding:.45rem .5rem;font-size:.88rem}
+.discover-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
+.feed-discover-results{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 @media (max-width:760px){
   .add-form{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
   .add-form .add-url{grid-column:1 / -1}
@@ -628,7 +630,12 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
         <div class="add-go"><button class="button small" type="submit">Add feed</button></div>
       </form>
       <p class="msg" id="addMsg" role="status"></p>
-      <p class="note">Add as many as you like, up to 1,000 feeds in 100 categories. New feeds and categories start switched on; untick them on the Front Page &amp; Feeds tab.</p>
+      <div class="discover-row">
+        <button class="button ghost small" type="button" id="discoverFeedBtn">Find feeds on this page</button>
+        <span class="msg" id="discoverMsg" role="status"></span>
+      </div>
+      <div class="feed-discover-results" id="discoverResults" role="group" aria-label="Discovered feeds" hidden></div>
+      <p class="note">Paste a site page address above and choose Find feeds to look for RSS/Atom links, or paste a feed address directly. Add as many as you like, up to 1,000 feeds in 100 categories. New feeds and categories start switched on; untick them on the Front Page &amp; Feeds tab.</p>
     </section>
 
     <section class="block" aria-labelledby="hDesks">
@@ -2260,6 +2267,53 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     $('addNewWrap').hidden = $('addCat').value !== 'new';
     if ($('addCat').value === 'new') $('addNew').focus();
   });
+  function discoverFeeds(){
+    var m = $('discoverMsg'), results = $('discoverResults'), btn = $('discoverFeedBtn');
+    if (!m || !results || !btn) return;
+    m.className = 'msg'; m.textContent = '';
+    results.innerHTML = ''; results.hidden = true;
+    var raw = $('addUrl').value.trim(), u = null;
+    try { u = new URL(raw); } catch (err) {}
+    if (!u || (u.protocol !== 'http:' && u.protocol !== 'https:')) {
+      m.textContent = 'Enter the site page\u2019s full address, starting with http:// or https://.';
+      $('addUrl').focus();
+      return;
+    }
+    btn.disabled = true; m.textContent = 'Looking for feeds\u2026';
+    api('/api/feeds/discover', {url:raw}).then(function(d){
+      btn.disabled = false;
+      if (d._status === 401) return;
+      if (d._status >= 400 || d.ok === false) {
+        m.textContent = errText(d, 'Could not look for feeds on that page.');
+        return;
+      }
+      var feeds = (Array.isArray(d.feeds) ? d.feeds : []).slice(0, 20);
+      if (!feeds.length) {
+        m.textContent = 'No RSS or Atom link found on that page. Paste the feed address directly.';
+        return;
+      }
+      m.className = 'msg ok';
+      m.textContent = 'Found ' + feeds.length + ' feed' + (feeds.length === 1 ? '' : 's') + '. Choose one to fill the form.';
+      results.hidden = false;
+      feeds.forEach(function(f){
+        var label = f.title ? (f.title + ' — ' + f.url) : f.url;
+        var choice = el('button', {'class':'chip', type:'button', title:f.url,
+          on:{click:function(){
+            $('addUrl').value = f.url || '';
+            if (f.title && !$('addName').value.trim()) $('addName').value = String(f.title).slice(0, 80);
+            results.hidden = true;
+            m.className = 'msg'; m.textContent = 'Feed address filled. Choose a category and press Add feed.';
+            $('addCat').focus();
+          }}}, [document.createTextNode(label)]);
+        results.appendChild(choice);
+      });
+    }).catch(function(){
+      btn.disabled = false;
+      m.textContent = 'Could not look for feeds on that page.';
+    });
+  }
+  $('discoverFeedBtn').addEventListener('click', discoverFeeds);
+
   $('addForm').addEventListener('submit', function(e){
     e.preventDefault();
     var m = $('addMsg'); m.className = 'msg'; m.textContent = '';
