@@ -107,13 +107,20 @@ def _worker_check(now: float) -> dict:
     hb = status.get("last_heartbeat_at") if isinstance(status, dict) else None
     hb_epoch = storage._parse_iso_epoch(hb)
     age = round(max(0.0, now - hb_epoch), 1) if hb_epoch is not None else None
-    ok = bool(isinstance(status, dict) and status and age is not None and age <= WORKER_HEARTBEAT_STALE_SECONDS)
+    mode = status.get("mode") if isinstance(status, dict) else None
+    ok = bool(
+        isinstance(status, dict)
+        and status
+        and mode != "stopped"
+        and age is not None
+        and age <= WORKER_HEARTBEAT_STALE_SECONDS
+    )
     return {
         "ok": ok,
         "present": bool(status),
         "age_seconds": age,
         "stale_after_seconds": WORKER_HEARTBEAT_STALE_SECONDS,
-        "mode": status.get("mode") if isinstance(status, dict) else None,
+        "mode": mode,
     }
 
 

@@ -1110,6 +1110,7 @@ def start_background(stop_event=None) -> threading.Thread:
             # Ensure the heartbeat writer has finished before the worker
             # thread is considered stopped (clean shutdown / temp-dir tests).
             heartbeat.join(timeout=1.0)
+            _write_worker_status("stopped")
 
     thread = threading.Thread(target=loop, name="marrow-backlog-worker", daemon=True)
     thread.stop_event = stop  # type: ignore[attr-defined]
