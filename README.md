@@ -22,10 +22,19 @@ Audiobookshelf connection.
   fairly across sources so one outlet never dominates the page.
 - **A clean reader.** Open a story to read its full text in a distraction-free view, with ads,
   navigation and paywall clutter removed. If a publisher blocks access, the card falls back to the
-  feed summary with a link to the original.
+  feed summary with a link to the original. Bookmark stories, keep private notes and export your
+  saved list as JSON or Markdown.
 - **Podcasts alongside the news.** Connect an Audiobookshelf server to see recent podcast episodes
-  with an executive summary, key moments and a searchable, timestamped transcript. Episodes link
-  straight back to Audiobookshelf.
+  with an executive summary, key moments and a searchable, timestamped transcript. Play episodes in
+  the built-in audio player, jump straight to transcript timestamps and search episode titles,
+  summaries and transcripts alongside your articles. Episodes also link back to Audiobookshelf.
+- **Your feeds, your rules.** Discover RSS/Atom links from a site address, see per-feed health and
+  conditional-fetch caching, and set keyword include/exclude rules or mute a feed entirely.
+- **Library tools.** Saved and archived stories support tags, filters and sorting; the archive has
+  a guarded clear action, and Settings shows stored story counts.
+- **Installable and offline-friendly.** Install Daily Marrow+ as a PWA; the service worker caches
+  the app shell and bounded authenticated reading responses so recently loaded editions and stories
+  remain readable offline. Logging out clears cached account data.
 - **Separate accounts.** Everyone signs in to their own edition with their own feed list, section
   order, weather location and Audiobookshelf connection. Administrators can add or remove accounts.
 - **Weather and diversions.** A forecast row for your chosen town, plus the comic, puzzles and other
@@ -79,7 +88,8 @@ previous image if needed.
 ### Backup and restore
 
 The whole server data folder (`NEWS_DIR`, usually `./data`) can be archived with the stdlib backup
-tool. Stop the server first if you want a completely consistent snapshot:
+tool. Stop the server first if you want a completely consistent snapshot. Derived caches such as
+`search.db` and `feed_cache/` are left out of archives:
 
 ```bash
 python3 backup.py create ./dailymarrow-backup.tar.gz
@@ -90,6 +100,10 @@ Admins can also download a full archive from `GET /api/admin/backup` (requires a
 admin session). A restore keeps the previous data folder as a sibling
 `<name>.pre-restore-<timestamp>.tar.gz`. Lock files, temporary files and the rebuildable
 `search.db` search index are excluded from archives.
+
+Podcast audio plays directly from the read-only podcast mount through an authorized Range-capable
+stream endpoint, so no separate audio server or copy is needed. Article notes/bookmarks live in
+`users/<uid>/notes.json`; tags live on saved/archive entries.
 
 For operations, `GET /healthz` is a liveness probe and `GET /readyz` checks the worker heartbeat,
 writable data folder, free disk space (see `READINESS_MIN_FREE_MB`), backlog and search index.
@@ -180,8 +194,10 @@ Most people only need the settings in `.env.example`. The essentials are:
 
 The remaining optional tuning settings are documented in `.env.example`. Readers can also enable
 **Block remote article images** in Settings to stop article thumbnails and reader images loading
-from publishers, and administrators can review/revoke account sessions, inspect login throttles
-and download backup archives from the web UI.
+from publishers, configure keyword include/exclude and muted-feed rules, and manage private
+bookmarks/notes. Administrators can review/revoke account sessions, inspect login throttles, use
+Press Queue type/user filters and bulk retry/dismiss actions, and download backup archives from the
+web UI.
 
 ## License
 
