@@ -314,6 +314,10 @@ def _edition_view(uid: str) -> dict:
         view["read_urls"] = storage.load_read_urls(uid)
     except Exception:
         view["read_urls"] = []
+    settings = storage.load_user_settings(uid)
+    view["block_remote_images"] = bool(
+        settings.get("block_remote_images") if isinstance(settings, dict) else False
+    )
     return view
 
 
@@ -843,6 +847,9 @@ def _settings_view(
         ),
         "require_full_text": settings_io._bool_setting(
             data.get("require_full_text"), True
+        ),
+        "block_remote_images": settings_io._bool_setting(
+            data.get("block_remote_images"), False
         ),
         "feed_errors": feed_errors,
         "feed_error_list": raw_feed_errors,
@@ -3484,6 +3491,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         for key, label in (
             ("hide_unreadable_articles", "Hide unreadable articles"),
             ("require_full_text", "Require full text"),
+            ("block_remote_images", "Block remote article images"),
         ):
             if key in payload:
                 value = payload.get(key)

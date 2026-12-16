@@ -2154,6 +2154,30 @@ class TasksSummaryTests(ServerTestCase):
         self.assertGreater(item["elapsed_seconds"], 1.0)
 
 
+class RemoteImageBlockingTests(ServerTestCase):
+    def test_block_remote_images_setting_roundtrip_and_edition_flag(self):
+        cookie, csrf = self.login(ADMIN, ADMIN_PW)
+        r = self.request("GET", "/api/edition", cookie=cookie)
+        self.assertEqual(r.status, 200)
+        self.assertFalse(r.json["block_remote_images"])
+        r = self.request("POST", "/api/settings", {"block_remote_images": True},
+                         cookie=cookie, csrf=csrf)
+        self.assertEqual(r.status, 200, r.body[:300])
+        self.assertTrue(r.json["block_remote_images"])
+        r = self.request("GET", "/api/settings", cookie=cookie)
+        self.assertTrue(r.json["block_remote_images"])
+        r = self.request("GET", "/api/edition", cookie=cookie)
+        self.assertTrue(r.json["block_remote_images"])
+        r = self.request("POST", "/api/settings", {"block_remote_images": "yes"},
+                         cookie=cookie, csrf=csrf)
+        self.assertEqual(r.status, 400)
+        self.assertIn("Block remote article images", r.body.decode("utf-8"))
+        r = self.request("POST", "/api/settings", {"block_remote_images": False},
+                         cookie=cookie, csrf=csrf)
+        self.assertEqual(r.status, 200)
+        self.assertFalse(r.json["block_remote_images"])
+
+
 class BackupApiTests(ServerTestCase):
     def test_admin_backup_download_and_authorization(self):
         import io

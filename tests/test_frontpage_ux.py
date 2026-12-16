@@ -39,6 +39,21 @@ class FrontPageUxTests(unittest.TestCase):
         self.assertLess(INDEX.index('class="dateline"'), INDEX.index('id="edBar"'))
         self.assertLess(INDEX.index('id="edBar"'), INDEX.index('<section class="wx" id="wx"'))
 
+    def test_block_remote_images_preference_guards_rendering(self):
+        self.assertIn("var BLOCK_REMOTE_IMAGES = false;", INDEX)
+        self.assertIn("BLOCK_REMOTE_IMAGES = !!ed.block_remote_images;", INDEX)
+        pic_fn = block("function pic(", "function lead(")
+        self.assertIn("!BLOCK_REMOTE_IMAGES", pic_fn)
+        thumb_fn = block("function thumbHtml(", "function wireThumbFallbacks(")
+        self.assertIn("BLOCK_REMOTE_IMAGES ? '' : safeHttp", thumb_fn)
+        san_fn = block("function sanitizeArticleHtml(", "function textToParagraphs(")
+        self.assertIn("BLOCK_REMOTE_IMAGES", san_fn)
+        self.assertIn("ch.parentNode.removeChild(ch)", san_fn)
+        for fn_name in ("function lead(", "function leadHtml("):
+            fn = block(fn_name, "\n  function ")
+            self.assertIn("var noImg = !it.image || BLOCK_REMOTE_IMAGES;", fn)
+            self.assertIn("var cap = noImg ? ''", fn)
+
     def test_dateline_unread_print_refresh_and_hide_gated(self):
         self.assertIn('id="unreadCount"', INDEX)
         self.assertIn('data-unread-count>0</strong> unread', INDEX)
