@@ -807,17 +807,36 @@ def has_system_secret(field: str) -> bool:
     return load_system_secret(field) is not None
 
 
+def abs_token_env_name(user_id: str) -> str:
+    rec = get_user(user_id)
+    username = str(rec.get("username") if rec else user_id) or user_id
+    return "ABS_TOKEN_" + re.sub(r"[^A-Za-z0-9_]", "_", username).upper()
+
+
+def abs_token_env_allowed(user_id: str, env_name: str) -> bool:
+    """Only admins may reference an arbitrary token environment variable."""
+    name = str(env_name or "").strip()
+    if not name or not _ENV_NAME_RE.fullmatch(name):
+        return False
+    if name == abs_token_env_name(user_id):
+        return True
+    rec = get_user(user_id) or {}
+    return rec.get("role") == "admin"
+
+
 def has_abs_token_configured(user_id: str, settings: dict | None = None) -> bool:
     """Cheap existence check used by settings views (never decrypts the vault)."""
     if settings is None:
         settings = storage.load_user_settings(user_id)
     settings = settings if isinstance(settings, dict) else {}
     env_name = str(settings.get("abs_token_env") or "").strip()
-    if env_name and _ENV_NAME_RE.fullmatch(env_name) and os.environ.get(env_name, ""):
+    if (
+        env_name
+        and abs_token_env_allowed(user_id, env_name)
+        and os.environ.get(env_name, "")
+    ):
         return True
-    rec = get_user(user_id)
-    username = str(rec.get("username") if rec else user_id) or user_id
-    var_name = "ABS_TOKEN_" + re.sub(r"[^A-Za-z0-9_]", "_", username).upper()
+    var_name = abs_token_env_name(user_id)
     if os.environ.get(var_name, ""):
         return True
     if config.ABS_ALLOW_SHARED_DEFAULT_TOKEN and config.ABS_TOKEN:
@@ -846,13 +865,11 @@ def resolve_user_abs_token(user_id: str, settings: dict | None = None) -> str | 
         settings = storage.load_user_settings(user_id)
     settings = settings if isinstance(settings, dict) else {}
     env_name = str(settings.get("abs_token_env") or "").strip()
-    if env_name and _ENV_NAME_RE.fullmatch(env_name):
+    if env_name and abs_token_env_allowed(user_id, env_name):
         value = os.environ.get(env_name, "")
         if value:
             return value
-    rec = get_user(user_id)
-    username = str(rec.get("username") if rec else user_id) or user_id
-    var_name = "ABS_TOKEN_" + re.sub(r"[^A-Za-z0-9_]", "_", username).upper()
+    var_name = abs_token_env_name(user_id)
     value = os.environ.get(var_name, "")
     if value:
         return value

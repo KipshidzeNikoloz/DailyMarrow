@@ -526,7 +526,7 @@ class SecretVaultTest(_AuthTestCase):
 class AbsTokenResolutionTest(_AuthTestCase):
     def test_resolve_precedence_and_settings_never_contain_secret(self):
         self.enable_vault("vault-key")
-        uid = auth.create_user("alice", "alice-password")
+        uid = auth.create_user("alice", "alice-password", role="admin")
         settings = {
             "abs_url": "http://abs.local:80",
             "abs_token_env": "ABS_TOKEN_CUSTOM",
@@ -601,6 +601,20 @@ class AbsTokenResolutionTest(_AuthTestCase):
             self.assertNotIn(secret_value, raw)
         self.assertEqual(auth.resolve_user_abs_token(uid, dict(settings)), None)
         self.assertEqual(stored, settings)
+
+    def test_non_admin_cannot_reference_another_accounts_token_env(self):
+        uid = auth.create_user("bob", "bob-password", role="user")
+        self.set_env("ABS_TOKEN_ADMIN", "admin-secret-token")
+        storage.save_user_settings(uid, {"abs_token_env": "ABS_TOKEN_ADMIN"})
+        self.assertFalse(auth.abs_token_env_allowed(uid, "ABS_TOKEN_ADMIN"))
+        self.assertTrue(auth.abs_token_env_allowed(uid, "ABS_TOKEN_BOB"))
+        self.assertIsNone(auth.resolve_user_abs_token(uid))
+        self.assertFalse(auth.has_abs_token_configured(uid))
+
+        # The account's own conventional variable still works.
+        self.set_env("ABS_TOKEN_BOB", "bob-secret-token")
+        self.assertEqual(auth.resolve_user_abs_token(uid), "bob-secret-token")
+        self.assertTrue(auth.has_abs_token_configured(uid))
 
     def test_username_env_var_normalization(self):
         uid = auth.create_user("alice.smith-1", "alice-password")

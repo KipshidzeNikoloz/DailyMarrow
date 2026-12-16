@@ -858,6 +858,21 @@ class SettingsTests(ServerTestCase):
         self.assertEqual(r.status, 400)
         self.assertIn("true or false", json.dumps(r.json))
 
+    def test_non_admin_cannot_save_or_test_another_users_abs_token_env(self):
+        user_cookie, user_csrf = self.login(USER, USER_PW)
+        r = self.request(
+            "POST", "/api/settings",
+            {"abs_token_env": "ABS_TOKEN_ALICE"},
+            cookie=user_cookie, csrf=user_csrf,
+        )
+        self.assertEqual(r.status, 400, r.body[:300])
+        r = self.request(
+            "POST", "/api/abs/test",
+            {"abs_url": "http://abs.local:8080", "abs_token_env": "ABS_TOKEN_ALICE"},
+            cookie=user_cookie, csrf=user_csrf,
+        )
+        self.assertEqual(r.status, 403, r.body[:300])
+
     def test_change_password(self):
         cookie, csrf = self.login(ADMIN, ADMIN_PW)
         r = self.request(
