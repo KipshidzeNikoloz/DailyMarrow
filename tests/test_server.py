@@ -1892,3 +1892,24 @@ class SkippedTaskTests(ServerTestCase):
         self.assertNotIn(tid, [t["id"] for t in data["tasks"]])
 
 
+
+
+class BackupApiTests(ServerTestCase):
+    def test_admin_backup_download_and_authorization(self):
+        import io
+        import tarfile
+
+        user_cookie, _ = self.login(USER, USER_PW)
+        r = self.request("GET", "/api/admin/backup", cookie=user_cookie)
+        self.assertEqual(r.status, 403)
+        r = self.request("GET", "/api/admin/backup")
+        self.assertEqual(r.status, 401)
+        cookie, _ = self.login(ADMIN, ADMIN_PW)
+        r = self.request("GET", "/api/admin/backup", cookie=cookie)
+        self.assertEqual(r.status, 200, r.body[:200])
+        self.assertEqual(r.header("Content-Type"), "application/gzip")
+        self.assertIn("daily-marrow-backup-", r.header("Content-Disposition"))
+        with tarfile.open(fileobj=io.BytesIO(r.body), mode="r:gz") as tf:
+            names = tf.getnames()
+        self.assertIn("users.json", names)
+        self.assertNotIn("search.db", names)

@@ -27,6 +27,7 @@ import signal
 import socket
 import socketserver
 import sys
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -44,6 +45,7 @@ if str(APP_DIR) not in sys.path:
 import asr_client  # noqa: E402
 import auth  # noqa: E402
 import backlog_worker  # noqa: E402
+import backup  # noqa: E402
 import config  # noqa: E402
 import diversions  # noqa: E402
 import extractor  # noqa: E402
@@ -1953,6 +1955,29 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if data:
             self.wfile.write(data)
 
+    def _send_stream(self, stream, ctype, size, *, filename="", headers=None):
+        hdrs = dict(headers or {})
+        cache_ctrl = hdrs.pop("Cache-Control", "no-cache")
+        try:
+            secure_request = bool(config.COOKIE_SECURE) or bool(self._via_https())
+        except Exception:
+            secure_request = bool(config.COOKIE_SECURE)
+        if secure_request and "Strict-Transport-Security" not in hdrs:
+            hdrs["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+        self._maybe_linger_for_unread()
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(int(size)))
+        self.send_header("Cache-Control", cache_ctrl)
+        if filename:
+            self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
+        for k, v in {**BASE_HEADERS, **hdrs}.items():
+            self.send_header(k, v)
+        if self.close_connection:
+            self.send_header("Connection", "close")
+        self.end_headers()
+        shutil.copyfileobj(stream, self.wfile, 64 * 1024)
+
     def _json(self, payload, status=200, headers=None):
         self._send(
             json.dumps(payload, default=str),
@@ -2422,6 +2447,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if qs.get(key):
                     draft[key] = qs[key][-1]
             self._json(_discover_ai_models(draft))
+            return
+        if path == "/api/admin/backup":
+            if not self._require_admin(session):
+                return
+            self._handle_backup_download()
             return
         if path == "/api/diagnostics":
             if not self._require_admin(session):
@@ -3335,6 +3365,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self._json(result)
 
     # ---- Integration diagnostics --------------------------------------
+
+    def _handle_backup_download(self):
+        try:
+            with tempfile.TemporaryFile() as fh:
+                backup.write_archive(fh, root=storage.news_dir())
+                size = fh.tell()
+                fh.seek(0)
+                stamp = time.strftime("%Y-%m-%d-%H%M%S")
+                self._send_stream(
+                    fh,
+                    "application/gzip",
+                    size,
+                    filename=f"daily-marrow-backup-{stamp}.tar.gz",
+                )
+        except Exception as exc:  # noqa: BLE001
+            sys.stderr.write(f"backup download failed: {exc}\n")
+            self._json({"ok": False, "error": "Could not create backup archive."}, 500)
 
     def _diagnostics_payload(self, session: dict) -> dict:
         uid = session["uid"]
