@@ -806,6 +806,19 @@ a.quiet-note:hover{color:var(--ink);border-color:var(--ink)}
 .story-row .story-summary{font:1rem/1.5 var(--serif);color:var(--ink-2);margin:0 0 4px;overflow-wrap:anywhere}
 .story-row.read h3 a{font-weight:400;color:var(--ink-2)}
 .story-row .story-meta{display:flex;gap:6px 10px;align-items:center;flex-wrap:wrap;font:500 11px/1.3 var(--sans);color:var(--ink-3)}
+/* ── Saved, Archive and Search views ── */
+.lib-tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin:0 0 16px}
+.lib-tools form{display:flex;flex:1 1 22rem;gap:8px;min-width:0;margin:0}
+.lib-tools input[type=search]{flex:1 1 auto;min-width:0;font:400 .95rem/1.3 var(--sans);color:var(--ink);background:var(--bg-2);border:1px solid var(--rule);border-radius:8px;padding:.55rem .65rem}
+.lib-tools input[type=search]:focus{border-color:var(--accent)}
+.lib-scope{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.lib-scope .chip{border:1px solid var(--rule);border-radius:999px;padding:5px 10px;font:600 .7rem/1 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2);background:transparent;cursor:pointer}
+.lib-scope .chip[aria-pressed="true"]{border-color:var(--accent);color:var(--ink);background:var(--accent-soft)}
+.save-btn{border:1px solid var(--rule);border-radius:999px;padding:2px 8px;background:transparent;color:var(--ink-2);font:600 .66rem/1.4 var(--sans);letter-spacing:.06em;text-transform:uppercase;cursor:pointer}
+.save-btn:hover,.save-btn[aria-pressed="true"]{border-color:var(--accent);color:var(--ink)}
+.save-btn[aria-pressed="true"]{background:var(--accent-soft)}
+.search-snippet{color:var(--ink-2);overflow-wrap:anywhere}
+.lib-more{display:flex;justify-content:center;margin:18px 0 6px}
 .watch-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
 .watch-card{border-top:2px solid var(--ink);padding-top:12px;min-width:0;display:grid;gap:8px;align-content:start}
 .watch-card h3{font:600 1.25rem/1.2 var(--display);margin:0}
@@ -968,6 +981,7 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
         <span class="rd-count" id="rdCount" aria-live="polite"></span>
       </div>
       <div class="rd-bar-right">
+        <button class="rd-ctl" id="rdSave" type="button" aria-label="Save for later" aria-pressed="false" hidden>Save</button>
         <button class="rd-ctl rd-font" id="rdFont" type="button" aria-label="Toggle reading font" aria-pressed="false">Serif</button>
         <button class="rd-ctl" id="rdSmaller" type="button" aria-label="Decrease text size">A−</button>
         <button class="rd-ctl" id="rdBigger" type="button" aria-label="Increase text size">A+</button>
@@ -1118,6 +1132,8 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
   } catch (e) {}
   var RD_DESK_NAV = {};
   var POD_UI_STATE = {};
+  var SAVED_BY_SID = {}, SAVED_BY_URL = {}, SAVED_LOADED = false;
+  var LIB_TOKEN = 0, ARCHIVE_ITEMS = [], ARCHIVE_TOTAL = 0;
   var rdFont = 'serif', rdSize = 'md';
   try {
     if (localStorage.getItem('dm-rd-font') === 'sans') rdFont = 'sans';
@@ -2952,6 +2968,281 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
     if (rail) rail.innerHTML = weatherSummaryHtml();
   }
 
+  /* ── Saved / Archive / Search views ── */
+  function savedKeyUrl(url){
+    var raw = safeHttp(url) || '';
+    if (!raw) return '';
+    try { return canonicalUrl(raw); } catch (e) { return raw; }
+  }
+  function updateSavedItems(items){
+    SAVED_BY_SID = {}; SAVED_BY_URL = {};
+    (items || []).forEach(function(it){
+      if (!it || typeof it !== 'object') return;
+      var sid = String(it.sidecar_id || '').toLowerCase();
+      if (sid) SAVED_BY_SID[sid] = it;
+      var key = savedKeyUrl(it.url);
+      if (key) SAVED_BY_URL[key] = it;
+    });
+    SAVED_LOADED = true;
+    refreshSavedUI();
+  }
+  function isSavedId(sid, url){
+    sid = String(sid || '').toLowerCase();
+    if (sid && SAVED_BY_SID[sid]) return true;
+    var key = savedKeyUrl(url);
+    return !!(key && SAVED_BY_URL[key]);
+  }
+  function loadSavedState(){
+    return fetch('/api/saved', {credentials:'same-origin'})
+      .then(function(r){
+        if (r.status === 401) { goLogin(); throw new Error('auth'); }
+        if (!r.ok) throw new Error('saved ' + r.status);
+        return r.json();
+      })
+      .then(function(d){ updateSavedItems((d && d.items) || []); return d; })
+      .catch(function(err){
+        if (err && err.message === 'auth') return;
+        SAVED_LOADED = true;
+      });
+  }
+  function saveBtnHtml(it){
+    var sid = it && (it.sidecar_id || (it.sidecar && it.sidecar.id)) || '';
+    var url = safeHttp(it && it.canonical_url) || safeHttp(it && it.url) || '';
+    if (!sid || !url || (it && (it.kind === 'podcast' || it.kind === 'video'))) return '';
+    sid = String(sid).toLowerCase();
+    var saved = isSavedId(sid, url);
+    return '<button type="button" class="save-btn" data-save-id="' + esc(sid) +
+      '" data-save-url="' + esc(url) + '" aria-pressed="' + (saved ? 'true' : 'false') +
+      '" aria-label="' + (saved ? 'Remove from saved: ' : 'Save for later: ') +
+      esc((it && it.title) || 'story') + '">' + (saved ? 'Saved' : 'Save') + '</button>';
+  }
+  function refreshSavedUI(){
+    [].forEach.call(document.querySelectorAll('button.save-btn[data-save-id]'), function(btn){
+      var sid = btn.getAttribute('data-save-id') || '';
+      var url = btn.getAttribute('data-save-url') || '';
+      var saved = isSavedId(sid, url);
+      btn.setAttribute('aria-pressed', saved ? 'true' : 'false');
+      btn.textContent = saved ? 'Saved' : 'Save';
+      var row = btn.closest ? btn.closest('[data-read-row]') : null;
+      var title = (row && row.getAttribute('data-title')) || 'story';
+      btn.setAttribute('aria-label', (saved ? 'Remove from saved: ' : 'Save for later: ') + title);
+    });
+    if (typeof updateRdSave === 'function') updateRdSave();
+  }
+  function toggleSaved(url, sid, button){
+    var target = !isSavedId(sid, url);
+    if (button) button.disabled = true;
+    apiPost('/api/state/saved', {url: url, sidecar_id: sid, saved: target}).then(function(res){
+      if (button) button.disabled = false;
+      var d = (res && res.data) || {};
+      if (res.status >= 400 || d.ok === false) {
+        if (button) button.title = d.error || 'Could not update saved list.';
+        return;
+      }
+      updateSavedItems(d.items || []);
+      if (CURRENT_ROUTE && CURRENT_ROUTE.view === 'saved') renderSavedView();
+    }).catch(function(){ if (button) button.disabled = false; });
+  }
+  function libraryItemForReader(item){
+    var url = safeHttp(item && item.url) || '';
+    var sid = String((item && item.sidecar_id) || '').toLowerCase();
+    var it = {
+      kind: 'article',
+      title: (item && item.title) || '',
+      source: (item && item.source) || '',
+      canonical_url: url,
+      published_at: (item && item.published_at) || '',
+      reader: true,
+      sidecar_id: sid,
+      sidecar: {type: 'article', id: sid, status: (item && item.status === 'missing') ? 'error' : 'ok'}
+    };
+    normItem(it);
+    if (url && !LINKS[url]) LINKS[url] = it;
+    return it;
+  }
+  function libraryRowHtml(item){
+    var it = libraryItemForReader(item);
+    var u = safeHttp(it.canonical_url) || '';
+    var h = '<article class="story-row"' + readRowAttrs(it) + '>';
+    h += '<div class="story-main">' + unreadBtnHtml(u, it.title) + '<div>';
+    h += '<h3><a ' + itemAnchorAttrs(it) + '>' + esc(it.title || 'Untitled story') + '</a></h3>';
+    if (item && item.snippet) h += '<p class="story-summary search-snippet">' + esc(item.snippet) + '</p>';
+    h += '<div class="story-meta">' + itemMetaBits(it) + ' ' + saveBtnHtml(it) + '</div>';
+    h += '</div></div></article>';
+    return h;
+  }
+  function renderLibraryList(title, subtitle, items, opts){
+    opts = opts || {};
+    var h = '<section class="desk-view lib-view"><div class="view-head"><h1>' + esc(title) + '</h1>' +
+      '<span class="meta num">' + (opts.total != null ? opts.total : items.length) +
+      ' stor' + ((opts.total != null ? opts.total : items.length) === 1 ? 'y' : 'ies') + '</span></div>';
+    if (subtitle) h += '<p class="sec-sub">' + esc(subtitle) + '</p>';
+    if (!items.length) {
+      h += '<div class="view-empty"><p>' + esc(opts.empty || 'Nothing here yet.') + '</p></div>';
+    } else {
+      h += '<div class="desk-list">' + items.map(libraryRowHtml).join('') + '</div>';
+      if (opts.more) h += '<div class="lib-more"><button type="button" class="btn ghost" data-archive-more>Load more</button></div>';
+    }
+    return h + '</section>';
+  }
+  function renderSavedView(){
+    var tok = ++LIB_TOKEN;
+    setSafeHtml(content, '<section class="desk-view lib-view"><div class="view-head"><h1>Saved</h1></div>' +
+      '<div class="loading">Loading saved stories\u2026</div></section>');
+    fetch('/api/saved', {credentials:'same-origin'})
+      .then(function(r){
+        if (r.status === 401) { goLogin(); throw new Error('auth'); }
+        if (!r.ok) throw new Error('saved ' + r.status);
+        return r.json();
+      })
+      .then(function(d){
+        if (tok !== LIB_TOKEN || !CURRENT_ROUTE || CURRENT_ROUTE.view !== 'saved') return;
+        updateSavedItems((d && d.items) || []);
+        setSafeHtml(content, renderLibraryList('Saved', 'Read later',
+          (d && d.items) || [], {empty: 'No saved stories yet. Use Save in the reader or on a story row.'}));
+        refreshReadUI();
+        refreshSavedUI();
+      })
+      .catch(function(err){
+        if (err && err.message === 'auth') return;
+        if (tok === LIB_TOKEN && CURRENT_ROUTE && CURRENT_ROUTE.view === 'saved') {
+          setSafeHtml(content, '<section class="desk-view"><div class="view-head"><h1>Saved</h1></div>' +
+            '<div class="view-empty"><p>Could not load saved stories.</p></div></section>');
+        }
+      });
+  }
+  function archiveViewHtml(items, total, more){
+    var h = '<section class="desk-view lib-view"><div class="view-head"><h1>Archive</h1>' +
+      '<span class="meta num">' + (total || 0) + ' stor' + ((total || 0) === 1 ? 'y' : 'ies') + '</span></div>';
+    h += '<div class="view-tools"><span class="meta">Long-term articles from feeds with Archive enabled.</span>' +
+      '<a class="btn ghost" href="#search?scope=archive">Search archive</a></div>';
+    if (!items.length) {
+      h += '<div class="view-empty"><p>No archived stories yet. Enable Archive on a feed and refresh to start keeping articles.</p></div>';
+    } else {
+      h += '<div class="desk-list">' + items.map(libraryRowHtml).join('') + '</div>';
+      if (more) h += '<div class="lib-more"><button type="button" class="btn ghost" data-archive-more>Load more</button></div>';
+    }
+    return h + '</section>';
+  }
+  function renderArchiveView(){
+    var tok = ++LIB_TOKEN;
+    ARCHIVE_ITEMS = []; ARCHIVE_TOTAL = 0;
+    setSafeHtml(content, '<section class="desk-view lib-view"><div class="view-head"><h1>Archive</h1></div>' +
+      '<div class="loading">Loading archive\u2026</div></section>');
+    fetch('/api/archive?limit=50&offset=0', {credentials:'same-origin'})
+      .then(function(r){
+        if (r.status === 401) { goLogin(); throw new Error('auth'); }
+        if (!r.ok) throw new Error('archive ' + r.status);
+        return r.json();
+      })
+      .then(function(d){
+        if (tok !== LIB_TOKEN || !CURRENT_ROUTE || CURRENT_ROUTE.view !== 'archive') return;
+        ARCHIVE_ITEMS = (d && d.items) || [];
+        ARCHIVE_TOTAL = Number((d && d.total) || 0);
+        setSafeHtml(content, archiveViewHtml(ARCHIVE_ITEMS, ARCHIVE_TOTAL, ARCHIVE_ITEMS.length < ARCHIVE_TOTAL));
+        refreshReadUI();
+        refreshSavedUI();
+      })
+      .catch(function(err){
+        if (err && err.message === 'auth') return;
+        if (tok === LIB_TOKEN && CURRENT_ROUTE && CURRENT_ROUTE.view === 'archive') {
+          setSafeHtml(content, '<section class="desk-view"><div class="view-head"><h1>Archive</h1></div>' +
+            '<div class="view-empty"><p>Could not load the archive.</p></div></section>');
+        }
+      });
+  }
+  function loadMoreArchive(btn){
+    if (!btn) return;
+    btn.disabled = true;
+    var tok = LIB_TOKEN;
+    fetch('/api/archive?limit=50&offset=' + ARCHIVE_ITEMS.length, {credentials:'same-origin'})
+      .then(function(r){
+        if (r.status === 401) { goLogin(); throw new Error('auth'); }
+        if (!r.ok) throw new Error('archive ' + r.status);
+        return r.json();
+      })
+      .then(function(d){
+        if (tok !== LIB_TOKEN || !CURRENT_ROUTE || CURRENT_ROUTE.view !== 'archive') return;
+        ARCHIVE_ITEMS = ARCHIVE_ITEMS.concat((d && d.items) || []);
+        ARCHIVE_TOTAL = Number((d && d.total) || ARCHIVE_ITEMS.length);
+        setSafeHtml(content, archiveViewHtml(ARCHIVE_ITEMS, ARCHIVE_TOTAL, ARCHIVE_ITEMS.length < ARCHIVE_TOTAL));
+        refreshReadUI();
+        refreshSavedUI();
+      })
+      .catch(function(err){ if (err && err.message === 'auth') return; if (btn) btn.disabled = false; });
+  }
+  function searchScopeHtml(scope){
+    var opts = [['all','All'],['edition','Edition'],['archive','Archive'],['saved','Saved']];
+    return opts.map(function(pair){
+      var on = pair[0] === scope;
+      return '<button type="button" class="chip" data-search-scope="' + pair[0] + '" aria-pressed="' +
+        (on ? 'true' : 'false') + '">' + pair[1] + '</button>';
+    }).join('');
+  }
+  function searchResultsHtml(data, q, scope){
+    var items = (data && data.items) || [];
+    if (!items.length) return '<div class="view-empty"><p>No matches for \u201c' + esc(q) + '\u201d.</p></div>';
+    var total = Number(data.total || items.length);
+    var h = '<p class="note">' + total + ' result' + (total === 1 ? '' : 's') +
+      ' · scope ' + esc(scope) + '</p><div class="desk-list">' + items.map(libraryRowHtml).join('') + '</div>';
+    return h;
+  }
+  function renderSearchView(route){
+    var q = String((route && route.query) || '').trim();
+    var scope = String((route && route.scope) || 'all').toLowerCase();
+    if (['all','edition','archive','saved'].indexOf(scope) < 0) scope = 'all';
+    var h = '<section class="desk-view lib-view"><div class="view-head"><h1>Search</h1>' +
+      '<span class="meta num">Edition · Archive · Saved</span></div>' +
+      '<div class="lib-tools"><form id="searchForm" role="search">' +
+      '<input id="searchField" type="search" name="q" maxlength="200" placeholder="Search titles and article text\u2026" ' +
+      'aria-label="Search articles" spellcheck="false" value="' + esc(q) + '">' +
+      '<button class="button small" type="submit">Search</button></form>' +
+      '<div class="lib-scope" role="group" aria-label="Search scope">' + searchScopeHtml(scope) + '</div></div>' +
+      '<div id="searchResults"></div></section>';
+    setSafeHtml(content, h);
+    var results = document.getElementById('searchResults');
+    if (!results) return;
+    if (!q) {
+      setSafeHtml(results, '<div class="view-empty"><p>Search your edition, saved stories, and long-term archive by title or full text.</p></div>');
+      return;
+    }
+    setSafeHtml(results, '<div class="loading">Searching\u2026</div>');
+    var tok = ++LIB_TOKEN;
+    fetch('/api/search?q=' + encodeURIComponent(q) + '&scope=' + encodeURIComponent(scope) + '&limit=50', {credentials:'same-origin'})
+      .then(function(r){
+        if (r.status === 401) { goLogin(); throw new Error('auth'); }
+        if (!r.ok) throw new Error('search ' + r.status);
+        return r.json();
+      })
+      .then(function(d){
+        if (tok !== LIB_TOKEN || !CURRENT_ROUTE || CURRENT_ROUTE.view !== 'search') return;
+        setSafeHtml(results, searchResultsHtml(d, q, scope));
+        refreshReadUI();
+        refreshSavedUI();
+      })
+      .catch(function(err){
+        if (err && err.message === 'auth') return;
+        if (tok === LIB_TOKEN && results) {
+          setSafeHtml(results, '<div class="view-empty"><p>Could not search right now.</p></div>');
+        }
+      });
+  }
+  function navigateSearch(q, scope, opts){
+    opts = opts || {};
+    q = String(q || '').trim();
+    scope = String(scope || 'all').toLowerCase();
+    if (['all','edition','archive','saved'].indexOf(scope) < 0) scope = 'all';
+    var params = new URLSearchParams();
+    if (q) params.set('q', q);
+    if (scope !== 'all') params.set('scope', scope);
+    var hash = '#search' + (params.toString() ? '?' + params.toString() : '');
+    if (location.hash !== hash) {
+      if (opts.replace) history.replaceState({route:'search', query:q, scope:scope}, '', hash);
+      else history.pushState({route:'search', query:q, scope:scope}, '', hash);
+    }
+    applyRoute({scroll: true});
+  }
+
   function renderFront(ed){
     var when = printed(ed);
     var secs = editionSections(ed);
@@ -3077,7 +3368,7 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
       + '<div class="story-main">' + unreadBtnHtml(u, it.title)
       + '<div><h3><a ' + itemAnchorAttrs(it) + '>' + esc(it.title || '') + '</a></h3>';
     if (it.summary || it.excerpt) h += '<p class="story-summary">' + esc(it.summary || it.excerpt) + '</p>';
-    h += '<div class="story-meta">' + itemMetaBits(it) + ' ' + articleBadge(it) + ' ' + readerFalseTag(it) + '</div>'
+    h += '<div class="story-meta">' + itemMetaBits(it) + ' ' + articleBadge(it) + ' ' + readerFalseTag(it) + ' ' + saveBtnHtml(it) + '</div>'
       + '</div></div>';
     if (it.image) h += thumbHtml(it, 'thumb-104', 104, 72);
     return h + '</article>';
@@ -3203,6 +3494,9 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
     h += '<a href="#podcasts" data-route="podcasts">Podcasts' + (pods ? ' (' + pods + ')' : '') + '</a>';
     h += '<a href="#diversions" data-route="diversions">Diversions</a>';
     if (curatedCount) h += '<a href="#watch" data-route="watch">' + esc(curatedTitleOf(ed)) + '</a>';
+    h += '<a href="#saved" data-route="saved">Saved</a>';
+    h += '<a href="#archive" data-route="archive">Archive</a>';
+    h += '<a href="#search" data-route="search">Search</a>';
     setSafeHtml(nav, h);
   }
   function parseRoute(hash){
@@ -3216,6 +3510,18 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
     if (h === 'podcasts') return {view: 'podcasts', deskId: ''};
     if (h === 'diversions') return {view: 'diversions', deskId: ''};
     if (h === 'watch' || h === 'watch-curated') return {view: 'watch', deskId: ''};
+    if (h === 'saved') return {view: 'saved', deskId: ''};
+    if (h === 'archive') return {view: 'archive', deskId: ''};
+    if (h === 'search' || h.indexOf('search?') === 0) {
+      var params = {};
+      try {
+        var rawQ = h.indexOf('?') >= 0 ? h.slice(h.indexOf('?') + 1) : '';
+        new URLSearchParams(rawQ).forEach(function(v, k){ params[k] = v; });
+      } catch (e) {}
+      var sc = String(params.scope || 'all').toLowerCase();
+      if (['all','edition','archive','saved'].indexOf(sc) < 0) sc = 'all';
+      return {view: 'search', deskId: '', query: params.q || '', scope: sc};
+    }
     return {view: 'front', deskId: ''};
   }
   function updateDeskRailActive(route){
@@ -3250,6 +3556,9 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
     else if (route.view === 'desk') renderDesk(lastEdition, route.deskId);
     else if (route.view === 'podcasts') renderPodcastsView(lastEdition);
     else if (route.view === 'watch') renderWatch(lastEdition);
+    else if (route.view === 'saved') renderSavedView();
+    else if (route.view === 'archive') renderArchiveView();
+    else if (route.view === 'search') renderSearchView(route);
   }
   function applyRoute(opts){
     opts = opts || {};
@@ -3286,9 +3595,14 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
     if (opts.scroll) { try { window.scrollTo(0, 0); } catch (e) {} }
   }
 
+  function isLibraryViewRoute(route){
+    return !!(route && (route.view === 'saved' || route.view === 'archive' || route.view === 'search'));
+  }
+
   function render(ed){
     ed = ed || {};
     lastEdition = ed;
+    var libraryView = isLibraryViewRoute(CURRENT_ROUTE || parseRoute(location.hash));
     var when = printed(ed);
     onScreen = ed.generated || ed.generated_at || ed.edition_id || '';
     lastStatsKey = JSON.stringify(ed.stats || {});
@@ -3300,9 +3614,12 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
       document.getElementById('dvol').textContent = 'Vol. I \u00b7 No. ' + (no > 0 ? no : 1);
     } catch (e) {}
 
-    for (var k in LINKS) delete LINKS[k];
+    if (!libraryView) {
+      for (var k in LINKS) delete LINKS[k];
+      rdCache = {};
+    }
     PODS = {}; podSeq = 0;
-    rdCache = {}; podCache = {};
+    podCache = {};
     RD_DESK_NAV = {};
 
     var secs = editionSections(ed);
@@ -3335,7 +3652,7 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
     hydrateReadUrls(ed);
     renderHealth(ed, secs, curated);
     renderChips(ed);
-    applyRoute({scroll: false});
+    if (!libraryView) applyRoute({scroll: false});
     document.getElementById('sportLink').hidden = !secs.some(function(s){ return s.id === 'sport'; });
     schedulePendingPoll(ed);
     refreshReadUI();
@@ -3350,7 +3667,8 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
       rdEl = reader ? reader.querySelector('.rd') : null,
       rdFontBtn = document.getElementById('rdFont'), rdSmaller = document.getElementById('rdSmaller'),
       rdBigger = document.getElementById('rdBigger'), rdPrevBtn = document.getElementById('rdPrev'),
-      rdNextBtn = document.getElementById('rdNext'), rdProg = document.getElementById('rdProg');
+      rdNextBtn = document.getElementById('rdNext'), rdProg = document.getElementById('rdProg'),
+      rdSaveBtn = document.getElementById('rdSave');
   var rdCache = {}, podCache = {}, rdToken = 0, rdLast = null;
   var page = document.querySelector('.wrap'), rdX = document.getElementById('rdX');
   var rdCurrentUrl = '', rdCurrentItem = null, rdKind = 'article';
@@ -3366,6 +3684,24 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
     }
   }
   rdApplyPrefs();
+  function updateRdSave(){
+    if (!rdSaveBtn) return;
+    var it = rdCurrentItem || {};
+    var sid = String((it.sidecar && it.sidecar.id) || it.sidecar_id || '').toLowerCase();
+    var url = safeHttp(it.canonical_url) || safeHttp(it.url) || rdCurrentUrl || '';
+    if (rdKind !== 'article' || !sid || !url) { rdSaveBtn.hidden = true; return; }
+    var saved = isSavedId(sid, url);
+    rdSaveBtn.hidden = false;
+    rdSaveBtn.textContent = saved ? 'Saved' : 'Save';
+    rdSaveBtn.setAttribute('aria-pressed', saved ? 'true' : 'false');
+    rdSaveBtn.setAttribute('aria-label', saved ? 'Remove from saved' : 'Save for later');
+  }
+  if (rdSaveBtn) rdSaveBtn.addEventListener('click', function(){
+    var it = rdCurrentItem || {};
+    var sid = String((it.sidecar && it.sidecar.id) || it.sidecar_id || '').toLowerCase();
+    var url = safeHttp(it.canonical_url) || safeHttp(it.url) || rdCurrentUrl || '';
+    if (rdKind === 'article' && sid && url) toggleSaved(url, sid, rdSaveBtn);
+  });
   if (rdFontBtn) rdFontBtn.addEventListener('click', function(){
     rdFont = rdFont === 'sans' ? 'serif' : 'sans';
     rdSavePref('dm-rd-font', rdFont);
@@ -3679,6 +4015,7 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
     rdCurrentUrl = u;
     var it = LINKS[u] || {};
     rdCurrentItem = it;
+    updateRdSave();
     if (!isOverlayOpen('reader') && !fromStep) rdLast = anchor || document.activeElement;
     rdShow({focus: !fromStep});
     markReadUrls([u], true);
@@ -4012,6 +4349,7 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
     rdKind = 'podcast';
     rdCurrentItem = it;
     rdCurrentUrl = safeHttp(it.canonical_url) || '';
+    updateRdSave();
     if (!alreadyOpen) rdLast = anchor || document.activeElement;
     rdShow({focus: !alreadyOpen});
     var show = it.source || (it.abs && it.abs.show_title) || '';
@@ -4052,6 +4390,16 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
       initialFocus: document.getElementById('closeDrawerBtn')
     });
   }
+
+  document.addEventListener('submit', function(e){
+    var form = e.target;
+    if (!form || form.id !== 'searchForm') return;
+    e.preventDefault();
+    var input = document.getElementById('searchField');
+    var q = (input && input.value || '').trim();
+    var scope = (CURRENT_ROUTE && CURRENT_ROUTE.scope) || 'all';
+    navigateSearch(q, scope);
+  });
 
   document.addEventListener('click', function(e){
     var t = e.target;
@@ -4100,6 +4448,26 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
           if (target && target.scrollIntoView) target.scrollIntoView({block: 'start'});
         }, 80);
       }
+      return;
+    }
+    var saveBtn = t.closest('button.save-btn[data-save-id]');
+    if (saveBtn) {
+      e.preventDefault();
+      toggleSaved(saveBtn.getAttribute('data-save-url') || '', saveBtn.getAttribute('data-save-id') || '', saveBtn);
+      return;
+    }
+    var archiveMore = t.closest('[data-archive-more]');
+    if (archiveMore) {
+      e.preventDefault();
+      loadMoreArchive(archiveMore);
+      return;
+    }
+    var searchScope = t.closest('[data-search-scope]');
+    if (searchScope) {
+      e.preventDefault();
+      var qInput = document.getElementById('searchField');
+      var qVal = qInput ? qInput.value : ((CURRENT_ROUTE && CURRENT_ROUTE.query) || '');
+      navigateSearch(qVal, searchScope.getAttribute('data-search-scope') || 'all');
       return;
     }
     var unreadBtn = t.closest('.unread-btn');
@@ -4213,7 +4581,8 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
     closeOverlay('reader');
   }
   function routesEqual(a, b){
-    return !!a && !!b && a.view === b.view && (a.deskId || '') === (b.deskId || '');
+    return !!a && !!b && a.view === b.view && (a.deskId || '') === (b.deskId || '') &&
+      (a.query || '') === (b.query || '') && (a.scope || 'all') === (b.scope || 'all');
   }
   window.addEventListener('popstate', function(){
     if (OVERLAY_STACK.length) {
@@ -4839,6 +5208,7 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
     loadEdition();
     loadWeather();
     loadDiversions();
+    loadSavedState();
     fetchTasks();
   }).catch(function(err){
     if (err && err.message === 'auth') return;
