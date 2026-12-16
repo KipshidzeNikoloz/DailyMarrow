@@ -55,6 +55,7 @@ import login_throttle  # noqa: E402
 import news_fetch  # noqa: E402
 import observability  # noqa: E402
 import podcast_ingest  # noqa: E402
+import reader_notes  # noqa: E402
 import reading_rules  # noqa: E402
 import search_index  # noqa: E402
 import security  # noqa: E402
@@ -2606,6 +2607,44 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "sessions": auth.list_sessions(uid, str(session.get("sid") or "")),
             })
             return
+        if path == "/api/notes":
+            raw_url = (qs.get("url", [""])[0] or "").strip()
+            if raw_url:
+                canonical = storage.validate_read_url(raw_url)
+                if not canonical:
+                    self._json({"ok": False, "error": "Invalid or unsupported URL."}, 400)
+                    return
+                sid = storage.article_sidecar_id(canonical)
+                self._json({
+                    "ok": True,
+                    "url": canonical,
+                    "sidecar_id": sid,
+                    "item": reader_notes.get_note(uid, sid),
+                })
+                return
+            try:
+                limit = int(qs.get("limit", ["100"])[0] or 100)
+            except (TypeError, ValueError):
+                self._json({"ok": False, "error": "limit must be an integer."}, 400)
+                return
+            if limit < 1 or limit > 500:
+                self._json({"ok": False, "error": "limit must be 1-500."}, 400)
+                return
+            self._json({"ok": True, "items": reader_notes.list_notes(uid, limit=limit)})
+            return
+        if path == "/api/saved/export":
+            fmt = (qs.get("format", ["markdown"])[0] or "markdown").strip().lower()
+            try:
+                exported = reader_notes.export_saved(uid, fmt)
+            except ValueError as exc:
+                self._json({"ok": False, "error": str(exc)}, 400)
+                return
+            self._send(
+                exported["content"],
+                exported["content_type"],
+                headers={"Content-Disposition": f'attachment; filename="{exported["filename"]}"'},
+            )
+            return
         if path == "/api/saved":
             q = (qs.get("q", [""])[0] or "").strip()
             tag = (qs.get("tag", [""])[0] or "").strip()
@@ -2907,6 +2946,39 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         if path == "/api/state/saved":
             self._handle_state_saved(session, payload)
+            return
+        if path == "/api/state/note":
+            raw_url = str(payload.get("url") or "").strip()
+            canonical = storage.validate_read_url(raw_url) if raw_url else ""
+            if not canonical:
+                self._json({"ok": False, "error": "Invalid or unsupported URL."}, 400)
+                return
+            sid = storage.article_sidecar_id(canonical)
+            raw_sid = str(payload.get("sidecar_id") or "").strip().lower()
+            if raw_sid and raw_sid != sid:
+                self._json({"ok": False, "error": "sidecar_id does not match url."}, 400)
+                return
+            if "note" not in payload and "bookmark" not in payload:
+                self._json({"ok": False, "error": "Provide note or bookmark."}, 400)
+                return
+            existing = reader_notes.get_note(uid, sid) or {}
+            if "note" in payload:
+                try:
+                    note_value = reader_notes.normalize_note(payload.get("note"))
+                except ValueError as exc:
+                    self._json({"ok": False, "error": str(exc)}, 400)
+                    return
+            else:
+                note_value = str(existing.get("note") or "")
+            if "bookmark" in payload:
+                bookmark_value = payload.get("bookmark")
+                if not isinstance(bookmark_value, bool):
+                    self._json({"ok": False, "error": "bookmark must be true or false."}, 400)
+                    return
+            else:
+                bookmark_value = bool(existing.get("bookmark"))
+            entry = reader_notes.set_note(uid, sid, canonical, note_value, bookmark_value)
+            self._json({"ok": True, "url": canonical, "sidecar_id": sid, "item": entry})
             return
         if path == "/api/state/tags":
             raw_sid = str(payload.get("sidecar_id") or "").strip().lower()

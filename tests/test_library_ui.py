@@ -84,6 +84,10 @@ class LibraryUiTests(unittest.TestCase):
             "data-search-podcast",
             "item.kind === 'podcast'",
             "openPodcast(spIt",
+            '/api/saved/export?format=json',
+            '/api/saved/export?format=markdown',
+            "Export JSON",
+            "Export Markdown",
         ):
             self.assertIn(token, INDEX, token)
 

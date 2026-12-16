@@ -24,7 +24,7 @@ RUN if [ "$INSTALL_FFMPEG" = "1" ]; then \
 COPY index.html settings.html login.html favicon.ico favicon.svg apple-touch-icon.png manifest.webmanifest sw.js ./
 COPY fonts/ ./fonts/
 COPY news_server.py news_fetch.py diversions.py config.py storage.py security.py auth.py \
-     backup.py observability.py login_throttle.py feed_discover.py feed_cache.py reading_rules.py extractor.py asr_client.py podcast_ingest.py backlog_worker.py weather.py \
+     backup.py observability.py login_throttle.py feed_discover.py feed_cache.py reading_rules.py reader_notes.py extractor.py asr_client.py podcast_ingest.py backlog_worker.py weather.py \
      settings_io.py search_index.py text_utils.py ./
 COPY assets/ ./assets/
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh

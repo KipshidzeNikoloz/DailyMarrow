@@ -625,6 +625,32 @@ class FrontPageUxTests(unittest.TestCase):
         self.assertIn("audioCtl.seek(sec);", INDEX)
         self.assertIn("jump(start);", INDEX)
 
+    def test_reader_bookmark_and_note_controls(self):
+        for token in (
+            'id="rdBookmark"',
+            'id="rdNoteBtn"',
+            'id="rdNoteBox"',
+            'id="rdNote"',
+            'id="rdNoteSave"',
+            'id="rdNoteMsg"',
+            ".rd-note-box{",
+            "rdLoadNote",
+            "rdSaveNote",
+            "rdPaintNote",
+            "/api/notes?url=",
+            "/api/state/note",
+            "Bookmark story",
+            "Private note",
+            "function rdPaintBookmark(",
+            "function rdSaveNote(bookmarkOverride, previousBookmark)",
+            "if (tok !== rdNoteState.token) return;",
+            "rdPaintBookmark(revertBook);",
+            ".rd-bar{flex-wrap:wrap;padding:.3rem .4rem .3rem .75rem}",
+            ".rd-bar-left{flex:1 1 100%}",
+            ".rd-bar-right{flex:1 1 100%;flex-wrap:wrap;justify-content:flex-end;min-width:0}",
+        ):
+            self.assertIn(token, INDEX, token)
+
     def test_podcast_reader_has_regenerate_summary_control(self):
         self.assertIn(".tr-regen{", INDEX)
         self.assertIn("min-height:38px", INDEX)
