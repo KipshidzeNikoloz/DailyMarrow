@@ -15,6 +15,8 @@ import hashlib
 import json
 import os
 import re
+import shutil
+import sys
 import time
 import urllib.parse
 import uuid
@@ -41,6 +43,22 @@ def _ensure_parent(path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
 
 
+_BACKUP_JSON_NAMES = frozenset(
+    {
+        "users.json",
+        "settings.json",
+        "edition.json",
+        "state.json",
+        "reserve.json",
+        "backlog.json",
+        "ai_config.json",
+        "worker_status.json",
+        "live_stages.json",
+        "scheduler_status.json",
+    }
+)
+
+
 def atomic_write_bytes(path: Path | str, data: bytes) -> None:
     path = Path(path)
     _ensure_parent(path)
@@ -50,6 +68,24 @@ def atomic_write_bytes(path: Path | str, data: bytes) -> None:
             fh.write(data)
             fh.flush()
             os.fsync(fh.fileno())
+        if path.name in _BACKUP_JSON_NAMES and path.is_file():
+            backup = path.with_name(path.name + ".bak")
+            backup_tmp = path.with_name(
+                f"{backup.name}.tmp.{os.getpid()}.{uuid.uuid4().hex[:8]}"
+            )
+            try:
+                shutil.copyfile(path, backup_tmp)
+                try:
+                    os.chmod(backup_tmp, 0o600)
+                except OSError:
+                    pass
+                os.replace(backup_tmp, backup)
+            except OSError:
+                try:
+                    if backup_tmp.exists():
+                        backup_tmp.unlink()
+                except OSError:
+                    pass
         os.replace(tmp, path)
         try:
             dir_fd = os.open(str(path.parent), os.O_DIRECTORY)
@@ -74,13 +110,31 @@ def atomic_write_json(path: Path | str, data) -> None:
     atomic_write_text(path, json.dumps(data, ensure_ascii=False, separators=(",", ":")))
 
 
+def _quarantine_corrupt(path: Path) -> None:
+    stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
+    target = path.with_name(f"{path.name}.corrupt-{stamp}-{int(time.time() * 1000) % 1000:03d}")
+    try:
+        if target.exists():
+            target = path.with_name(
+                f"{path.name}.corrupt-{stamp}-{uuid.uuid4().hex[:8]}"
+            )
+        os.replace(path, target)
+        sys.stderr.write(f"storage: quarantined corrupt JSON {path} -> {target}\n")
+    except OSError as exc:
+        sys.stderr.write(f"storage: could not quarantine corrupt JSON {path}: {exc}\n")
+
+
 def read_json(path: Path | str, default=None):
     try:
         with open(path, encoding="utf-8") as fh:
             return json.load(fh)
     except (FileNotFoundError, NotADirectoryError):
         return default
-    except (ValueError, OSError):
+    except (ValueError, UnicodeDecodeError):
+        _quarantine_corrupt(Path(path))
+        return default
+    except OSError as exc:
+        sys.stderr.write(f"storage: could not read JSON {path}: {exc}\n")
         return default
 
 
