@@ -55,6 +55,7 @@ import login_throttle  # noqa: E402
 import news_fetch  # noqa: E402
 import observability  # noqa: E402
 import podcast_ingest  # noqa: E402
+import reading_rules  # noqa: E402
 import search_index  # noqa: E402
 import security  # noqa: E402
 import settings_io  # noqa: E402
@@ -919,6 +920,7 @@ def _settings_view(
         "block_remote_images": settings_io._bool_setting(
             data.get("block_remote_images"), False
         ),
+        "reading_rules": reading_rules.normalize(data.get("reading_rules")),
         "feed_errors": feed_errors,
         "feed_error_list": raw_feed_errors,
         "edition_generated": generated,
@@ -3724,6 +3726,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             errors += dv_errors
             if dv is not None:
                 clean["diversions"] = dv
+        if "reading_rules" in payload:
+            try:
+                clean["reading_rules"] = reading_rules.validate(payload.get("reading_rules"))
+            except ValueError as exc:
+                errors.append(str(exc))
         if "podcast_filters" in payload:
             pf = payload.get("podcast_filters")
             if pf is not None and not isinstance(pf, dict):

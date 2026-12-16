@@ -289,6 +289,45 @@ class DedupeInterleaveFailureTest(NewsFetchCase):
         self.assertTrue(state["feed_health"][feed_a]["ok"])
 
 
+class ReadingRulesFetchTest(NewsFetchCase):
+    def test_reading_rules_filter_include_exclude_and_muted_feeds(self):
+        feed_url = "https://rules.example/rss"
+        muted_url = "https://muted.example/rss"
+        xml = rss_xml([
+            ("Climate win", "https://news.example/climate", recent(1),
+             "climate summary long enough for the rules test"),
+            ("Sponsored junk", "https://news.example/ad", recent(2),
+             "sponsored summary long enough for the rules test"),
+            ("Local sport", "https://news.example/sport", recent(3),
+             "sport summary long enough for the rules test"),
+        ])
+        muted_xml = rss_xml([
+            ("Climate but muted", "https://news.example/muted", recent(1),
+             "climate summary long enough for the rules test"),
+        ])
+        storage.save_user_settings("erin", {
+            "sections": [{
+                "id": "world", "title": "World", "kind": "news", "cap": 10,
+                "feeds": [
+                    {"name": "Rules", "url": feed_url, "max_age_hours": 48},
+                    {"name": "Muted", "url": muted_url, "max_age_hours": 48},
+                ],
+            }],
+            "reading_rules": {
+                "include": ["climate"],
+                "exclude": ["sponsored"],
+                "muted_feeds": [muted_url],
+            },
+        })
+        fetcher = FakeFeedFetcher({feed_url: xml, muted_url: muted_xml})
+        with self.config_patch(), \
+                mock.patch.object(nf, "fetch", side_effect=fetcher), \
+                self.fake_extractor(lambda url, s="": article_result(url, s)):
+            edition = nf.refresh_user("erin")
+        items = edition["sections"][0]["items"]
+        self.assertEqual([it["title"] for it in items], ["Climate win"])
+
+
 class ExtractionBudgetTest(NewsFetchCase):
     def test_hybrid_budget_prioritizes_lead_and_top_per_section(self):
         world_url = "https://world.example/rss"
