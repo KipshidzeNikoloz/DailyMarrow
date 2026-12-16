@@ -1704,6 +1704,18 @@ class BatchOneServerTests(ServerTestCase):
         self.assertEqual(r.status, 401)
 
 
+    def test_secure_deployment_adds_hsts_and_secure_cookie(self):
+        with mock.patch.object(config, "COOKIE_SECURE", True):
+            r = self.request("GET", "/healthz")
+            self.assertEqual(r.status, 200)
+            self.assertIn("max-age=31536000", r.header("Strict-Transport-Security"))
+            login = self.request(
+                "POST", "/login", {"username": ADMIN, "password": ADMIN_PW}
+            )
+            self.assertEqual(login.status, 200)
+            self.assertIn("; Secure", login.header("Set-Cookie"))
+
+
 class ProxySecurityTests(ServerTestCase):
     def test_xff_non_ip_tokens_are_ignored(self):
         class Dummy:
