@@ -71,6 +71,21 @@ docker compose pull && docker compose up -d
    (and optionally `LLM_BASE_URL` / `LLM_MODEL`) in `.env`. Without one, episodes still appear with
    their show notes and Audiobookshelf links.
 
+### Backup and restore
+
+The whole server data folder (`NEWS_DIR`, usually `./data`) can be archived with the stdlib backup
+tool. Stop the server first if you want a completely consistent snapshot:
+
+```bash
+python3 backup.py create ./dailymarrow-backup.tar.gz
+python3 backup.py restore ./dailymarrow-backup.tar.gz ./data --yes
+```
+
+Admins can also download a full archive from `GET /api/admin/backup` (requires an authenticated
+admin session). A restore keeps the previous data folder as a sibling
+`<name>.pre-restore-<timestamp>.tar.gz`. Lock files, temporary files and the rebuildable
+`search.db` search index are excluded from archives.
+
 ## Local run (without Docker)
 
 ```bash
