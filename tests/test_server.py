@@ -2073,6 +2073,87 @@ class ApiCompressionEtagTests(ServerTestCase):
                          "2026-12-15T06:00:00Z")
 
 
+class TasksSummaryTests(ServerTestCase):
+    def test_summary_view_omits_private_details_but_keeps_queue_shape(self):
+        cookie, csrf = self.login(ADMIN, ADMIN_PW)
+        failed_id = storage.enqueue_task({
+            "type": "podcast_transcribe",
+            "payload": {
+                "title": "Daily Briefing",
+                "endpoint": "http://private-model.local:8081",
+                "model": "secret-model",
+                "audio_path": "/home/private/episode.mp3",
+                "user_ids": [ADMIN],
+            },
+            "user_ids": [ADMIN],
+        })
+        storage.fail_task(failed_id, permanent=True, error="secret error from private-model.local")
+        skipped_id = storage.enqueue_task({
+            "type": "article_extract",
+            "payload": {"url": "https://example.com/skip", "title": "Skip me"},
+            "user_ids": [ADMIN],
+        })
+        storage.skip_task(skipped_id, error="paywalled")
+        for trial in range(3):
+            storage.enqueue_task({
+                "type": "article_extract",
+                "payload": {"url": f"https://example.com/retry-{trial}", "title": f"Retry {trial}"},
+                "user_ids": [ADMIN],
+            })
+        full = self.request("GET", "/api/tasks", cookie=cookie)
+        self.assertEqual(full.status, 200, full.body[:300])
+        self.assertFalse(full.json.get("compact"))
+        full_failed = next(t for t in full.json["tasks"] if t["id"] == failed_id)
+        self.assertIn("secret error", full_failed["last_error"])
+        self.assertIn("payload", full_failed)
+
+        r = self.request("GET", "/api/tasks?view=summary", cookie=cookie)
+        self.assertEqual(r.status, 200, r.body[:300])
+        data = r.json
+        self.assertTrue(data["compact"])
+        self.assertEqual(data["summary"]["skipped"], 1)
+        self.assertEqual(data["summary"]["failed"], 1)
+        self.assertGreaterEqual(data["summary"]["active"], 3)
+        self.assertNotIn(skipped_id, [t["id"] for t in data["tasks"]])
+        summary_failed = next(t for t in data["tasks"] if t["id"] == failed_id)
+        self.assertEqual(summary_failed["title"], "Daily Briefing")
+        for key in ("payload", "last_error", "endpoint", "model", "audio_path",
+                    "user_ids", "claimed_at", "diagnostic", "timeout_hint"):
+            self.assertNotIn(key, summary_failed, key)
+        raw = json.dumps(data)
+        for secret in ("private-model.local", "secret-model", "/home/private/episode.mp3",
+                       "secret error"):
+            self.assertNotIn(secret, raw, secret)
+        self.assertIn("worker", data)
+        self.assertIn("refresh", data)
+        self.assertIn("schedules", data)
+        r = self.request("GET", "/api/tasks?compact=1", cookie=cookie)
+        self.assertEqual(r.status, 200)
+        self.assertTrue(r.json["compact"])
+
+    def test_compact_elapsed_keeps_larger_claimed_elapsed(self):
+        cookie, _ = self.login(ADMIN, ADMIN_PW)
+        tid = storage.enqueue_task({
+            "type": "article_extract",
+            "payload": {"url": "https://example.com/running", "title": "Running task"},
+            "user_ids": [ADMIN],
+        })
+        claimed = storage.claim_due_tasks(limit=10)
+        self.assertIn(tid, [t["id"] for t in claimed])
+        old_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 20))
+        with storage.locked_json(storage.backlog_path(), {"schema_version": 1, "tasks": []}) as (data, save):
+            for task in data.get("tasks") or []:
+                if task.get("id") == tid:
+                    task["claimed_at"] = old_iso
+                    save()
+        storage.update_live_stage(tid, stage="extracting", elapsed_seconds=1.0)
+        r = self.request("GET", "/api/tasks?view=summary", cookie=cookie)
+        self.assertEqual(r.status, 200, r.body[:300])
+        item = next(t for t in r.json["tasks"] if t["id"] == tid)
+        self.assertGreaterEqual(item["elapsed_seconds"], 15.0)
+        self.assertGreater(item["elapsed_seconds"], 1.0)
+
+
 class BackupApiTests(ServerTestCase):
     def test_admin_backup_download_and_authorization(self):
         import io

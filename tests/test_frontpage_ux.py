@@ -369,6 +369,8 @@ class FrontPageUxTests(unittest.TestCase):
         fetch = block("function fetchTasks(", "function handleTaskAction(")
         self.assertIn("if (TASKS_INFLIGHT)", fetch)
         self.assertIn("TASKS_REFETCH = true", fetch)
+        self.assertIn("drawerOpen() ? '' : '?view=summary'", fetch)
+        self.assertIn("if (!data.compact || drawerOpen()) renderDrawer();", fetch)
         self.assertIn("TASK_POLL_TIMER", INDEX)
         self.assertIn("scheduleTaskPoll();", fetch)
         pill = block("function updatePillFromTasks(", "function hasLiveTasks(")
