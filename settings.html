@@ -8,6 +8,8 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="alternate icon" href="/favicon.ico" sizes="any">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#B9402C">
 <script>
   (function () {
     var t = null;
@@ -942,7 +944,20 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     return n;
   }
   var CSRF = '', CURRENT_USER = null, LOGIN_URL = '/login';
+  function clearOfflineCache(){
+    try {
+      if (!('serviceWorker' in navigator)) return;
+      if (navigator.serviceWorker.controller) {
+        navigator.serviceWorker.controller.postMessage({type: 'clear-cache'});
+      } else {
+        navigator.serviceWorker.ready.then(function(reg){
+          if (reg.active) reg.active.postMessage({type: 'clear-cache'});
+        }).catch(function(){});
+      }
+    } catch (e) {}
+  }
   function goLogin(){
+    clearOfflineCache();
     var target = new URL(LOGIN_URL, window.location.origin);
     if (target.origin === window.location.origin && target.pathname === '/login') {
       window.location.replace(target.href);
@@ -976,6 +991,7 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     });
   }
   function logout(){
+    clearOfflineCache();
     api('/logout', {}).then(goLogin).catch(goLogin);
   }
   $('logoutBtn').addEventListener('click', logout);
@@ -1104,7 +1120,14 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
         showTab(wanted && isVisibleTab(wanted) ? wanted : 'Edition');
       });
     }).catch(function(){
-      $('lastEdition').textContent = 'Could not reach the server.';
+      $('lastEdition').textContent = 'Offline — settings unavailable.';
+      var main = $('settings');
+      if (main) main.hidden = false;
+      var lede = main ? main.querySelector('.lede') : null;
+      if (lede && !$('offlineNotice')) {
+        lede.appendChild(el('p', {'class':'note', id:'offlineNotice',
+          text:'Offline — settings cannot be loaded or changed without a connection.'}));
+      }
     });
   }
 
@@ -3286,6 +3309,13 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
   if ($('refreshDiagBtn')) $('refreshDiagBtn').addEventListener('click', loadDiagnostics);
   load();
 })();
+</script>
+
+<script>
+  (function () {
+    if (!('serviceWorker' in navigator)) return;
+    try { navigator.serviceWorker.register('/sw.js').catch(function () {}); } catch (e) {}
+  })();
 </script>
 </body>
 </html>

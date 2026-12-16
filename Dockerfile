@@ -21,7 +21,7 @@ RUN if [ "$INSTALL_FFMPEG" = "1" ]; then \
     fi
 
 # Front-end (served from /app) and server + fetcher scripts
-COPY index.html settings.html login.html favicon.ico favicon.svg apple-touch-icon.png ./
+COPY index.html settings.html login.html favicon.ico favicon.svg apple-touch-icon.png manifest.webmanifest sw.js ./
 COPY fonts/ ./fonts/
 COPY news_server.py news_fetch.py diversions.py config.py storage.py security.py auth.py \
      backup.py observability.py login_throttle.py extractor.py asr_client.py podcast_ingest.py backlog_worker.py weather.py \

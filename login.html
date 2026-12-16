@@ -8,6 +8,8 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="alternate icon" href="/favicon.ico" sizes="any">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#B9402C">
 <script>
   (function () {
     var t = null;
@@ -235,6 +237,18 @@ footer .fin{display:flex;flex-wrap:wrap;gap:10px 22px;justify-content:space-betw
     if (dateText) todayDate.textContent = dateText;
   } catch (e) {}
 
+  function clearOfflineCache(){
+    try {
+      if (!('serviceWorker' in navigator)) return;
+      if (navigator.serviceWorker.controller) {
+        navigator.serviceWorker.controller.postMessage({type: 'clear-cache'});
+      } else {
+        navigator.serviceWorker.ready.then(function(reg){
+          if (reg.active) reg.active.postMessage({type: 'clear-cache'});
+        }).catch(function(){});
+      }
+    } catch (e) {}
+  }
   function say(text, ok){
     msg.className = 'msg' + (ok ? ' ok' : '');
     msg.textContent = text || '';
@@ -305,6 +319,7 @@ footer .fin{display:flex;flex-wrap:wrap;gap:10px 22px;justify-content:space-betw
       var d = res.data || {};
       if (res.ok && d.ok !== false) {
         say('Signed in. Opening today\u2019s edition\u2026', true);
+        clearOfflineCache();
         var target = new URL(nextPath, window.location.origin);
         if (target.origin === window.location.origin && target.pathname !== '/login') {
           window.location.replace(target.href);
@@ -329,6 +344,13 @@ footer .fin{display:flex;flex-wrap:wrap;gap:10px 22px;justify-content:space-betw
     });
   });
 })();
+</script>
+
+<script>
+  (function () {
+    if (!('serviceWorker' in navigator)) return;
+    try { navigator.serviceWorker.register('/sw.js').catch(function () {}); } catch (e) {}
+  })();
 </script>
 </body>
 </html>
