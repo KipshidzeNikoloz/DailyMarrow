@@ -14,6 +14,7 @@ import argparse
 import base64
 import contextlib
 import copy
+import gzip
 import hashlib
 import http.server
 import importlib.util
@@ -61,6 +62,16 @@ import text_utils  # noqa: E402
 import weather  # noqa: E402
 
 SESSION_COOKIE = "marrow_session"
+COMPRESS_MIN_BYTES = 1024
+ETAG_PATHS = frozenset(
+    {
+        "/edition.json",
+        "/api/edition",
+        "/api/saved",
+        "/api/archive",
+        "/api/search",
+    }
+)
 
 mimetypes.add_type("font/woff2", ".woff2")
 mimetypes.add_type("application/json", ".json")
@@ -1854,6 +1865,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self._body_consumed = False
         self._request_id = observability.new_request_id()
         self._request_started = time.monotonic()
+        self._etag_response = False
+        self._etag_identity = ""
         return super().parse_request()
 
     def finish(self):
@@ -1894,6 +1907,40 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         self._unread_body()
 
+    def _accepts_gzip(self):
+        raw = self.headers.get("Accept-Encoding", "") if self.headers else ""
+        wildcard = None
+        for part in raw.split(","):
+            bits = part.strip().split(";")
+            enc = bits[0].strip().lower()
+            q = 1.0
+            for param in bits[1:]:
+                key, _, value = param.strip().partition("=")
+                if key.strip().lower() == "q":
+                    try:
+                        q = float(value)
+                    except ValueError:
+                        q = 1.0
+            if enc in ("gzip", "x-gzip"):
+                return q > 0
+            if enc == "*":
+                wildcard = q
+        return bool(wildcard and wildcard > 0)
+
+    def _etag_matches(self, etag):
+        raw = self.headers.get("If-None-Match", "") if self.headers else ""
+        target = etag[2:] if etag.startswith("W/") else etag
+        for part in raw.split(","):
+            candidate = part.strip()
+            if not candidate:
+                continue
+            if candidate == "*":
+                return True
+            value = candidate[2:] if candidate.startswith("W/") else candidate
+            if value == target:
+                return True
+        return False
+
     def _send(
         self,
         data,
@@ -1901,6 +1948,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         status=200,
         cache=False,
         headers=None,
+        compress=True,
     ):
         if isinstance(data, str):
             data = data.encode("utf-8")
@@ -1908,6 +1956,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
         cache_ctrl = hdrs.pop(
             "Cache-Control", "public, max-age=604800" if cache else "no-cache"
         )
+        is_json = "application/json" in str(ctype or "").lower()
+        if is_json and "Vary" not in hdrs:
+            hdrs["Vary"] = "Accept-Encoding, Cookie"
+        if (
+            data
+            and is_json
+            and compress
+            and status not in (204, 304)
+            and len(data) >= COMPRESS_MIN_BYTES
+            and not any(k.lower() == "content-encoding" for k in hdrs)
+            and self._accepts_gzip()
+        ):
+            data = gzip.compress(data, compresslevel=6, mtime=0)
+            hdrs["Content-Encoding"] = "gzip"
         try:
             secure_request = bool(config.COOKIE_SECURE) or bool(self._via_https())
         except Exception:
@@ -1918,8 +1980,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             hdrs.setdefault("X-Request-ID", self._request_id)
         self._maybe_linger_for_unread()
         self.send_response(status)
-        self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(data)))
+        if status not in (204, 304):
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", cache_ctrl)
         for k, v in {**BASE_HEADERS, **hdrs}.items():
             self.send_header(k, v)
@@ -1955,11 +2018,40 @@ class Handler(http.server.BaseHTTPRequestHandler):
         shutil.copyfileobj(stream, self.wfile, 64 * 1024)
 
     def _json(self, payload, status=200, headers=None):
+        body = json.dumps(payload, default=str).encode("utf-8")
+        hdrs = dict(headers or {})
+        request_path = urllib.parse.urlsplit(self.path).path.rstrip("/") or "/"
+        if request_path == "/api/settings":
+            hdrs.setdefault("Cache-Control", "private, no-store")
+        else:
+            hdrs.setdefault("Cache-Control", "private, no-cache")
+        identity = str(getattr(self, "_etag_identity", "") or "")
+        use_etag = (
+            bool(getattr(self, "_etag_response", False))
+            and bool(identity)
+            and status == 200
+            and getattr(self, "command", "") in ("GET", "HEAD")
+        )
+        if use_etag:
+            digest = hashlib.sha256(identity.encode("utf-8") + b"\0" + body).hexdigest()[:24]
+            etag = f'W/"{digest}"'
+            hdrs.setdefault("ETag", etag)
+            if self._etag_matches(etag):
+                self._send(
+                    b"",
+                    "application/json; charset=utf-8",
+                    status=304,
+                    headers=hdrs,
+                    compress=False,
+                )
+                return
+        skip_compress = isinstance(payload, dict) and "csrf" in payload
         self._send(
-            json.dumps(payload, default=str),
+            body,
             "application/json; charset=utf-8",
             status=status,
-            headers=headers,
+            headers=hdrs,
+            compress=not skip_compress,
         )
 
     def _redirect(self, location, status=302):
@@ -2214,6 +2306,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         parsed = urllib.parse.urlsplit(self.path)
         path = parsed.path.rstrip("/") or "/"
         qs = urllib.parse.parse_qs(parsed.query)
+        self._etag_response = path in ETAG_PATHS
 
         if path.startswith("/fonts/"):
             self._file(path.lstrip("/"), cache=True)
@@ -2301,6 +2394,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
 
         uid = session["uid"]
+        self._etag_identity = hashlib.sha256(str(uid).encode("utf-8")).hexdigest()[:16]
         if path == "/edition.json" or path == "/api/edition":
             self._json(_edition_view(uid))
             return

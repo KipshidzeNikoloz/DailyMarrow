@@ -1988,6 +1988,91 @@ class SessionManagementApiTests(ServerTestCase):
         self.assertEqual(r.status, 401)
 
 
+class ApiCompressionEtagTests(ServerTestCase):
+    def test_json_gzip_compression_and_vary(self):
+        import gzip
+
+        cookie, _ = self.login(ADMIN, ADMIN_PW)
+        self.write_edition(ADMIN, [{
+            "kind": "article", "title": "Big story", "source": "Wire",
+            "canonical_url": "https://news.example/big",
+            "summary": "Compressible summary " * 100,
+        }])
+        r = self.request("GET", "/api/edition", cookie=cookie)
+        self.assertEqual(r.status, 200)
+        self.assertEqual(r.header("Content-Encoding"), "")
+        self.assertIn("Accept-Encoding", r.header("Vary"))
+        self.assertIn("Cookie", r.header("Vary"))
+        self.assertEqual(r.header("Cache-Control"), "private, no-cache")
+        raw_json = json.loads(r.body.decode("utf-8"))
+        r = self.request(
+            "GET", "/api/edition", cookie=cookie,
+            headers={"Accept-Encoding": "gzip, deflate"},
+        )
+        self.assertEqual(r.status, 200)
+        self.assertEqual(r.header("Content-Encoding"), "gzip")
+        self.assertIn("Accept-Encoding", r.header("Vary"))
+        self.assertEqual(json.loads(gzip.decompress(r.body).decode("utf-8")), raw_json)
+
+    def test_settings_is_private_no_store_uncached_and_not_compressed(self):
+        cookie, _ = self.login(ADMIN, ADMIN_PW)
+        r = self.request(
+            "GET", "/api/settings", cookie=cookie,
+            headers={"Accept-Encoding": "gzip"},
+        )
+        self.assertEqual(r.status, 200)
+        self.assertEqual(r.header("Content-Encoding"), "")
+        self.assertEqual(r.header("Cache-Control"), "private, no-store")
+        self.assertEqual(r.header("ETag"), "")
+        self.assertIn("Cookie", r.header("Vary"))
+        self.assertIn("csrf", json.loads(r.body.decode("utf-8")))
+
+    def test_weak_etag_returns_304_until_payload_changes(self):
+        cookie, csrf = self.login(ADMIN, ADMIN_PW)
+        r = self.request("POST", "/api/settings", {"timezone": "UTC"}, cookie=cookie, csrf=csrf)
+        self.assertEqual(r.status, 200, r.body[:300])
+        # Use edition content for deterministic change detection.
+        self.write_edition(ADMIN, [{
+            "kind": "article", "title": "First story", "source": "Wire",
+            "canonical_url": "https://news.example/first",
+            "summary": "First summary " * 80,
+        }])
+        r = self.request("GET", "/api/edition", cookie=cookie)
+        self.assertEqual(r.status, 200)
+        etag = r.header("ETag")
+        self.assertTrue(etag.startswith('W/"'))
+        self.assertEqual(r.header("Cache-Control"), "private, no-cache")
+        self.assertIn("Cookie", r.header("Vary"))
+        r = self.request("GET", "/api/edition", cookie=cookie,
+                         headers={"If-None-Match": etag})
+        self.assertEqual(r.status, 304)
+        self.assertEqual(r.body, b"")
+        self.assertEqual(r.header("ETag"), etag)
+        self.assertEqual(r.header("Content-Type"), "")
+        self.assertEqual(r.header("Content-Length"), "")
+        # Same body for two users must not share an ETag.
+        user_cookie, _ = self.login(USER, USER_PW)
+        ra = self.request("GET", "/api/saved", cookie=cookie)
+        rb = self.request("GET", "/api/saved", cookie=user_cookie)
+        self.assertEqual(ra.body, rb.body)
+        self.assertTrue(ra.header("ETag"))
+        self.assertTrue(rb.header("ETag"))
+        self.assertNotEqual(ra.header("ETag"), rb.header("ETag"))
+        r = self.request("GET", "/api/edition", cookie=cookie,
+                         headers={"If-None-Match": 'W/"other", ' + etag})
+        self.assertEqual(r.status, 304)
+        self.write_edition(ADMIN, [{
+            "kind": "article", "title": "Changed story", "source": "Wire",
+            "canonical_url": "https://news.example/changed",
+        }], edition_id="2026-12-15T06:00:00Z")
+        r = self.request("GET", "/api/edition", cookie=cookie,
+                         headers={"If-None-Match": etag})
+        self.assertEqual(r.status, 200)
+        self.assertNotEqual(r.header("ETag"), etag)
+        self.assertEqual(json.loads(r.body.decode("utf-8"))["edition_id"],
+                         "2026-12-15T06:00:00Z")
+
+
 class BackupApiTests(ServerTestCase):
     def test_admin_backup_download_and_authorization(self):
         import io
