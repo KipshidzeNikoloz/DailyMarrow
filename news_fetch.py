@@ -1180,10 +1180,104 @@ def _normalize_podcast_cards(cards):
     return clean
 
 
+def archive_feed_urls(settings, sections) -> set[str]:
+    """Feed URLs whose resolved sections are enabled and feed archive is not off."""
+    flags: dict[str, bool] = {}
+    raw_sections = settings.get("sections") if isinstance(settings, dict) else None
+    if isinstance(raw_sections, list):
+        for sec in raw_sections:
+            if not isinstance(sec, dict):
+                continue
+            sec_on = sec.get("enabled", True) is not False
+            for feed in sec.get("feeds") or []:
+                if not isinstance(feed, dict):
+                    continue
+                url = str(feed.get("url") or "").strip()
+                if not url:
+                    continue
+                flags[url] = bool(
+                    sec_on
+                    and feed.get("enabled", True) is not False
+                    and feed.get("archive", True) is not False
+                )
+    out: set[str] = set()
+    for _sec_id, _title, kind, feeds, _cap in sections or []:
+        if _normalize_section_kind(kind) in ("podcast", "podcasts"):
+            continue
+        for _source, url, _age in feeds:
+            if flags.get(url, True):
+                out.add(url)
+    return out
+
+
+def archive_entry_for_item(item: dict, feed_url: str = "") -> tuple[str, dict] | None:
+    if not isinstance(item, dict) or item.get("reader") is False:
+        return None
+    link = item.get("canonical_url") or item.get("link") or item.get("url") or ""
+    if not isinstance(link, str) or not link.strip():
+        return None
+    sid = storage.article_sidecar_id(link)
+    meta = {
+        "url": storage.canonicalize_url(link),
+        "title": str(item.get("title") or ""),
+        "source": str(item.get("source") or ""),
+        "feed_url": str(feed_url or item.get("source_feed_url") or ""),
+        "published_at": str(item.get("published_at") or item.get("published") or ""),
+    }
+    return sid, {k: v for k, v in meta.items() if v not in ("", None)}
+
+
+def _archive_entries_from_items(items, archive_urls: set[str]) -> dict[str, dict]:
+    out: dict[str, dict] = {}
+    for item in items or []:
+        if not isinstance(item, dict):
+            continue
+        feed_url = str(item.get("source_feed_url") or "")
+        if feed_url and feed_url not in archive_urls:
+            continue
+        recorded = archive_entry_for_item(item, feed_url)
+        if recorded is not None:
+            sid, meta = recorded
+            out[sid] = meta
+    return out
+
+
+def _archive_entries_from_edition(edition, archive_urls: set[str]) -> dict[str, dict]:
+    if not isinstance(edition, dict):
+        return {}
+    items = []
+    sections = edition.get("sections")
+    if isinstance(sections, list):
+        for sec in sections:
+            if isinstance(sec, dict) and sec.get("items"):
+                items.extend(sec["items"])
+    curated = edition.get("curated")
+    if isinstance(curated, dict):
+        c_items = curated.get("items")
+        if isinstance(c_items, list):
+            items.extend(c_items)
+    out: dict[str, dict] = {}
+    for item in items:
+        if not isinstance(item, dict) or item.get("kind") == "podcast" or item.get("kind") == "video":
+            continue
+        feed_url = str(item.get("source_feed_url") or "")
+        if feed_url and feed_url not in archive_urls:
+            continue
+        recorded = archive_entry_for_item(item, feed_url)
+        if recorded is None:
+            continue
+        sid, meta = recorded
+        # Only seed entries whose sidecar already exists.
+        if storage.article_sidecar_path(sid).is_file():
+            out[sid] = meta
+    return out
+
+
 def _refresh_user_internal(user_id, sections=None, feed_cache=None):
     now_utc = datetime.now(UTC)
     now_ts = now_utc.timestamp()
     settings = storage.load_user_settings(user_id)
+    previous_edition = storage.load_user_edition(user_id)
     if sections is None:
         sections = load_user_sections(user_id)
     if feed_cache is None:
@@ -1225,6 +1319,17 @@ def _refresh_user_internal(user_id, sections=None, feed_cache=None):
             results.setdefault(sec_id, []).extend(
                 _filter_items(source, raw, age, feed_url=url, now=now_utc)
             )
+
+    archive_urls = archive_feed_urls(settings, sections)
+    archive_entries = _archive_entries_from_edition(previous_edition, archive_urls)
+    if archive_urls:
+        for sec_items in results.values():
+            archive_entries.update(_archive_entries_from_items(sec_items, archive_urls))
+    if archive_entries:
+        try:
+            storage.merge_user_archive(user_id, archive_entries)
+        except Exception as exc:  # noqa: BLE001 - archiving must not break a print
+            sys.stderr.write(f"could not update archive for {user_id}: {exc}\n")
 
     excluded = excluded_statuses(settings)
     filtered_count = 0
@@ -1774,7 +1879,14 @@ def refresh_all_users(user_ids=None):
                 sys.stderr.write(f"could not write fallback edition for {uid}: {write_exc}\n")
     try:
         all_ids = set(ids) | set(_list_user_ids())
-        storage.prune_old_sidecars(keep_ids=_referenced_sidecar_ids(all_ids))
+        keep_ids = _referenced_sidecar_ids(all_ids)
+        for uid in all_ids:
+            try:
+                keep_ids |= storage.archive_sidecar_ids(uid)
+                keep_ids |= storage.saved_sidecar_ids(uid)
+            except Exception as exc:  # noqa: BLE001 - one bad library file must not stop pruning
+                sys.stderr.write(f"could not read library ids for {uid}: {exc}\n")
+        storage.prune_old_sidecars(keep_ids=keep_ids)
     except Exception as exc:
         sys.stderr.write(f"could not prune old sidecars: {exc}\n")
     return {"users": editions, "editions": editions, "errors": errors}

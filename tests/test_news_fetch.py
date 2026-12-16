@@ -5,8 +5,10 @@ import hashlib
 import html
 import io
 import json
+import os
 import sys
 import tempfile
+import time
 import types
 import unittest
 from datetime import UTC, datetime, timedelta
@@ -953,6 +955,98 @@ class BatchOneFetchTests(NewsFetchCase):
         self.assertEqual(err["source"], "audiobookshelf")
         self.assertIn("HTTP 500", err["error"])
         self.assertEqual(edition["stats"]["feeds_failed"], 1)
+
+
+class ArchiveFlowTests(NewsFetchCase):
+    def test_archives_all_fetched_items_from_enabled_feeds_and_seeds_edition(self):
+        feed_url = "https://archive.example/rss"
+        disabled_url = "https://noarchive.example/rss"
+        xml = rss_xml([
+            ("Keep one", "https://news.example/keep-1", recent(1), "summary one long enough for the test"),
+            ("Keep two", "https://news.example/keep-2", recent(2), "summary two long enough for the test"),
+            ("Keep three", "https://news.example/keep-3", recent(3), "summary three long enough for the test"),
+        ])
+        disabled_xml = rss_xml([
+            ("No archive", "https://news.example/no-archive", recent(1), "summary no archive long enough for the test"),
+        ])
+        storage.save_user_settings("alice", {"sections": [
+            {"id": "world", "title": "World", "kind": "news", "cap": 1, "feeds": [
+                {"name": "Keep", "url": feed_url, "max_age_hours": 48, "archive": True},
+                {"name": "No archive", "url": disabled_url, "max_age_hours": 48, "archive": False},
+            ]},
+        ]})
+        fetcher = FakeFeedFetcher({feed_url: xml, disabled_url: disabled_xml})
+        with self.config_patch(), \
+                mock.patch.object(nf, "fetch", side_effect=fetcher), \
+                self.fake_extractor(lambda url, s="": article_result(url, s)):
+            edition = nf.refresh_user("alice")
+        # Only the cap-sized edition makes it into the section...
+        self.assertEqual(len(edition["sections"][0]["items"]), 1)
+        # ...but every reader article from the archive-enabled feed is archived.
+        archive = storage.load_user_archive("alice")
+        self.assertEqual(len(archive), 3)
+        archived_urls = {entry["url"] for entry in archive.values()}
+        self.assertIn("https://news.example/keep-1", archived_urls)
+        self.assertIn("https://news.example/keep-2", archived_urls)
+        self.assertIn("https://news.example/keep-3", archived_urls)
+        self.assertNotIn("https://news.example/no-archive", archived_urls)
+        for entry in archive.values():
+            self.assertEqual(entry["feed_url"], feed_url)
+            self.assertEqual(entry["source"], "Keep")
+            self.assertTrue(entry["published_at"])
+
+        # A later refresh seeds an older edition entry that predates archiving.
+        old_url = "https://news.example/from-old-edition"
+        old_sid = storage.article_sidecar_id(old_url)
+        storage.write_article_sidecar(old_sid, article_result(old_url))
+        old_edition = {
+            "sections": [{"id": "world", "kind": "news", "items": [{
+                "kind": "article", "title": "Old story", "source": "Keep",
+                "source_feed_url": feed_url, "canonical_url": old_url,
+                "reader": True, "sidecar": {"type": "article", "id": old_sid, "status": "ok"},
+            }]}],
+            "curated": {"title": "Watch & Listen", "items": []},
+        }
+        storage.save_user_edition("alice", old_edition)
+        with self.config_patch(), \
+                mock.patch.object(nf, "fetch", side_effect=FakeFeedFetcher({
+                    feed_url: xml, disabled_url: disabled_xml})), \
+                self.fake_extractor(lambda url, s="": article_result(url, s)):
+            nf.refresh_user("alice")
+        self.assertIn(old_sid, storage.load_user_archive("alice"))
+
+    def test_pruning_preserves_archived_and_saved_sidecars(self):
+        self.write_users("alice")
+        storage.save_user_settings("alice", {"sections": [
+            {"id": "world", "title": "World", "kind": "news", "cap": 1, "feeds": [
+                {"name": "Keep", "url": "https://archive.example/rss", "max_age_hours": 48},
+            ]},
+        ]})
+        old_ts = time.time() - 90 * 86400
+        ids = {}
+        for label in ("archived", "saved", "plain"):
+            url = f"https://news.example/{label}"
+            sid = storage.article_sidecar_id(url)
+            storage.write_article_sidecar(sid, article_result(url))
+            path = storage.article_sidecar_path(sid)
+            os.utime(path, (old_ts, old_ts))
+            ids[label] = (sid, path)
+        storage.merge_user_archive("alice", {ids["archived"][0]: {"url": "https://news.example/archived"}})
+        storage.set_user_saved("alice", ids["saved"][0], {"url": "https://news.example/saved"}, saved=True)
+        fetcher = FakeFeedFetcher({"https://archive.example/rss": rss_xml([
+            ("Archive reload", "https://news.example/keep-1", recent(1), "summary long enough for the test"),
+        ])})
+        with self.config_patch(), \
+                mock.patch.object(nf, "fetch", side_effect=fetcher), \
+                self.fake_extractor(lambda url, s="": article_result(url, s)):
+            nf.refresh_all_users()
+        self.assertTrue(ids["archived"][1].is_file())
+        self.assertTrue(ids["saved"][1].is_file())
+        self.assertFalse(ids["plain"][1].is_file())
+
+
+if __name__ == "__main__":
+    unittest.main()
 
 
 if __name__ == "__main__":
