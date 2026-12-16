@@ -25,7 +25,7 @@ COPY index.html settings.html login.html favicon.ico favicon.svg apple-touch-ico
 COPY fonts/ ./fonts/
 COPY news_server.py news_fetch.py diversions.py config.py storage.py security.py auth.py \
      extractor.py asr_client.py podcast_ingest.py backlog_worker.py weather.py \
-     settings_io.py text_utils.py ./
+     settings_io.py search_index.py text_utils.py ./
 COPY assets/ ./assets/
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
