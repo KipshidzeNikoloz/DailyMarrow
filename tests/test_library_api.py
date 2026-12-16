@@ -161,7 +161,8 @@ class LibraryApiTests(unittest.TestCase):
                                    headers={"X-CSRF-Token": csrf}, cookie=cookie)
         self.assertEqual(status, 200, data)
         self.assertFalse(data["saved"])
-        self.assertEqual(data["items"], [])
+        self.assertEqual(data["total"], 0)
+        self.assertNotIn("items", data)
 
     def test_save_rejects_other_users_article_and_bad_input(self):
         cookie, csrf = login(ADMIN, ADMIN_PW)
@@ -277,6 +278,31 @@ class LibraryApiTests(unittest.TestCase):
         self.assertEqual(data["total"], 3)
         self.assertEqual(len(data["items"]), 1)
         self.assertEqual(data["items"][0]["title"], "Saved 1")
+
+    def test_saved_endpoint_defaults_to_bounded_pages_and_caps_limit(self):
+        cookie, _csrf = login(ADMIN, ADMIN_PW)
+        entries = {}
+        for idx in range(55):
+            url = f"https://news.example/many-{idx}"
+            sid = storage.article_sidecar_id(url)
+            entries[sid] = {"url": url, "title": f"Saved {idx}",
+                            "saved_at": f"2026-12-{(idx % 28) + 1:02d}T00:00:00Z"}
+        storage.save_user_saved(ADMIN, entries)
+        status, _h, first = request("GET", "/api/saved", cookie=cookie)
+        self.assertEqual(status, 200, first)
+        self.assertEqual(first["limit"], 50)
+        self.assertEqual(first["offset"], 0)
+        self.assertEqual(first["total"], 55)
+        self.assertEqual(len(first["items"]), 50)
+        self.assertTrue(first["has_more"])
+        status, _h, second = request("GET", "/api/saved?offset=50", cookie=cookie)
+        self.assertEqual(status, 200)
+        self.assertEqual(len(second["items"]), 5)
+        self.assertFalse(second["has_more"])
+        status, _h, data = request("GET", "/api/saved?limit=500", cookie=cookie)
+        self.assertEqual(status, 400)
+        status, _h, data = request("GET", "/api/archive?limit=500", cookie=cookie)
+        self.assertEqual(status, 400)
 
     def test_reader_sidecar_access_includes_archive_and_saved_only_for_owner(self):
         cookie, csrf = login(ADMIN, ADMIN_PW)

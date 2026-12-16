@@ -1133,7 +1133,8 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
   var RD_DESK_NAV = {};
   var POD_UI_STATE = {};
   var SAVED_BY_SID = {}, SAVED_BY_URL = {}, SAVED_LOADED = false;
-  var LIB_TOKEN = 0, ARCHIVE_ITEMS = [], ARCHIVE_TOTAL = 0;
+  var LIB_TOKEN = 0, ARCHIVE_ITEMS = [], ARCHIVE_TOTAL = 0, SAVED_ITEMS = [], SAVED_TOTAL = 0;
+  var SAVED_HAS_MORE = false, SAVED_LOCAL_MUTATIONS = {};
   var rdFont = 'serif', rdSize = 'md';
   try {
     if (localStorage.getItem('dm-rd-font') === 'sans') rdFont = 'sans';
@@ -2974,8 +2975,7 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
     if (!raw) return '';
     try { return canonicalUrl(raw); } catch (e) { return raw; }
   }
-  function updateSavedItems(items){
-    SAVED_BY_SID = {}; SAVED_BY_URL = {};
+  function mergeSavedItems(items){
     (items || []).forEach(function(it){
       if (!it || typeof it !== 'object') return;
       var sid = String(it.sidecar_id || '').toLowerCase();
@@ -2984,7 +2984,21 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
       if (key) SAVED_BY_URL[key] = it;
     });
     SAVED_LOADED = true;
+  }
+  function updateSavedItems(items){
+    SAVED_BY_SID = {}; SAVED_BY_URL = {};
+    mergeSavedItems(items);
     refreshSavedUI();
+  }
+  function removeSavedItem(sid, url){
+    sid = String(sid || '').toLowerCase();
+    if (sid) delete SAVED_BY_SID[sid];
+    var key = savedKeyUrl(url);
+    if (key) delete SAVED_BY_URL[key];
+    Object.keys(SAVED_BY_URL).forEach(function(k){
+      var it = SAVED_BY_URL[k];
+      if (sid && it && String(it.sidecar_id || '').toLowerCase() === sid) delete SAVED_BY_URL[k];
+    });
   }
   function isSavedId(sid, url){
     sid = String(sid || '').toLowerCase();
@@ -2992,18 +3006,49 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
     var key = savedKeyUrl(url);
     return !!(key && SAVED_BY_URL[key]);
   }
+  function mergeLoadedSavedItems(items){
+    (items || []).forEach(function(it){
+      if (!it || typeof it !== 'object') return;
+      var sid = String(it.sidecar_id || '').toLowerCase();
+      if (sid && SAVED_LOCAL_MUTATIONS[sid]) return;
+      if (sid) SAVED_BY_SID[sid] = it;
+      var key = savedKeyUrl(it.url);
+      if (key) SAVED_BY_URL[key] = it;
+    });
+    SAVED_LOADED = true;
+    refreshSavedUI();
+  }
   function loadSavedState(){
-    return fetch('/api/saved', {credentials:'same-origin'})
-      .then(function(r){
-        if (r.status === 401) { goLogin(); throw new Error('auth'); }
-        if (!r.ok) throw new Error('saved ' + r.status);
-        return r.json();
-      })
-      .then(function(d){ updateSavedItems((d && d.items) || []); return d; })
-      .catch(function(err){
-        if (err && err.message === 'auth') return;
-        SAVED_LOADED = true;
-      });
+    var all = [], offset = 0, pages = 0;
+    function fetchPage(){
+      return fetch('/api/saved?limit=200&offset=' + offset, {credentials:'same-origin'})
+        .then(function(r){
+          if (r.status === 401) { goLogin(); throw new Error('auth'); }
+          if (!r.ok) throw new Error('saved ' + r.status);
+          return r.json();
+        })
+        .then(function(d){
+          var items = (d && d.items) || [];
+          all = all.concat(items);
+          offset += items.length;
+          pages += 1;
+          var total = Number(d && d.total);
+          if (!isFinite(total)) total = all.length;
+          if (items.length && offset < total && pages < 100) {
+            return fetchPage().catch(function(err){
+              if (err && err.message === 'auth') throw err;
+              return d;
+            });
+          }
+          return d;
+        });
+    }
+    return fetchPage().then(function(){
+      mergeLoadedSavedItems(all);
+    }).catch(function(err){
+      if (err && err.message === 'auth') return;
+      mergeLoadedSavedItems(all);
+    });
   }
   function saveBtnHtml(it){
     var sid = it && (it.sidecar_id || (it.sidecar && it.sidecar.id)) || '';
@@ -3029,6 +3074,29 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
     });
     if (typeof updateRdSave === 'function') updateRdSave();
   }
+  function appendUniqueSaved(base, more){
+    var out = (base || []).slice();
+    var seen = {};
+    out.forEach(function(it){
+      var sid = String((it && it.sidecar_id) || '').toLowerCase();
+      if (sid) seen[sid] = true;
+    });
+    (more || []).forEach(function(it){
+      var sid = String((it && it.sidecar_id) || '').toLowerCase();
+      if (sid && seen[sid]) return;
+      if (sid) seen[sid] = true;
+      out.push(it);
+    });
+    return out;
+  }
+  function paintSavedItems(){
+    setSafeHtml(content, renderLibraryList('Saved', 'Read later',
+      SAVED_ITEMS, {total: SAVED_TOTAL, more: SAVED_HAS_MORE,
+        moreAttr: 'data-saved-more',
+        empty: 'No saved stories yet. Use Save in the reader or on a story row.'}));
+    refreshReadUI();
+    refreshSavedUI();
+  }
   function toggleSaved(url, sid, button){
     var target = !isSavedId(sid, url);
     if (button) button.disabled = true;
@@ -3039,8 +3107,30 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
         if (button) button.title = d.error || 'Could not update saved list.';
         return;
       }
-      updateSavedItems(d.items || []);
-      if (CURRENT_ROUTE && CURRENT_ROUTE.view === 'saved') renderSavedView();
+      var itemSid = String((d.item && d.item.sidecar_id) || sid || '').toLowerCase();
+      if (itemSid) SAVED_LOCAL_MUTATIONS[itemSid] = true;
+      if (target) {
+        if (d.item) mergeSavedItems([d.item]);
+      } else {
+        removeSavedItem(sid, url);
+      }
+      refreshSavedUI();
+      if (CURRENT_ROUTE && CURRENT_ROUTE.view === 'saved') {
+        var total = Number(d.total);
+        if (isFinite(total)) SAVED_TOTAL = total;
+        if (target) {
+          if (d.item) SAVED_ITEMS = appendUniqueSaved([d.item], SAVED_ITEMS);
+        } else {
+          SAVED_ITEMS = SAVED_ITEMS.filter(function(it){
+            if (itemSid && String((it && it.sidecar_id) || '').toLowerCase() === itemSid) return false;
+            var key = savedKeyUrl(it && it.url);
+            return !(key && key === savedKeyUrl(url));
+          });
+        }
+        SAVED_HAS_MORE = (d && typeof d.has_more === 'boolean')
+          ? !!d.has_more : SAVED_ITEMS.length < SAVED_TOTAL;
+        paintSavedItems();
+      }
     }).catch(function(){ if (button) button.disabled = false; });
   }
   function libraryItemForReader(item){
@@ -3081,15 +3171,16 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
       h += '<div class="view-empty"><p>' + esc(opts.empty || 'Nothing here yet.') + '</p></div>';
     } else {
       h += '<div class="desk-list">' + items.map(libraryRowHtml).join('') + '</div>';
-      if (opts.more) h += '<div class="lib-more"><button type="button" class="btn ghost" data-archive-more>Load more</button></div>';
+      if (opts.more) h += '<div class="lib-more"><button type="button" class="btn ghost" ' + (opts.moreAttr || 'data-archive-more') + '>Load more</button></div>';
     }
     return h + '</section>';
   }
   function renderSavedView(){
     var tok = ++LIB_TOKEN;
+    SAVED_ITEMS = []; SAVED_TOTAL = 0; SAVED_HAS_MORE = false;
     setSafeHtml(content, '<section class="desk-view lib-view"><div class="view-head"><h1>Saved</h1></div>' +
       '<div class="loading">Loading saved stories\u2026</div></section>');
-    fetch('/api/saved', {credentials:'same-origin'})
+    fetch('/api/saved?limit=50&offset=0', {credentials:'same-origin'})
       .then(function(r){
         if (r.status === 401) { goLogin(); throw new Error('auth'); }
         if (!r.ok) throw new Error('saved ' + r.status);
@@ -3097,11 +3188,13 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
       })
       .then(function(d){
         if (tok !== LIB_TOKEN || !CURRENT_ROUTE || CURRENT_ROUTE.view !== 'saved') return;
-        updateSavedItems((d && d.items) || []);
-        setSafeHtml(content, renderLibraryList('Saved', 'Read later',
-          (d && d.items) || [], {empty: 'No saved stories yet. Use Save in the reader or on a story row.'}));
-        refreshReadUI();
-        refreshSavedUI();
+        SAVED_ITEMS = (d && d.items) || [];
+        var total = Number(d && d.total);
+        SAVED_TOTAL = isFinite(total) ? total : SAVED_ITEMS.length;
+        SAVED_HAS_MORE = (d && typeof d.has_more === 'boolean')
+          ? !!d.has_more : SAVED_ITEMS.length < SAVED_TOTAL;
+        mergeSavedItems(SAVED_ITEMS);
+        paintSavedItems();
       })
       .catch(function(err){
         if (err && err.message === 'auth') return;
@@ -3110,6 +3203,29 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
             '<div class="view-empty"><p>Could not load saved stories.</p></div></section>');
         }
       });
+  }
+  function loadMoreSaved(btn){
+    if (!btn) return;
+    btn.disabled = true;
+    var tok = LIB_TOKEN;
+    fetch('/api/saved?limit=50&offset=' + SAVED_ITEMS.length, {credentials:'same-origin'})
+      .then(function(r){
+        if (r.status === 401) { goLogin(); throw new Error('auth'); }
+        if (!r.ok) throw new Error('saved ' + r.status);
+        return r.json();
+      })
+      .then(function(d){
+        if (tok !== LIB_TOKEN || !CURRENT_ROUTE || CURRENT_ROUTE.view !== 'saved') return;
+        var more = (d && d.items) || [];
+        SAVED_ITEMS = appendUniqueSaved(SAVED_ITEMS, more);
+        var total = Number(d && d.total);
+        SAVED_TOTAL = isFinite(total) ? total : SAVED_ITEMS.length;
+        SAVED_HAS_MORE = (d && typeof d.has_more === 'boolean')
+          ? !!d.has_more : SAVED_ITEMS.length < SAVED_TOTAL;
+        mergeSavedItems(more);
+        paintSavedItems();
+      })
+      .catch(function(err){ if (err && err.message === 'auth') return; if (btn) btn.disabled = false; });
   }
   function archiveViewHtml(items, total, more){
     var h = '<section class="desk-view lib-view"><div class="view-head"><h1>Archive</h1>' +
@@ -4454,6 +4570,12 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
     if (saveBtn) {
       e.preventDefault();
       toggleSaved(saveBtn.getAttribute('data-save-url') || '', saveBtn.getAttribute('data-save-id') || '', saveBtn);
+      return;
+    }
+    var savedMore = t.closest('[data-saved-more]');
+    if (savedMore) {
+      e.preventDefault();
+      loadMoreSaved(savedMore);
       return;
     }
     var archiveMore = t.closest('[data-archive-more]');
