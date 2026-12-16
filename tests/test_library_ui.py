@@ -79,6 +79,11 @@ class LibraryUiTests(unittest.TestCase):
             "LIBRARY_NOTICE",
             "repaintLibraryView",
             "Could not update tags.",
+            "searchPodcastRowHtml",
+            "SEARCH_PODCASTS",
+            "data-search-podcast",
+            "item.kind === 'podcast'",
+            "openPodcast(spIt",
         ):
             self.assertIn(token, INDEX, token)
 
