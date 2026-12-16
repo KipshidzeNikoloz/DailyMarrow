@@ -55,15 +55,101 @@ class PodcastDiscoveryResult(list):
 # --------------------------------------------------------------------------
 
 
+def _abs_host_matches(base_url: str, allowed_hosts) -> bool:
+    entries = [str(item).strip().lower() for item in (allowed_hosts or []) if str(item).strip()]
+    if not entries:
+        return True
+    parts = urllib.parse.urlsplit(str(base_url or "").strip())
+    host = (parts.hostname or "").lower()
+    if not host:
+        return False
+    port = parts.port
+    netloc = (parts.netloc or "").lower()
+    candidates = {host, netloc}
+    if port is not None:
+        candidates.add(f"{host}:{port}")
+    for entry in entries:
+        if entry in candidates:
+            return True
+        if entry.startswith("[") and entry.strip("[]") == host:
+            return True
+    return False
+
+
+def _abs_public_url_allowed(base_url: str) -> bool:
+    try:
+        security.validate_public_url(base_url, resolve_dns=True)
+        return True
+    except (security.FetchError, security.UnsafeURLError):
+        return False
+
+
+def abs_url_policy_for_user(
+    user_id: str | None, base_url: str
+) -> tuple[bool, bool]:
+    """Return ``(allowed, allow_private)`` for an ABS API URL.
+
+    Non-admin accounts may only reach public targets unless the host is in
+    ``ABS_ALLOWED_HOSTS``.  DNS failures fail closed rather than opening the
+    SSRF policy.  The returned ``allow_private`` flag is passed all the way to
+    the pinned fetch so a second DNS answer cannot widen the policy.
+    """
+    base = str(base_url or "").strip()
+    if not base:
+        return False, False
+    private_enabled = bool(getattr(config, "ABS_ALLOW_PRIVATE_NETWORK", True))
+    allowed_hosts = list(getattr(config, "ABS_ALLOWED_HOSTS", []) or [])
+    if allowed_hosts:
+        if not _abs_host_matches(base, allowed_hosts):
+            return False, False
+        if private_enabled:
+            return True, True
+        return _abs_public_url_allowed(base), False
+    if not private_enabled:
+        return _abs_public_url_allowed(base), False
+    user = None
+    if user_id:
+        try:
+            import auth
+            user = auth.get_user(str(user_id))
+        except Exception:
+            user = None
+    if user is not None and user.get("role") != "admin":
+        # Non-admin accounts always revalidate as public at fetch time.
+        return _abs_public_url_allowed(base), False
+    return True, True
+
+
+def abs_url_allowed_for_user(user_id: str | None, base_url: str) -> bool:
+    """Apply the global ABS host allowlist and per-account private-network policy."""
+    return abs_url_policy_for_user(user_id, base_url)[0]
+
+
 class AudiobookshelfClient:
-    def __init__(self, base_url: str, token: str, timeout: float = 20):
+    def __init__(
+        self,
+        base_url: str,
+        token: str,
+        timeout: float = 20,
+        *,
+        allow_private: bool | None = None,
+    ):
         self.base_url = str(base_url or "").strip().rstrip("/")
         self.token = str(token or "")
         self.timeout = float(timeout or 20)
+        if allow_private is None:
+            allow_private = bool(getattr(config, "ABS_ALLOW_PRIVATE_NETWORK", True))
+        self.allow_private = bool(allow_private)
 
     def _request(self, path: str, params: dict | None = None):
         if not self.base_url:
             raise AudiobookshelfError("Audiobookshelf base URL is not configured")
+        if not _abs_host_matches(
+            self.base_url, getattr(config, "ABS_ALLOWED_HOSTS", []) or []
+        ):
+            raise AudiobookshelfError(
+                "Audiobookshelf host is not in ABS_ALLOWED_HOSTS", status=403
+            )
         url = self.base_url + path
         if params:
             query = urllib.parse.urlencode(
@@ -79,14 +165,13 @@ class AudiobookshelfClient:
             headers["Authorization"] = f"Bearer {self.token}"
         if urllib.parse.urlsplit(url).scheme not in ("http", "https"):
             raise AudiobookshelfError(f"unsupported URL scheme for {path}")
-        allow_private = bool(getattr(config, "ABS_ALLOW_PRIVATE_NETWORK", True))
         try:
             result = security.safe_fetch_url(
                 url,
                 timeout=self.timeout,
                 max_bytes=16 * 1024 * 1024,
                 headers=headers,
-                allow_private=allow_private,
+                allow_private=self.allow_private,
                 max_redirects=0,
             )
         except security.UnsafeURLError as exc:
@@ -99,11 +184,10 @@ class AudiobookshelfClient:
             ) from exc
         raw = result.body
         if result.status >= 400:
-            body_preview = raw[:2048].decode("utf-8", errors="replace").strip()
-            message = f"Audiobookshelf HTTP {result.status} for {path}"
-            if body_preview:
-                message = f"{message}: {body_preview[:300]}"
-            raise AudiobookshelfError(message, status=result.status)
+            raise AudiobookshelfError(
+                f"Audiobookshelf HTTP {result.status} for {path}",
+                status=result.status,
+            )
         try:
             return json.loads(raw.decode("utf-8", errors="replace"))
         except ValueError as exc:
@@ -1350,8 +1434,21 @@ def discover_user_podcasts(
     abs_url = str(settings.get("abs_url") or settings.get("abs_base_url") or "").strip()
     if not abs_url:
         return result
+    allowed, allow_private = abs_url_policy_for_user(user_id, abs_url)
+    if not allowed:
+        result.errors.append(
+            {
+                "feed_url": abs_url,
+                "error": "Audiobookshelf URL is not allowed for this account.",
+                "source": "audiobookshelf",
+                "at": storage.now_iso(),
+            }
+        )
+        return result
     timeout = _coerce_number(settings.get("abs_timeout")) or 20
-    client = AudiobookshelfClient(abs_url, abs_token, timeout=timeout)
+    client = AudiobookshelfClient(
+        abs_url, abs_token, timeout=timeout, allow_private=allow_private
+    )
     seen_error_messages: set[str] = set()
 
     def record_error(exc: Exception, context: str = "") -> None:

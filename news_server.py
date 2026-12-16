@@ -166,6 +166,7 @@ _read_limit_state: dict[str, object] = {"limit": None, "limiter": None}
 _refresh_limit_state: dict[str, object] = {"limit": None, "limiter": None}
 _resummarize_limit_state: dict[str, object] = {"limit": None, "limiter": None}
 _login_limit_state: dict[str, object] = {"limit": None, "limiter": None}
+_abs_limit_state: dict[str, object] = {"limit": None, "limiter": None}
 _limit_lock = threading.Lock()
 
 
@@ -203,6 +204,10 @@ def _refresh_limiter():
 
 def _resummarize_limiter():
     return _limiter_for(_resummarize_limit_state, 10)
+
+
+def _abs_test_limiter():
+    return _limiter_for(_abs_limit_state, 10)
 
 
 _refresh_lock = threading.Lock()
@@ -278,6 +283,7 @@ def reset_runtime_state() -> None:
         _read_limit_state.update(limit=None, limiter=None)
         _refresh_limit_state.update(limit=None, limiter=None)
         _login_limit_state.update(limit=None, limiter=None)
+        _abs_limit_state.update(limit=None, limiter=None)
     with _refresh_lock:
         _refresh_states.clear()
     with _weather_lock:
@@ -2737,6 +2743,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if key in payload:
                 val, errs = _validate_http_url_or_empty(payload.get(key), label)
                 errors += errs
+                if key == "abs_url" and val and not podcast_ingest.abs_url_allowed_for_user(uid, val):
+                    errors.append("Audiobookshelf API URL is not allowed for this account.")
                 clean[key] = val
         if "abs_library_ids" in payload:
             val, errs = _normalize_library_ids(payload.get("abs_library_ids"))
@@ -3038,6 +3046,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _handle_abs_test(self, session: dict, payload: dict | None = None):
         uid = session["uid"]
+        if not _abs_test_limiter().allow(uid):
+            self._json(
+                {"ok": False, "error": "Too many Audiobookshelf connection tests. Wait a moment and try again."},
+                429,
+            )
+            return
         saved = storage.load_user_settings(uid)
         settings = dict(saved) if isinstance(saved, dict) else {}
         override_token = ""
@@ -3085,6 +3099,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 400,
             )
             return
+        allowed, allow_private = podcast_ingest.abs_url_policy_for_user(uid, base)
+        if not allowed:
+            self._json(
+                {"ok": False, "error": "Audiobookshelf URL is not allowed for this account."},
+                403,
+            )
+            return
         cls = getattr(podcast_ingest, "AudiobookshelfClient", None)
         if cls is None:
             self._json(
@@ -3092,7 +3113,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             )
             return
         try:
-            client = cls(base, token, timeout=20)
+            client = cls(base, token, timeout=20, allow_private=allow_private)
             libs = client.list_podcast_libraries()
             if isinstance(libs, (list, tuple)):
                 lib_list = list(libs)

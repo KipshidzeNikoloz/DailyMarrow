@@ -1569,7 +1569,7 @@ class BatchOneServerTests(ServerTestCase):
         seen = {}
 
         class FakeClient:
-            def __init__(self, base_url, token, timeout=20):
+            def __init__(self, base_url, token, timeout=20, **kwargs):
                 seen["base"] = base_url
                 seen["token"] = token
 
@@ -1589,6 +1589,81 @@ class BatchOneServerTests(ServerTestCase):
         self.assertEqual(seen["base"], "http://unsaved.local:8080")
         self.assertEqual(seen["token"], "unsaved-token-123")
         self.assertEqual(r.json["public_url"], "https://public.example")
+
+    def test_non_admin_abs_private_target_requires_allowlist_and_errors_redacted(self):
+        user_cookie, user_csrf = self.login(USER, USER_PW)
+        admin_cookie, admin_csrf = self.login(ADMIN, ADMIN_PW)
+        with mock.patch.object(news_server.podcast_ingest, "AudiobookshelfClient") as client_cls:
+            client_cls.side_effect = AssertionError("client should not be constructed")
+            r = self.request(
+                "POST", "/api/abs/test",
+                {"abs_url": "http://127.0.0.1:13378", "abs_token": "tok"},
+                cookie=user_cookie, csrf=user_csrf,
+            )
+            self.assertEqual(r.status, 403, r.body[:300])
+            r = self.request(
+                "POST", "/api/settings",
+                {"abs_url": "http://127.0.0.1:13378"},
+                cookie=user_cookie, csrf=user_csrf,
+            )
+            self.assertEqual(r.status, 400, r.body[:300])
+            self.assertIn("not allowed", r.body.decode("utf-8"))
+            # Allowlisted private host is accepted for non-admin users.
+            with mock.patch.object(config, "ABS_ALLOWED_HOSTS", ["127.0.0.1:13378"]):
+                class FakeClient:
+                    def __init__(self, base_url, token, timeout=20, **kwargs):
+                        self.base_url = base_url
+                        self.allow_private = kwargs.get("allow_private")
+                    def list_podcast_libraries(self):
+                        return []
+                client_cls.side_effect = None
+                client_cls.return_value = FakeClient(
+                    "http://127.0.0.1:13378", "tok", allow_private=True
+                )
+                r = self.request(
+                    "POST", "/api/abs/test",
+                    {"abs_url": "http://127.0.0.1:13378", "abs_token": "tok"},
+                    cookie=user_cookie, csrf=user_csrf,
+                )
+                self.assertEqual(r.status, 200, r.body[:300])
+            # Global allowlist rejects hosts not on the list, even for admins.
+            with mock.patch.object(config, "ABS_ALLOWED_HOSTS", ["allowed.example:8080"]):
+                r = self.request(
+                    "POST", "/api/abs/test",
+                    {"abs_url": "http://other.example:8080", "abs_token": "tok"},
+                    cookie=admin_cookie, csrf=admin_csrf,
+                )
+                self.assertEqual(r.status, 403, r.body[:300])
+            # Fail closed when policy DNS validation errors.
+            with mock.patch.object(
+                news_server.podcast_ingest.security,
+                "validate_public_url",
+                side_effect=news_server.podcast_ingest.security.FetchError("dns down"),
+            ):
+                r = self.request(
+                    "POST", "/api/abs/test",
+                    {"abs_url": "https://public.example", "abs_token": "tok"},
+                    cookie=user_cookie, csrf=user_csrf,
+                )
+                self.assertEqual(r.status, 403, r.body[:300])
+                self.assertFalse(
+                    news_server.podcast_ingest.abs_url_allowed_for_user(
+                        USER, "https://public.example"
+                    )
+                )
+            # ABS_ALLOW_PRIVATE_NETWORK=false rejects private URLs at save/test too.
+            with mock.patch.object(config, "ABS_ALLOW_PRIVATE_NETWORK", False):
+                r = self.request(
+                    "POST", "/api/abs/test",
+                    {"abs_url": "http://127.0.0.1:13378", "abs_token": "tok"},
+                    cookie=admin_cookie, csrf=admin_csrf,
+                )
+                self.assertEqual(r.status, 403, r.body[:300])
+                self.assertFalse(
+                    news_server.podcast_ingest.abs_url_allowed_for_user(
+                        ADMIN, "http://127.0.0.1:13378"
+                    )
+                )
 
     def test_diagnostics_and_probe_endpoints(self):
         cookie, csrf = self.login(ADMIN, ADMIN_PW)
