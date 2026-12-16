@@ -807,6 +807,45 @@ def _process_podcast_task(task: dict) -> dict:
 # --------------------------------------------------------------------------
 
 
+def _mark_article_failed_from_task(task: dict, error: str) -> None:
+    raw_task_payload = task.get("payload")
+    raw_payload: dict = raw_task_payload if isinstance(raw_task_payload, dict) else {}
+    url = str(raw_payload.get("url") or raw_payload.get("link") or "")
+    sidecar_id = str(raw_payload.get("sidecar_id") or "")
+    if not sidecar_id and url:
+        sidecar_id = storage.article_sidecar_id(url)
+    if not sidecar_id and not url:
+        return
+    users = _task_user_ids(task)
+    canonical_url = str(raw_payload.get("canonical_url") or url or "")
+
+    def updater(item: dict) -> bool:
+        sc_raw = item.get("sidecar")
+        sc = dict(sc_raw) if isinstance(sc_raw, dict) else {}
+        current = str(sc.get("status") or item.get("status") or "")
+        if current in ("ok", "degraded", "paywalled", "blocked"):
+            return False
+        sc.update(
+            {
+                "type": "article",
+                "status": "error",
+                "last_error": str(error or ""),
+            }
+        )
+        if sidecar_id and not sc.get("id"):
+            sc["id"] = sidecar_id
+        item["sidecar"] = sc
+        return True
+
+    _patch_editions(
+        sidecar_id,
+        updater,
+        candidate_users=users,
+        canonical_url=canonical_url or None,
+        kind="article",
+    )
+
+
 def _mark_podcast_failed_from_task(task: dict, error: str) -> None:
     raw_task_payload = task.get("payload")
     raw_payload: dict = raw_task_payload if isinstance(raw_task_payload, dict) else {}
@@ -956,11 +995,23 @@ def run_once(now=None) -> dict:
         storage.prune_backlog(max_age_hours=BACKLOG_RETENTION_HOURS)
     except Exception as exc:
         summary["errors"].append(str(exc))
+    stale_failed: list[dict] = []
     try:
-        claimed = storage.claim_due_tasks(limit=None, now=now)
+        claimed = storage.claim_due_tasks(
+            limit=None, now=now, stale_failed=stale_failed
+        )
     except Exception as exc:
         summary["errors"].append(str(exc))
         return summary
+    for task in stale_failed:
+        err = str(task.get("last_error") or "stale claim recovery")
+        try:
+            if task.get("type") == "podcast_transcribe":
+                _mark_podcast_failed_from_task(task, err)
+            elif task.get("type") == "article_extract":
+                _mark_article_failed_from_task(task, err)
+        except Exception as exc:  # noqa: BLE001 - recovery must not stop queue work
+            summary["errors"].append(str(exc))
     if not claimed:
         return summary
     summary["claimed"] = len(claimed)

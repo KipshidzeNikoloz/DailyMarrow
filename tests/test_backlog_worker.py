@@ -378,6 +378,50 @@ class ArticleWorkerTest(WorkerCase):
             idle = bw.run_once(now=nxt + 1000)
         self.assertEqual(idle["claimed"], 0)
 
+    def test_stale_running_tasks_patch_editions_on_recovery(self):
+        url = "https://news.example/stale-article"
+        sid = storage.article_sidecar_id(url)
+        storage.save_user_edition("staleart", article_edition("staleart", url, sid))
+        article_task = storage.enqueue_task({
+            "type": "article_extract",
+            "payload": {
+                "url": url,
+                "sidecar_id": sid,
+                "title": "Story title",
+                "user_ids": ["staleart"],
+            },
+            "user_ids": ["staleart"],
+            "max_attempts": 1,
+            "next_attempt_at": 1000.0,
+        })
+        psid = hashlib.sha256(b"stale-podcast").hexdigest()
+        storage.save_user_edition("stalepod", podcast_edition("stalepod", psid))
+        podcast_task = storage.enqueue_task({
+            "type": "podcast_transcribe",
+            "payload": {
+                "sidecar_id": psid,
+                "title": "Episode title",
+                "show_title": "Show name",
+                "canonical_url": "https://abs.example/item/x?episode=y",
+                "user_ids": ["stalepod"],
+            },
+            "user_ids": ["stalepod"],
+            "max_attempts": 1,
+            "next_attempt_at": 1000.0,
+        })
+        claimed = storage.claim_due_tasks(limit=None, now=1000.0)
+        self.assertEqual({t["id"] for t in claimed}, {article_task, podcast_task})
+        stale_at = 1000.0 + float(config.WORKER_TASK_STALE_SECONDS) + 5.0
+        with self.config_patch():
+            summary = bw.run_once(now=stale_at)
+        self.assertEqual(summary["claimed"], 0)
+        self.assertEqual((storage.get_task(article_task) or {}).get("status"), "failed")
+        self.assertEqual((storage.get_task(podcast_task) or {}).get("status"), "failed")
+        art_card = storage.load_user_edition("staleart")["sections"][0]["items"][0]
+        self.assertEqual(art_card["sidecar"]["status"], "error")
+        pod_card = storage.load_user_edition("stalepod")["sections"][0]["items"][0]
+        self.assertEqual(pod_card["sidecar"]["status"], "failed")
+
     def test_missing_extractor_module_degrades_gracefully(self):
         url = "https://news.example/no-module"
         sid = storage.article_sidecar_id(url)
