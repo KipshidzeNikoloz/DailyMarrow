@@ -57,7 +57,7 @@ jobs:
           assert "ARG INSTALL_FFMPEG=0" in dockerfile
           assert "if [ \"$INSTALL_FFMPEG\" = \"1\" ]" in dockerfile
           assert "if [ \"$INSTALL_TRAFILATURA\" = \"1\" ]" in dockerfile
-          assert "trafilatura>=" in dockerfile
+          assert "trafilatura==2.4.0" in dockerfile
           print("Optional Docker build arguments are wired correctly.")
           PY
 

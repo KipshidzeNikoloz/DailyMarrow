@@ -17,7 +17,7 @@ RUN if [ "$INSTALL_FFMPEG" = "1" ]; then \
         && rm -rf /var/lib/apt/lists/*; \
     fi \
     && if [ "$INSTALL_TRAFILATURA" = "1" ]; then \
-        pip install --no-cache-dir 'trafilatura>=1.12,<3'; \
+        pip install --no-cache-dir 'trafilatura==2.4.0'; \
     fi
 
 # Front-end (served from /app) and server + fetcher scripts
