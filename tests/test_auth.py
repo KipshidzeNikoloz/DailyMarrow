@@ -147,6 +147,16 @@ class UsersTest(_AuthTestCase):
         with self.assertRaises(ValueError):
             auth.create_user("bob", "password", role="root")
 
+    def test_unknown_user_verification_performs_dummy_hash_check(self):
+        from unittest import mock
+
+        with mock.patch.object(auth, "verify_password", wraps=auth.verify_password) as vp:
+            self.assertIsNone(auth.verify_user("nobody", "some-password"))
+        self.assertEqual(vp.call_count, 1)
+        encoded = vp.call_args[0][1]
+        self.assertTrue(str(encoded).startswith("pbkdf2_sha256$"))
+        self.assertEqual(vp.call_args[0][0], "some-password")
+
     def test_password_minimum_enforced_in_service_layer(self):
         with self.assertRaises(ValueError):
             auth.create_user("shorty", "short")

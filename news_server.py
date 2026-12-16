@@ -49,6 +49,7 @@ import backup  # noqa: E402
 import config  # noqa: E402
 import diversions  # noqa: E402
 import extractor  # noqa: E402
+import login_throttle  # noqa: E402
 import news_fetch  # noqa: E402
 import observability  # noqa: E402
 import podcast_ingest  # noqa: E402
@@ -172,6 +173,8 @@ _resummarize_limit_state: dict[str, object] = {"limit": None, "limiter": None}
 _login_limit_state: dict[str, object] = {"limit": None, "limiter": None}
 _abs_limit_state: dict[str, object] = {"limit": None, "limiter": None}
 _limit_lock = threading.Lock()
+_login_gate = threading.Lock()
+_login_slots = threading.BoundedSemaphore(4)
 
 
 def _limiter_for(state: dict, limit: int):
@@ -2466,6 +2469,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
             self._handle_backup_download(session)
             return
+        if path == "/api/admin/login-attempts":
+            if not self._require_admin(session):
+                return
+            self._json({"ok": True, "attempts": login_throttle.list_entries()})
+            return
         if path == "/api/admin/audit":
             if not self._require_admin(session):
                 return
@@ -2698,6 +2706,32 @@ class Handler(http.server.BaseHTTPRequestHandler):
             }
             self._json(_discover_ai_models(draft))
             return
+        if path == "/api/admin/login-attempts/reset":
+            if not self._require_admin(session):
+                return
+            if payload.get("all") is True:
+                cleared = login_throttle.clear_all()
+                target_label = "all"
+            else:
+                target = str(
+                    payload.get("username")
+                    or payload.get("user_id")
+                    or payload.get("id")
+                    or ""
+                ).strip()
+                if not target:
+                    self._json({"ok": False, "error": "A username is required."}, 400)
+                    return
+                cleared = 1 if login_throttle.clear(target) else 0
+                target_label = target
+            observability.audit(
+                "login_throttle_cleared",
+                actor=uid,
+                ip=self._client_ip(),
+                details={"target": target_label, "cleared": cleared},
+            )
+            self._json({"ok": True, "cleared": cleared})
+            return
         if path == "/api/admin/users":
             if not self._require_admin(session):
                 return
@@ -2821,6 +2855,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         client_ip = self._client_ip()
         username = str(payload.get("username") or payload.get("user") or "").strip()[:128]
+        if not _login_slots.acquire(blocking=False):
+            observability.audit("login_rate_limited", actor=username, ip=client_ip)
+            if form_mode:
+                self._redirect("/login?error=rate-limited", 303)
+            else:
+                self._json({"ok": False, "error": "Too many sign-in attempts."}, 429)
+            return
+        try:
+            with _login_gate:
+                self._handle_login_locked(payload, client_ip, username, form_mode)
+        finally:
+            _login_slots.release()
+
+    def _handle_login_locked(self, payload: dict, client_ip: str, username: str, form_mode: bool):
         if _login_rate_exceeded(client_ip):
             observability.audit(
                 "login_rate_limited",
@@ -2833,9 +2881,40 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._json({"ok": False, "error": "Too many sign-in attempts."}, 429)
             return
         password = str(payload.get("password") or "")
-        rec = auth.verify_user(username, password) if username and password else None
+        account_key = username.strip().lower()
+        retry_in = login_throttle.remaining_seconds(account_key) if account_key else 0
+        if retry_in > 0:
+            observability.audit(
+                "login_account_locked",
+                actor=username,
+                ip=client_ip,
+                details={"retry_in": retry_in},
+            )
+            if form_mode:
+                self._redirect("/login?error=rate-limited", 303)
+            else:
+                self._json(
+                    {
+                        "ok": False,
+                        "error": "Too many sign-in attempts. Try again shortly.",
+                        "retry_in": retry_in,
+                    },
+                    429,
+                    headers={"Retry-After": str(retry_in)},
+                )
+            return
+        rec = auth.verify_user(username, password) if username else None
         if not rec:
             _record_login_failure(client_ip)
+            if account_key:
+                lock = login_throttle.record_failure(account_key, ip=client_ip)
+                if lock.get("locked_seconds"):
+                    observability.audit(
+                        "login_account_locked",
+                        actor=username,
+                        ip=client_ip,
+                        details={"retry_in": int(lock.get("locked_seconds") or 0)},
+                    )
             observability.audit("login_failed", actor=username, ip=client_ip)
             if form_mode:
                 self._redirect("/login?error=invalid", 303)
@@ -2843,6 +2922,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._json({"ok": False, "error": "Invalid username or password."}, 401)
             return
         _clear_login_failures(client_ip)
+        if account_key:
+            login_throttle.clear(account_key)
         observability.audit("login", actor=rec["user_id"], ip=client_ip)
         token = auth.create_session(
             rec["user_id"],

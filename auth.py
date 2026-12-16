@@ -46,6 +46,8 @@ _SECRET_LOCKS: dict[str, threading.RLock] = {}
 _SYSTEM_SECRET_LOCK = threading.RLock()
 _VAULT_ITERATIONS_MIN = 10_000
 _VAULT_ITERATIONS_MAX = 10_000_000
+_DUMMY_HASH_LOCK = threading.Lock()
+_DUMMY_HASHES: dict[int, str] = {}
 
 
 def _b64e(data: bytes) -> str:
@@ -298,9 +300,21 @@ def list_users() -> list[dict]:
     return [_public(uid, rec) for uid, rec in sorted(data["users"].items())]
 
 
+def _dummy_password_hash(iterations: int) -> str:
+    with _DUMMY_HASH_LOCK:
+        cached = _DUMMY_HASHES.get(iterations)
+        if cached is None:
+            cached = hash_password("timing-equalizer-unused-password", iterations=iterations)
+            _DUMMY_HASHES[iterations] = cached
+        return cached
+
+
 def verify_user(username: str, password: str) -> dict | None:
     found = _find_record(_load_users(), username)
     if not found:
+        # Equalise unknown-account timing with a dummy PBKDF2 verification.
+        if isinstance(password, str):
+            verify_password(password, _dummy_password_hash(PBKDF2_ITERATIONS))
         return None
     uid, rec = found
     if not verify_password(password, rec.get("password_hash", "")):
