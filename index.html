@@ -616,6 +616,11 @@ html.reader-on{overflow:hidden}
 .tr-regen-msg.err{color:var(--bad)}
 .tr-regen-msg.ok{color:var(--ok)}
 .tr-transcript{margin-top:.2em}
+.tr-audio{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:.25rem 0 .9rem;padding:8px 10px;border:1px solid var(--rule);border-radius:8px;background:var(--bg-2)}
+.tr-audio audio{flex:1 1 18rem;min-width:0;width:100%;height:38px}
+.tr-audio-time{font:500 11px/1.2 var(--sans);color:var(--ink-2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.tr-seg.tr-playing{background:var(--accent-soft);box-shadow:inset 2px 0 0 var(--accent)}
+.tr-seg.tr-playing .tr-text{font-weight:500}
 .tr-summary{font-family:var(--serif);font-style:italic;font-size:calc(var(--rd-fs,1.02rem) * 1.04);line-height:1.6;margin-bottom:1.1em;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .tr-takeaways,.tr-highlights{margin:0 0 1.2em;padding:0;border-top:1px solid var(--rule);padding-top:.8em}
 .tr-takeaways h3,.tr-highlights h3{font:500 .7rem/1.4 var(--sans);letter-spacing:.12em;text-transform:uppercase;color:var(--ink-2);margin:0 0 .45em}
@@ -4176,6 +4181,7 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
 
   function rdModalCleanup(){
     rdToken++;
+    stopPodcastAudio();
     if (rdKind === 'podcast' && rdCurrentItem && rdCurrentItem.sidecar && rdCurrentItem.sidecar.id) {
       var st = POD_UI_STATE[rdCurrentItem.sidecar.id];
       if (st) st.scrollTop = rdBody.scrollTop;
@@ -4436,6 +4442,7 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
   function rdOpenArticle(u, anchor, opts){
     opts = opts || {};
     var fromStep = !!opts.fromStep;
+    stopPodcastAudio();
     rdKind = 'article';
     rdCurrentUrl = u;
     var it = LINKS[u] || {};
@@ -4535,6 +4542,84 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
     if (h.quote) out += '<blockquote class="pod-quote">' + esc(h.quote) + '</blockquote>';
     return out + '</li>';
   }
+  function safePodcastAudioUrl(sidecar){
+    if (!sidecar || !sidecar.audio_streamable) return '';
+    var u = sidecar.audio_stream_url;
+    if (typeof u !== 'string' || u.indexOf('/api/podcast/') !== 0 || u.indexOf('//') === 0) return '';
+    return u;
+  }
+  function stopPodcastAudio(){
+    var audio = document.getElementById('podAudio');
+    if (!audio) return;
+    try { audio.pause(); } catch (e) {}
+    try { audio.removeAttribute('src'); audio.load(); } catch (e) {}
+  }
+  function podcastRowAt(rows, sec){
+    if (!rows || !rows.length) return null;
+    var target = Number(sec);
+    if (isNaN(target)) return null;
+    var last = rows[0];
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      var start = Number(r.start) || 0;
+      var end = Number(r.seg && r.seg.end);
+      if (isNaN(end)) end = start;
+      if (target < start) break;
+      last = r;
+      if (target < end) return r;
+    }
+    return last;
+  }
+  function setupPodcastAudio(rows){
+    var audio = document.getElementById('podAudio');
+    if (!audio) return null;
+    var timeEl = document.getElementById('podAudioTime');
+    var pendingSeek = null, playingRow = null;
+    function paintTime(){
+      if (!timeEl) return;
+      var t = Number(audio.currentTime) || 0;
+      var dur = Number(audio.duration);
+      timeEl.textContent = fmtTimestamp(t) + (isFinite(dur) && dur > 0 ? ' / ' + fmtTimestamp(dur) : '');
+    }
+    function paintPlaying(sec){
+      if (!rows || !rows.length) return;
+      var best = podcastRowAt(rows, sec);
+      if (!best) return;
+      rows.forEach(function(r){ r.row.classList.remove('tr-playing'); });
+      best.row.classList.add('tr-playing');
+      playingRow = best.row;
+    }
+    function seek(sec){
+      sec = Number(sec); if (isNaN(sec)) return;
+      var target = Math.max(0, sec);
+      if (audio.readyState >= 1) {
+        try { audio.currentTime = target; } catch (e) {}
+      } else {
+        pendingSeek = target;
+      }
+      paintPlaying(target);
+    }
+    audio.addEventListener('loadedmetadata', function(){
+      if (pendingSeek !== null) {
+        try { audio.currentTime = pendingSeek; } catch (e) {}
+        pendingSeek = null;
+      }
+      paintTime();
+    });
+    audio.addEventListener('timeupdate', function(){
+      paintTime();
+      paintPlaying(Number(audio.currentTime) || 0);
+    });
+    audio.addEventListener('seeked', function(){
+      paintTime();
+      paintPlaying(Number(audio.currentTime) || 0);
+    });
+    audio.addEventListener('error', function(){
+      if (timeEl) timeEl.textContent = 'Audio unavailable here \u2014 listen in Audiobookshelf.';
+    });
+    paintTime();
+    return {seek: seek, paintPlaying: paintPlaying};
+  }
   function renderPodcastBody(sidecar, it, startSec, tok){
     if (tok !== rdToken) return;
     it = it || {};
@@ -4589,7 +4674,12 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
       parts.highlights.forEach(function(hh){ briefing += modalHighlightHtml(it, hh, hasTranscript); });
       briefing += '</ol></details>';
     }
-    var h = provHtml;
+    var audioUrl = safePodcastAudioUrl(sidecar);
+    var audioHtml = audioUrl
+      ? '<div class="tr-audio"><audio id="podAudio" controls preload="metadata" src="' + esc(audioUrl) +
+        '" aria-label="Episode audio"></audio><span class="tr-audio-time" id="podAudioTime" aria-live="off"></span></div>'
+      : '';
+    var h = provHtml + audioHtml;
     if (briefing || regenBar) h += '<section class="tr-briefing">' + regenBar + briefing + '</section>';
     var notes = absMeta.description || it.excerpt || '';
     if (!hasTranscript) {
@@ -4600,6 +4690,7 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
       if (notes && notes !== parts.summary) h += '<div class="tr-fulltext">' + esc(notes) + '</div>';
       h += '</section>';
       setSafeHtml(rdContent, h);
+      setupPodcastAudio([]);
       rdBody.scrollTop = 0;
       rdUpdateProgress();
       return;
@@ -4642,7 +4733,7 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
       var anchor = document.createElement('button');
       anchor.type = 'button'; anchor.className = 'tr-anchor'; anchor.textContent = tsLabel;
       anchor.setAttribute('aria-label', 'Jump to ' + tsLabel + ' in transcript');
-      anchor.addEventListener('click', function(){ focusRow(row); });
+      anchor.addEventListener('click', function(){ jump(start); });
       gutter.appendChild(anchor);
       if (absUrl) {
         var jumpA = document.createElement('a');
@@ -4658,6 +4749,7 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
       list.appendChild(row);
       rows.push({row: row, textEl: textEl, text: raw, seg: seg, start: start});
     });
+    var audioCtl = setupPodcastAudio(rows);
     function focusRow(row){
       [].forEach.call(list.querySelectorAll('.tr-focus'), function(el){ el.classList.remove('tr-focus'); });
       row.classList.add('tr-focus');
@@ -4715,15 +4807,16 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
     }
     function jump(sec){
       sec = Number(sec); if (isNaN(sec)) return;
-      var best = null, bestDist = Infinity;
-      rows.forEach(function(r){
-        var end = Number(r.seg.end); if (isNaN(end)) end = r.start;
-        var d = (r.start <= sec && end >= sec) ? 0 : Math.min(Math.abs(r.start - sec), Math.abs(end - sec));
-        if (d < bestDist) { bestDist = d; best = r; }
-      });
+      var best = podcastRowAt(rows, sec);
       if (!best) return;
       best.row.hidden = false;
       focusRow(best.row);
+      if (audioCtl) {
+        audioCtl.seek(sec);
+      } else {
+        [].forEach.call(rows, function(r){ r.row.classList.remove('tr-playing'); });
+        best.row.classList.add('tr-playing');
+      }
     }
     if (matchesBtn) {
       matchesBtn.setAttribute('aria-pressed', matchesOnly ? 'true' : 'false');
@@ -4771,6 +4864,7 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
   }
   function openPodcast(it, startSec, anchor){
     var alreadyOpen = isOverlayOpen('reader');
+    stopPodcastAudio();
     rdKind = 'podcast';
     rdCurrentItem = it;
     rdCurrentUrl = safeHttp(it.canonical_url) || '';

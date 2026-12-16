@@ -596,6 +596,35 @@ class FrontPageUxTests(unittest.TestCase):
         self.assertIn(".desk .row .meta{display:flex;align-items:center;", INDEX)
         self.assertIn(".desk .row .meta .unread-btn{margin-left:auto}", INDEX)
 
+    def test_podcast_audio_player_and_transcript_sync(self):
+        player = block("function safePodcastAudioUrl(", "function renderPodcastBody(")
+        for token in (
+            "audio_streamable",
+            "audio_stream_url",
+            "/api/podcast/",
+            "podAudio",
+            "podAudioTime",
+            "loadedmetadata",
+            "timeupdate",
+            "Audio unavailable here",
+            "tr-playing",
+            "seek: seek",
+        ):
+            self.assertIn(token, player, token)
+        self.assertIn("setupPodcastAudio(rows)", INDEX)
+        self.assertIn("setupPodcastAudio([])", INDEX)
+        self.assertIn("function stopPodcastAudio()", INDEX)
+        self.assertIn("audio.removeAttribute('src')", INDEX)
+        self.assertIn("stopPodcastAudio();\n    rdKind = 'article';", INDEX)
+        self.assertIn("stopPodcastAudio();\n    rdKind = 'podcast';", INDEX)
+        self.assertIn("function rdModalCleanup(){\n    rdToken++;\n    stopPodcastAudio();", INDEX)
+        self.assertIn("function podcastRowAt(rows, sec)", INDEX)
+        self.assertIn("var best = podcastRowAt(rows, sec);", INDEX)
+        self.assertIn(".tr-audio audio{", INDEX)
+        self.assertIn(".tr-seg.tr-playing{", INDEX)
+        self.assertIn("audioCtl.seek(sec);", INDEX)
+        self.assertIn("jump(start);", INDEX)
+
     def test_podcast_reader_has_regenerate_summary_control(self):
         self.assertIn(".tr-regen{", INDEX)
         self.assertIn("min-height:38px", INDEX)
