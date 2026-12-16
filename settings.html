@@ -863,6 +863,12 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
         </form>
         <p class="msg" id="adminMsg" role="status"></p>
         <div id="adminUsers"><p class="note">Loading accounts…</p></div>
+        <div class="sec-head" style="margin-top:26px;border:0;padding:0">
+          <h3 class="sub-h" style="margin:0">Login throttles</h3>
+          <span class="aside"><button class="linkish" type="button" id="refreshThrottlesBtn">Refresh</button></span>
+        </div>
+        <p class="note">Recent failed sign-ins and temporary per-account lockouts. Reset clears the failed count for that account.</p>
+        <div id="loginAttemptsBox"><p class="note">Loading login attempts…</p></div>
       </section>
     </div>
 
@@ -969,6 +975,7 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
   $('accountLogoutBtn').addEventListener('click', logout);
   $('refreshSessionsBtn').addEventListener('click', loadSessions);
   $('logoutAllBtn').addEventListener('click', logoutAllSessions);
+  $('refreshThrottlesBtn').addEventListener('click', loadLoginAttempts);
 
   /* compact account dropdown */
   (function(){
@@ -1082,6 +1089,7 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
         loadSessions();
         if (isAdmin()) {
           loadAdminUsers();
+          loadLoginAttempts();
           loadAiConfig();
           loadDiagnostics();
         }
@@ -1324,6 +1332,65 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
       var list = Array.isArray(d) ? d : (d.users || d.accounts || []);
       renderUsers(list);
     }).catch(function(){ adminMsg('Could not load accounts.', false); });
+  }
+  function loadLoginAttempts(){
+    if (!isAdmin()) return;
+    var box = $('loginAttemptsBox');
+    if (!box) return;
+    api('/api/admin/login-attempts').then(function(d){
+      if (d._status === 401) return;
+      if (d._status >= 400 || d.ok === false) {
+        box.innerHTML = '';
+        box.appendChild(el('p', {'class':'note', text:errText(d, 'Could not load login attempts.')}));
+        return;
+      }
+      renderLoginAttempts(d.attempts || []);
+    }).catch(function(){
+      box.innerHTML = '';
+      box.appendChild(el('p', {'class':'note', text:'Could not load login attempts.'}));
+    });
+  }
+  function renderLoginAttempts(list){
+    var box = $('loginAttemptsBox');
+    if (!box) return;
+    box.innerHTML = '';
+    if (!Array.isArray(list) || !list.length) {
+      box.appendChild(el('p', {'class':'note', text:'No failed sign-ins or locked accounts.'}));
+      return;
+    }
+    var thead = el('thead', {}, [el('tr', {}, [
+      el('th', {text:'Account'}), el('th', {text:'Failures'}),
+      el('th', {text:'Status'}), el('th', {text:'Last attempt'}), el('th', {text:''})
+    ])]);
+    var tbody = el('tbody');
+    list.forEach(function(a){
+      a = a || {};
+      var status = a.locked
+        ? ('Locked · retry in ' + Math.max(1, Math.round(Number(a.remaining_seconds) || 0)) + 's')
+        : 'Watching';
+      var resetBtn = el('button', {'class':'button ghost small', type:'button', text:'Reset',
+        on:{click:function(){ resetLoginThrottle(a.key || a.username || ''); }}});
+      tbody.appendChild(el('tr', {}, [
+        el('td', {text:String(a.username || a.key || '')}),
+        el('td', {text:String(a.failures || 0)}),
+        el('td', {text:status}),
+        el('td', {text:(a.last_failure_at || '') + (a.last_ip ? ' · ' + a.last_ip : '')}),
+        el('td', {}, [resetBtn])
+      ]));
+    });
+    box.appendChild(el('table', {'class':'user-table'}, [thead, tbody]));
+  }
+  function resetLoginThrottle(target){
+    if (!isAdmin() || !target) return;
+    api('/api/admin/login-attempts/reset', {username:target}).then(function(d){
+      if (d._status === 401) return;
+      if (d._status >= 400 || d.ok === false) {
+        adminMsg(errText(d, 'Could not reset login throttle.'), false);
+        return;
+      }
+      adminMsg('Login throttle reset for ' + target + '.', true);
+      loadLoginAttempts();
+    }).catch(function(){ adminMsg('Could not reset login throttle.', false); });
   }
   function adminToggleRole(u){
     if (!isAdmin()) return;

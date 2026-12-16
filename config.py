@@ -121,6 +121,9 @@ ROBOTS_CACHE_TTL_SECONDS: float
 REFRESH_COOLDOWN_SECONDS: int
 READ_RATE_PER_MINUTE: int
 LOGIN_RATE_PER_MINUTE: int
+LOGIN_MAX_FAILURES: int
+LOGIN_LOCKOUT_SECONDS: int
+LOGIN_LOCKOUT_MAX_SECONDS: int
 READINESS_MIN_FREE_MB: int
 
 # AI runtime configuration fields and their config attribute names.
@@ -358,6 +361,9 @@ def reload() -> None:
         "REFRESH_COOLDOWN_SECONDS": env_int("REFRESH_COOLDOWN_SECONDS", 900, 0, 24 * 3600),
         "READ_RATE_PER_MINUTE": env_int("READ_RATE_PER_MINUTE", 20, 1, 100_000),
         "LOGIN_RATE_PER_MINUTE": env_int("LOGIN_RATE_PER_MINUTE", 10, 1, 100_000),
+        "LOGIN_MAX_FAILURES": env_int("LOGIN_MAX_FAILURES", 5, 1, 1000),
+        "LOGIN_LOCKOUT_SECONDS": env_int("LOGIN_LOCKOUT_SECONDS", 300, 1, 24 * 3600),
+        "LOGIN_LOCKOUT_MAX_SECONDS": env_int("LOGIN_LOCKOUT_MAX_SECONDS", 3600, 1, 7 * 24 * 3600),
         "READINESS_MIN_FREE_MB": env_int("READINESS_MIN_FREE_MB", 100, 0, 1_000_000),
     }
     globals().update(values)

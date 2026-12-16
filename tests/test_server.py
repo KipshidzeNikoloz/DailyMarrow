@@ -1894,6 +1894,56 @@ class SkippedTaskTests(ServerTestCase):
 
 
 
+class AccountLoginThrottleTests(ServerTestCase):
+    def test_failed_logins_lock_account_admin_list_and_reset(self):
+        with mock.patch.object(config, "LOGIN_MAX_FAILURES", 3), \
+                mock.patch.object(config, "LOGIN_LOCKOUT_SECONDS", 60), \
+                mock.patch.object(config, "LOGIN_LOCKOUT_MAX_SECONDS", 300):
+            for _ in range(3):
+                r = self.request("POST", "/login", {"username": USER, "password": "wrong-password"})
+                self.assertEqual(r.status, 401)
+            r = self.request("POST", "/login", {"username": USER, "password": USER_PW})
+            self.assertEqual(r.status, 429)
+            self.assertGreater(r.json["retry_in"], 0)
+            self.assertEqual(r.header("Retry-After"), str(r.json["retry_in"]))
+
+            admin_cookie, admin_csrf = self.login(ADMIN, ADMIN_PW)
+            r = self.request("GET", "/api/admin/login-attempts", cookie=admin_cookie)
+            self.assertEqual(r.status, 200, r.body[:300])
+            entries = r.json["attempts"]
+            self.assertTrue(any(e.get("key") == USER and e.get("locked") for e in entries))
+            r = self.request("GET", "/api/admin/login-attempts", cookie=admin_cookie)
+            self.assertEqual(r.status, 200)
+            r = self.request(
+                "POST", "/api/admin/login-attempts/reset",
+                {"username": USER}, cookie=admin_cookie, csrf=admin_csrf,
+            )
+            self.assertEqual(r.status, 200, r.body[:300])
+            self.assertEqual(r.json["cleared"], 1)
+            cookie, _ = self.login(USER, USER_PW)
+            r = self.request("GET", "/api/edition", cookie=cookie)
+            self.assertEqual(r.status, 200)
+            # Non-admins cannot inspect or clear throttles.
+            r = self.request("GET", "/api/admin/login-attempts", cookie=cookie)
+            self.assertEqual(r.status, 403)
+
+    def test_parallel_failed_logins_cannot_race_past_lockout(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        with mock.patch.object(config, "LOGIN_MAX_FAILURES", 1), \
+                mock.patch.object(config, "LOGIN_LOCKOUT_SECONDS", 60), \
+                mock.patch.object(config, "LOGIN_LOCKOUT_MAX_SECONDS", 300):
+            def attempt(_):
+                return self.request("POST", "/login", {"username": USER, "password": "wrong-password"})
+
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                statuses = [r.status for r in pool.map(attempt, range(8))]
+            self.assertEqual(statuses.count(401), 1, statuses)
+            self.assertEqual(statuses.count(429), 7, statuses)
+            r = self.request("POST", "/login", {"username": USER, "password": USER_PW})
+            self.assertEqual(r.status, 429)
+
+
 class SessionManagementApiTests(ServerTestCase):
     def test_session_list_revoke_and_persistence_after_logout(self):
         cookie1, csrf1 = self.login(ADMIN, ADMIN_PW)

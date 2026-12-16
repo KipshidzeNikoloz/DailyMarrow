@@ -116,6 +116,14 @@ class SettingsUIStructureTests(unittest.TestCase):
                       "/api/account/sessions/revoke-all", "loadSessions", "renderSessions"):
             self.assertIn(token, self.js, token)
 
+    def test_admin_login_throttle_ui(self):
+        for control in ('id="loginAttemptsBox"', 'id="refreshThrottlesBtn"',
+                        "Login throttles", "Login throttle reset"):
+            self.assertIn(control, self.html + self.js, control)
+        for token in ("/api/admin/login-attempts", "/api/admin/login-attempts/reset",
+                      "loadLoginAttempts", "resetLoginThrottle"):
+            self.assertIn(token, self.js, token)
+
     def test_abs_three_step_check_and_library_chips(self):
         self.assertIn("3 · Libraries & local audio", self.js)
         self.assertIn("absExplicitStep", self.js)
