@@ -1414,9 +1414,10 @@ def _tasks_payload(session: dict) -> dict:
     }
 
 
-def _start_background_threads(stop_event: threading.Event) -> None:
+def _start_background_threads(stop_event: threading.Event) -> list[threading.Thread]:
+    threads: list[threading.Thread] = []
     try:
-        backlog_worker.start_background(stop_event)
+        threads.append(backlog_worker.start_background(stop_event))
     except Exception as exc:  # noqa: BLE001
         sys.stderr.write(f"could not start backlog worker: {exc}\n")
 
@@ -1426,7 +1427,7 @@ def _start_background_threads(stop_event: threading.Event) -> None:
         interval = 0
     if interval <= 0:
         _write_scheduler_status(0, enabled=False, status="off", next_run_at=None)
-        return
+        return threads
 
     interval_seconds = interval * 60.0
     _write_scheduler_status(
@@ -1452,7 +1453,12 @@ def _start_background_threads(stop_event: threading.Event) -> None:
                     next_run_at=_iso_from_epoch(run_epoch + interval_seconds),
                 )
 
-    threading.Thread(target=scheduler, name="refresh-scheduler", daemon=True).start()
+    scheduler_thread = threading.Thread(
+        target=scheduler, name="refresh-scheduler", daemon=True
+    )
+    scheduler_thread.start()
+    threads.append(scheduler_thread)
+    return threads
 
 
 # --------------------------------------------------------------------------
@@ -3757,40 +3763,56 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
 
     Path(config.NEWS_DIR).mkdir(parents=True, exist_ok=True)
-    host = args.host if args.host is not None else str(config.HOST)
-    port = int(args.port) if args.port is not None else int(config.PORT)
-
-    auth.warn_insecure_defaults()
-    try:
-        auth.ensure_bootstrap_admin()
-    except Exception as exc:  # noqa: BLE001
-        sys.stderr.write(f"bootstrap admin failed: {exc}\n")
-
-    try:
-        srv = ThreadingServer((host, port), Handler)
-    except OSError as exc:
-        sys.stderr.write(f"cannot bind {host}:{port}: {exc}\n")
+    lock = storage.InstanceLock(storage.news_dir() / ".server.lock")
+    if not lock.acquire():
+        sys.stderr.write(
+            f"another DailyMarrow server is already using {storage.news_dir()}\n"
+        )
         return 1
-
-    stop_event = threading.Event()
-    _start_background_threads(stop_event)
-    print(f"DailyMarrow listening on http://{host}:{port}/", flush=True)
-    print(f"Data folder: {storage.news_dir()}", flush=True)
-
-    def _stop(signum, frame):
-        stop_event.set()
-        raise KeyboardInterrupt
-
-    with contextlib.suppress(ValueError, OSError):
-        signal.signal(signal.SIGTERM, _stop)
     try:
-        srv.serve_forever()
-    except KeyboardInterrupt:
-        pass
+        host = args.host if args.host is not None else str(config.HOST)
+        port = int(args.port) if args.port is not None else int(config.PORT)
+
+        auth.warn_insecure_defaults()
+        try:
+            auth.ensure_bootstrap_admin()
+        except Exception as exc:  # noqa: BLE001
+            sys.stderr.write(f"bootstrap admin failed: {exc}\n")
+
+        try:
+            srv = ThreadingServer((host, port), Handler)
+        except OSError as exc:
+            sys.stderr.write(f"cannot bind {host}:{port}: {exc}\n")
+            return 1
+
+        stop_event = threading.Event()
+        threads = _start_background_threads(stop_event)
+        print(f"DailyMarrow listening on http://{host}:{port}/", flush=True)
+        print(f"Data folder: {storage.news_dir()}", flush=True)
+        observability.log_event(
+            "server_started", host=host, port=port, data_dir=str(storage.news_dir())
+        )
+
+        def _stop(signum, frame):
+            stop_event.set()
+            raise KeyboardInterrupt
+
+        with contextlib.suppress(ValueError, OSError):
+            signal.signal(signal.SIGTERM, _stop)
+        try:
+            srv.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            stop_event.set()
+            srv.server_close()
+            for thread in threads:
+                if thread is not None:
+                    thread.join(timeout=5.0)
+            observability.log_event("server_stopped")
+        return 0
     finally:
-        stop_event.set()
-        srv.server_close()
-    return 0
+        lock.release()
 
 
 if __name__ == "__main__":
