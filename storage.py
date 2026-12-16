@@ -714,6 +714,150 @@ def save_user_reserve(user_id: str, data: dict) -> None:
 
 
 # --------------------------------------------------------------------------
+# Per-user article archive and saved/read-later metadata
+# --------------------------------------------------------------------------
+
+
+def user_archive_path(user_id: str) -> Path:
+    return user_dir(user_id) / "archive.json"
+
+
+def user_saved_path(user_id: str) -> Path:
+    return user_dir(user_id) / "saved.json"
+
+
+def _load_article_library(path: Path) -> dict[str, dict]:
+    data = read_json(path, {})
+    raw_items = data.get("items") if isinstance(data, dict) else None
+    if not isinstance(raw_items, dict):
+        return {}
+    items: dict[str, dict] = {}
+    for raw_sid, meta in raw_items.items():
+        try:
+            sid = _safe_sid(str(raw_sid))
+        except ValueError:
+            continue
+        if isinstance(meta, dict):
+            items[sid] = dict(meta)
+    return items
+
+
+def _save_article_library(path: Path, items: dict[str, dict]) -> None:
+    clean = {}
+    for raw_sid, meta in (items or {}).items():
+        try:
+            sid = _safe_sid(str(raw_sid))
+        except ValueError:
+            continue
+        if isinstance(meta, dict):
+            clean[sid] = dict(meta)
+    with FileLock(path.with_name(path.name + ".lock")):
+        atomic_write_json(path, {"schema_version": 1, "items": clean})
+
+
+def load_user_archive(user_id: str) -> dict[str, dict]:
+    return _load_article_library(user_archive_path(user_id))
+
+
+def load_user_saved(user_id: str) -> dict[str, dict]:
+    return _load_article_library(user_saved_path(user_id))
+
+
+def save_user_archive(user_id: str, items: dict[str, dict]) -> None:
+    _save_article_library(user_archive_path(user_id), items)
+
+
+def save_user_saved(user_id: str, items: dict[str, dict]) -> None:
+    _save_article_library(user_saved_path(user_id), items)
+
+
+def archive_sidecar_ids(user_id: str) -> set[str]:
+    return set(load_user_archive(user_id))
+
+
+def saved_sidecar_ids(user_id: str) -> set[str]:
+    return set(load_user_saved(user_id))
+
+
+def merge_user_archive(user_id: str, entries: dict[str, dict]) -> int:
+    """Merge compact archive metadata keyed by sidecar id; preserve archived_at."""
+    if not isinstance(entries, dict) or not entries:
+        return 0
+    added = 0
+    changed = False
+    now = now_iso()
+    with locked_json(user_archive_path(user_id), {"schema_version": 1, "items": {}}) as (data, save):
+        items = data.get("items")
+        if not isinstance(items, dict):
+            items = {}
+            data["items"] = items
+        data["schema_version"] = 1
+        for raw_sid, meta in entries.items():
+            try:
+                sid = _safe_sid(str(raw_sid))
+            except ValueError:
+                continue
+            if not isinstance(meta, dict):
+                continue
+            existing = items.get(sid)
+            if not isinstance(existing, dict):
+                clean = {k: v for k, v in meta.items() if v not in (None, "")}
+                clean.setdefault("archived_at", now)
+                items[sid] = clean
+                added += 1
+                changed = True
+                continue
+            updated = False
+            for key, value in meta.items():
+                if value in (None, ""):
+                    continue
+                if existing.get(key) != value:
+                    existing[key] = value
+                    updated = True
+            if updated:
+                changed = True
+        if changed:
+            save()
+    return added
+
+
+def set_user_saved(user_id: str, sidecar_id: str, entry: dict | None = None, saved: bool = True) -> dict[str, dict]:
+    """Add, update, or remove one saved article and return the full saved map."""
+    sid = _safe_sid(str(sidecar_id))
+    path = user_saved_path(user_id)
+    with locked_json(path, {"schema_version": 1, "items": {}}) as (data, save):
+        items = data.get("items")
+        if not isinstance(items, dict):
+            items = {}
+            data["items"] = items
+        data["schema_version"] = 1
+        if saved:
+            clean = dict(items.get(sid) or {})
+            if isinstance(entry, dict):
+                for key, value in entry.items():
+                    if value not in (None, ""):
+                        clean[key] = value
+            clean.setdefault("saved_at", now_iso())
+            clean["sidecar_id"] = sid
+            items[sid] = clean
+        else:
+            items.pop(sid, None)
+        save()
+        return {k: dict(v) for k, v in items.items() if isinstance(v, dict)}
+
+
+def clear_user_archive(user_id: str) -> int:
+    path = user_archive_path(user_id)
+    with locked_json(path, {"schema_version": 1, "items": {}}) as (data, save):
+        items = data.get("items")
+        count = len(items) if isinstance(items, dict) else 0
+        data.clear()
+        data.update({"schema_version": 1, "items": {}})
+        save()
+    return count
+
+
+# --------------------------------------------------------------------------
 # Worker telemetry (live stages, heartbeat, scheduler)
 # --------------------------------------------------------------------------
 
