@@ -1062,6 +1062,7 @@ def _public_task_view(
     is_admin: bool,
     now_ts: float,
     live_stage: dict | None = None,
+    compact: bool = False,
 ) -> dict:
     raw_payload = task.get("payload")
     payload = raw_payload if isinstance(raw_payload, dict) else {}
@@ -1099,6 +1100,30 @@ def _public_task_view(
         "active": active,
     }
     task_type = str(task.get("type") or "")
+    if compact:
+        if status == "running":
+            claimed_epoch = text_utils.parse_iso_epoch(task.get("claimed_at"))
+            elapsed = (
+                max(0.0, now_ts - claimed_epoch) if claimed_epoch is not None else 0.0
+            )
+            if live_stage is not None:
+                elapsed = max(elapsed, float(live_stage.get("elapsed_seconds") or 0.0))
+            stale_seconds = float(getattr(config, "WORKER_TASK_STALE_SECONDS", 1800))
+            view["elapsed_seconds"] = round(elapsed, 2)
+            view["stale"] = bool(
+                claimed_epoch is not None and now_ts - claimed_epoch > stale_seconds
+            )
+        if live_stage is not None:
+            view["stage"] = live_stage.get("stage")
+            view["chunk_idx"] = live_stage.get("chunk_idx")
+            view["chunk_total"] = live_stage.get("chunk_total")
+            try:
+                stage_elapsed = float(live_stage.get("elapsed_seconds") or 0.0)
+            except (TypeError, ValueError):
+                stage_elapsed = 0.0
+            base_elapsed = float(view.get("elapsed_seconds") or 0.0)
+            view["elapsed_seconds"] = round(max(base_elapsed, stage_elapsed), 2)
+        return view
     if is_admin:
         view["last_error"] = task.get("last_error")
         view["user_ids"] = _task_user_ids(task)
@@ -1153,12 +1178,17 @@ def _public_task_view(
         view["stage"] = live_stage.get("stage")
         view["chunk_idx"] = live_stage.get("chunk_idx")
         view["chunk_total"] = live_stage.get("chunk_total")
-        view["elapsed_seconds"] = live_stage.get("elapsed_seconds")
+        try:
+            stage_elapsed = float(live_stage.get("elapsed_seconds") or 0.0)
+        except (TypeError, ValueError):
+            stage_elapsed = 0.0
+        base_elapsed = float(view.get("elapsed_seconds") or 0.0)
+        view["elapsed_seconds"] = round(max(base_elapsed, stage_elapsed), 2)
         view["live_stage"] = live_stage
     return view
 
 
-def _tasks_payload(session: dict) -> dict:
+def _tasks_payload(session: dict, *, compact: bool = False) -> dict:
     uid = str(session.get("uid") or "")
     is_admin = session.get("role") == "admin"
     now_ts = time.time()
@@ -1218,6 +1248,7 @@ def _tasks_payload(session: dict) -> dict:
             is_admin=is_admin,
             now_ts=now_ts,
             live_stage=live_stage,
+            compact=compact,
         )
         if status == "failed":
             failed_views.append(view)
@@ -1239,6 +1270,7 @@ def _tasks_payload(session: dict) -> dict:
             is_admin=is_admin,
             now_ts=now_ts,
             live_stage=live_stages.get(str(task.get("id") or "")),
+            compact=compact,
         )
         for task in recent_done_podcasts[:5]
     ]
@@ -1362,6 +1394,7 @@ def _tasks_payload(session: dict) -> dict:
     return {
         "ok": True,
         "is_admin": is_admin,
+        "compact": bool(compact),
         "worker": worker,
         "refresh": refresh,
         "schedules": schedules,
@@ -2399,7 +2432,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._json(_edition_view(uid))
             return
         if path == "/api/tasks":
-            self._json(_tasks_payload(session))
+            view_mode = (qs.get("view", [""])[0] or "").strip().lower()
+            compact = view_mode in ("summary", "compact") or (
+                qs.get("compact", [""])[0] or ""
+            ).strip().lower() in ("1", "true", "yes")
+            self._json(_tasks_payload(session, compact=compact))
             return
         if path.startswith("/api/article/"):
             self._serve_sidecar(uid, "article", path[len("/api/article/") :])
