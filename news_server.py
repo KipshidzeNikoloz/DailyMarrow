@@ -49,6 +49,7 @@ import diversions  # noqa: E402
 import extractor  # noqa: E402
 import news_fetch  # noqa: E402
 import podcast_ingest  # noqa: E402
+import search_index  # noqa: E402
 import security  # noqa: E402
 import settings_io  # noqa: E402
 import storage  # noqa: E402
@@ -640,6 +641,33 @@ def _entry_url_matches(entry: dict, canonical: str) -> bool:
         return storage.canonicalize_url(raw) == canonical
     except Exception:
         return False
+
+
+def _search_sources(uid: str):
+    edition_items: dict[str, dict] = {}
+    edition = storage.load_user_edition(uid)
+    for item in _iter_edition_items(edition):
+        if item.get("kind") == "podcast":
+            continue
+        sc = item.get("sidecar") if isinstance(item.get("sidecar"), dict) else {}
+        sid = str(sc.get("id") or "").strip().lower()
+        if not _HEX_ID_RE.fullmatch(sid):
+            link = item.get("canonical_url") or item.get("link") or ""
+            if isinstance(link, str) and link.strip():
+                try:
+                    sid = storage.article_sidecar_id(link)
+                except Exception:
+                    sid = ""
+        if not _HEX_ID_RE.fullmatch(sid):
+            continue
+        edition_items[sid] = {
+            "url": str(item.get("canonical_url") or item.get("link") or ""),
+            "title": str(item.get("title") or ""),
+            "source": str(item.get("source") or ""),
+            "feed_url": str(item.get("source_feed_url") or ""),
+            "published_at": str(item.get("published_at") or ""),
+        }
+    return edition_items, storage.load_user_archive(uid), storage.load_user_saved(uid)
 
 
 def _find_user_article_metadata(uid: str, sid: str, url: str) -> dict:
@@ -2272,6 +2300,35 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "limit": limit,
                 "offset": offset,
             })
+            return
+        if path == "/api/search":
+            q = (qs.get("q", [""])[0] or "").strip()
+            if len(q) > 200:
+                self._json({"ok": False, "error": "Search query is too long."}, 400)
+                return
+            scope = (qs.get("scope", ["all"])[0] or "all").strip().lower()
+            if scope not in ("all", "archive", "saved", "edition"):
+                self._json({"ok": False, "error": "scope must be all, archive, saved, or edition."}, 400)
+                return
+            try:
+                limit = int(qs.get("limit", ["30"])[0] or 30)
+                offset = int(qs.get("offset", ["0"])[0] or 0)
+            except (TypeError, ValueError):
+                self._json({"ok": False, "error": "limit and offset must be integers."}, 400)
+                return
+            if limit < 1 or limit > 100 or offset < 0:
+                self._json({"ok": False, "error": "limit must be 1-100 and offset must be non-negative."}, 400)
+                return
+            if not q:
+                self._json({"ok": True, "query": "", "scope": scope, "items": [], "total": 0,
+                            "limit": limit, "offset": offset})
+                return
+            edition_items, archive, saved = _search_sources(uid)
+            result = search_index.search_articles(
+                uid, q, scope=scope, limit=limit, offset=offset,
+                edition_items=edition_items, archive=archive, saved=saved,
+            )
+            self._json({"ok": True, "query": q, **result})
             return
         if path == "/api/weather" or path == "/weather.json":
             self._json(_weather(storage.load_user_settings(uid)))

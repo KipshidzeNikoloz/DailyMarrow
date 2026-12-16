@@ -298,5 +298,112 @@ class LibraryApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
 
 
+class SearchApiTests(unittest.TestCase):
+    def setUp(self):
+        for child in NEWS_DIR.iterdir():
+            if child.is_dir():
+                shutil.rmtree(child, ignore_errors=True)
+            else:
+                try:
+                    child.unlink()
+                except OSError:
+                    pass
+        auth.create_user(ADMIN, ADMIN_PW, role="admin")
+        auth.create_user(USER, USER_PW, role="user")
+
+    def test_search_scopes_ranking_snippets_and_rebuild_privacy(self):
+        cookie, csrf = login(ADMIN, ADMIN_PW)
+        bob_cookie, bob_csrf = login(USER, USER_PW)
+        urls = {
+            "edition": "https://news.example/climate-edition",
+            "archive": "https://news.example/climate-archive",
+            "saved": "https://news.example/climate-saved",
+            "bob": "https://news.example/climate-bob",
+        }
+        sids = {}
+        for label, url in urls.items():
+            title = "Climate headline" if label == "edition" else f"Story {label}"
+            sids[label] = article_sidecar(url, title=title, body=f"Unique body about climate and oceans for {label}.")
+        seed_edition(ADMIN, urls["edition"], sids["edition"], title="Climate headline")
+        storage.merge_user_archive(ADMIN, {
+            sids["archive"]: {"url": urls["archive"], "title": "Archive climate", "source": "Wire"},
+        })
+        storage.set_user_saved(ADMIN, sids["saved"], {
+            "url": urls["saved"], "title": "Saved climate", "source": "Wire",
+        }, saved=True)
+        seed_edition(USER, urls["bob"], sids["bob"], title="Bob climate")
+
+        status, headers, data = request("GET", "/api/search?q=climate", cookie=cookie)
+        self.assertEqual(status, 200, data)
+        ids = [it["sidecar_id"] for it in data["items"]]
+        self.assertEqual(data["total"], 3)
+        self.assertEqual(set(ids), {sids["edition"], sids["archive"], sids["saved"]})
+        self.assertEqual(ids[0], sids["edition"])  # title weight ranks first
+        first = data["items"][0]
+        self.assertIn("climate", first["snippet"].lower())
+        self.assertTrue(first["in_edition"])
+        self.assertNotIn(sids["bob"], ids)
+
+        for scope, expected in (
+            ("edition", {sids["edition"]}),
+            ("archive", {sids["archive"]}),
+            ("saved", {sids["saved"]}),
+        ):
+            status, _, scoped = request("GET", f"/api/search?q=climate&scope={scope}", cookie=cookie)
+            self.assertEqual(status, 200)
+            self.assertEqual({it["sidecar_id"] for it in scoped["items"]}, expected)
+
+        status, _, bob_data = request("GET", "/api/search?q=climate", cookie=bob_cookie)
+        self.assertEqual(status, 200)
+        self.assertEqual([it["sidecar_id"] for it in bob_data["items"]], [sids["bob"]])
+
+        # Removing the index DB rebuilds cleanly on the next search.
+        from pathlib import Path as _Path
+        db = _Path(NEWS_DIR) / "search.db"
+        for suffix in ("", "-wal", "-shm"):
+            p = _Path(str(db) + suffix)
+            if p.exists():
+                p.unlink()
+        status, _, rebuilt = request("GET", "/api/search?q=oceans", cookie=cookie)
+        self.assertEqual(status, 200)
+        self.assertEqual(rebuilt["total"], 3)
+
+        status, _, bad = request("GET", "/api/search?q=climate&scope=nope", cookie=cookie)
+        self.assertEqual(status, 400)
+        status, _, empty = request("GET", "/api/search?q=", cookie=cookie)
+        self.assertEqual(status, 200)
+        self.assertEqual(empty["items"], [])
+
+
+    def test_search_indexes_missing_sidecar_metadata_and_secures_db_files(self):
+        cookie, _csrf = login(ADMIN, ADMIN_PW)
+        url = "https://news.example/archived-metadata-only"
+        sid = storage.article_sidecar_id(url)
+        storage.merge_user_archive(ADMIN, {
+            sid: {"url": url, "title": "Unique archived metadata title", "source": "Archived Wire"},
+        })
+        status, _h, data = request(
+            "GET", "/api/search?q=archived+metadata&scope=archive", cookie=cookie
+        )
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["total"], 1)
+        self.assertEqual(data["items"][0]["sidecar_id"], sid)
+        self.assertEqual(data["items"][0]["status"], "missing")
+        db = Path(NEWS_DIR) / "search.db"
+        self.assertTrue(db.is_file())
+        self.assertEqual(db.stat().st_mode & 0o777, 0o600)
+        for suffix in ("-wal", "-shm"):
+            extra = Path(str(db) + suffix)
+            if extra.exists():
+                self.assertEqual(extra.stat().st_mode & 0o777, 0o600, extra.name)
+
+        # Once extraction writes the sidecar, search upgrades from metadata to full text.
+        article_sidecar(url, title="Extracted archived title", body="Fresh body about volcanoes.")
+        status, _h, data = request("GET", "/api/search?q=volcanoes", cookie=cookie)
+        self.assertEqual(status, 200)
+        self.assertEqual(data["items"][0]["sidecar_id"], sid)
+        self.assertEqual(data["items"][0]["status"], "ok")
+
 if __name__ == "__main__":
     unittest.main()
+
