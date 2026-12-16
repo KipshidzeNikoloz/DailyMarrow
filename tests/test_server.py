@@ -1304,11 +1304,7 @@ class AdminAiConfigTests(ServerTestCase):
                 news_server.asr_client, "probe_llm", return_value=fake_asr
             ):
                 r_user = self.request("GET", "/api/diagnostics", cookie=user_cookie)
-            self.assertEqual(r_user.status, 200)
-            mount_user = r_user.json["audio_mount"]
-            self.assertEqual(mount_user["entry_count"], 2)
-            self.assertNotIn("sample_entries", mount_user)
-            self.assertNotIn("podcast_mapping", mount_user)
+            self.assertEqual(r_user.status, 403)
         finally:
             config.ABS_LOCAL_MEDIA_DIR = old_media
             config.ABS_REMOTE_MEDIA_PREFIX = old_prefix
@@ -1567,6 +1563,7 @@ class BatchOneServerTests(ServerTestCase):
 
     def test_diagnostics_and_probe_endpoints(self):
         cookie, csrf = self.login(ADMIN, ADMIN_PW)
+        user_cookie, _ = self.login(USER, USER_PW)
         storage.enqueue_task({"type": "article_extract", "payload": {"url": "https://example.com/a"}})
         fake_asr = {"ok": True, "configured": True, "reachable": True, "model": "whisper"}
         fake_llm = {"ok": False, "configured": True, "reachable": True, "error": "HTTP 500"}
@@ -1589,6 +1586,15 @@ class BatchOneServerTests(ServerTestCase):
             self.assertFalse(r.json["ok"])
             r = self.request("GET", "/api/asr/test", cookie=cookie)
             self.assertEqual(r.status, 200)
+            r = self.request("GET", "/api/llm/test", cookie=cookie)
+            self.assertEqual(r.status, 200)
+            # Non-admins must not probe AI services or inspect server diagnostics.
+            r = self.request("GET", "/api/diagnostics", cookie=user_cookie)
+            self.assertEqual(r.status, 403)
+            r = self.request("GET", "/api/asr/test", cookie=user_cookie)
+            self.assertEqual(r.status, 403)
+            r = self.request("GET", "/api/llm/test", cookie=user_cookie)
+            self.assertEqual(r.status, 403)
         # unauthenticated diagnostics are rejected
         r = self.request("GET", "/api/diagnostics")
         self.assertEqual(r.status, 401)

@@ -2108,12 +2108,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._json(_discover_ai_models(draft))
             return
         if path == "/api/diagnostics":
+            if not self._require_admin(session):
+                return
             self._json(self._diagnostics_payload(session))
             return
         if path == "/api/asr/test":
+            if not self._require_admin(session):
+                return
             self._json(asr_client.probe_asr())
             return
         if path == "/api/llm/test":
+            if not self._require_admin(session):
+                return
             self._json(asr_client.probe_llm())
             return
 
