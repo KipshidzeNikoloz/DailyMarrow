@@ -568,6 +568,11 @@ def _library_article_view(entry: dict, sidecar_id: str, *, time_key: str) -> dic
     }
     if entry.get(time_key):
         item[time_key] = str(entry.get(time_key))
+    raw_tags = entry.get("tags")
+    if isinstance(raw_tags, list):
+        tags = [str(tag) for tag in raw_tags if isinstance(tag, str) and tag.strip()]
+        if tags:
+            item["tags"] = tags
     return item
 
 
@@ -575,29 +580,43 @@ def _library_page(
     items: dict,
     *,
     q: str = "",
+    tag: str = "",
+    sort: str = "recent",
     limit: int | None = None,
     offset: int = 0,
     time_key: str,
     sort_fields: tuple[str, ...],
 ) -> tuple[list[dict], int]:
     q = str(q or "").strip().lower()
+    tag = " ".join(str(tag or "").strip().lower().split())
+    sort = str(sort or "recent").strip().lower()
     rows = []
     for raw_sid, entry in (items or {}).items():
         sid = str(raw_sid or "").lower()
         if not _HEX_ID_RE.fullmatch(sid) or not isinstance(entry, dict):
             continue
+        raw_tags = entry.get("tags")
+        tags = [
+            " ".join(str(t or "").strip().lower().split())
+            for t in (raw_tags if isinstance(raw_tags, list) else [])
+        ]
+        if tag and tag not in tags:
+            continue
         if q:
             haystack = " ".join(
                 str(entry.get(key) or "").lower()
                 for key in ("title", "source", "url")
-            )
+            ) + " " + " ".join(tags)
             if q not in haystack:
                 continue
         rows.append((sid, entry))
-    rows.sort(
-        key=lambda pair: tuple(str(pair[1].get(key) or "") for key in sort_fields),
-        reverse=True,
-    )
+    if sort == "title":
+        rows.sort(key=lambda pair: (str(pair[1].get("title") or "").lower(), pair[0]))
+    else:
+        rows.sort(
+            key=lambda pair: tuple(str(pair[1].get(key) or "") for key in sort_fields),
+            reverse=(sort != "oldest"),
+        )
     total = len(rows)
     start = max(0, int(offset or 0))
     page = rows[start:] if limit is None else rows[start:start + max(1, int(limit))]
@@ -783,6 +802,14 @@ _feed_error_key_map = settings_io._feed_error_key_map
 _edition_feed_errors = settings_io._edition_feed_errors
 
 
+def _safe_library_count(loader, uid: str) -> int:
+    try:
+        data = loader(uid)
+        return len(data) if isinstance(data, dict) else 0
+    except Exception:  # noqa: BLE001
+        return 0
+
+
 def _settings_view(
     uid: str, session: dict | None = None, data: dict | None = None
 ) -> dict:
@@ -869,6 +896,10 @@ def _settings_view(
         "is_admin": role == "admin",
         "csrf": session.get("csrf", "") if isinstance(session, dict) else "",
         "vault_enabled": auth.secrets_vault_enabled(),
+        "storage_counts": {
+            "saved": _safe_library_count(storage.load_user_saved, uid),
+            "archive": _safe_library_count(storage.load_user_archive, uid),
+        },
         "server": {
             "PORT": int(config.PORT),
             "HOST": str(config.HOST),
@@ -2467,6 +2498,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         if path == "/api/saved":
             q = (qs.get("q", [""])[0] or "").strip()
+            tag = (qs.get("tag", [""])[0] or "").strip()
+            sort = (qs.get("sort", ["recent"])[0] or "recent").strip().lower()
             try:
                 raw_limit = qs.get("limit", ["50"])[0]
                 limit = int(raw_limit) if raw_limit not in ("", None) else 50
@@ -2477,22 +2510,33 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if limit < 1 or limit > 200 or offset < 0:
                 self._json({"ok": False, "error": "limit must be 1-200 and offset must be non-negative."}, 400)
                 return
+            if sort not in ("recent", "oldest", "title"):
+                self._json({"ok": False, "error": "sort must be recent, oldest or title."}, 400)
+                return
+            if len(tag) > 32:
+                self._json({"ok": False, "error": "tag must be 32 characters or fewer."}, 400)
+                return
             items, total = _library_page(
                 storage.load_user_saved(uid),
-                q=q, limit=limit, offset=offset, time_key="saved_at",
+                q=q, tag=tag, sort=sort, limit=limit, offset=offset, time_key="saved_at",
                 sort_fields=("saved_at", "title"),
             )
             self._json({
                 "ok": True,
                 "items": items,
                 "total": total,
+                "all_total": _safe_library_count(storage.load_user_saved, uid),
                 "limit": limit,
                 "offset": offset,
+                "sort": sort,
+                "tag": tag.lower(),
                 "has_more": offset + len(items) < total,
             })
             return
         if path == "/api/archive":
             q = (qs.get("q", [""])[0] or "").strip()
+            tag = (qs.get("tag", [""])[0] or "").strip()
+            sort = (qs.get("sort", ["recent"])[0] or "recent").strip().lower()
             try:
                 limit = int(qs.get("limit", ["50"])[0] or 50)
                 offset = int(qs.get("offset", ["0"])[0] or 0)
@@ -2502,17 +2546,26 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if limit < 1 or limit > 200 or offset < 0:
                 self._json({"ok": False, "error": "limit must be 1-200 and offset must be non-negative."}, 400)
                 return
+            if sort not in ("recent", "oldest", "title"):
+                self._json({"ok": False, "error": "sort must be recent, oldest or title."}, 400)
+                return
+            if len(tag) > 32:
+                self._json({"ok": False, "error": "tag must be 32 characters or fewer."}, 400)
+                return
             items, total = _library_page(
                 storage.load_user_archive(uid),
-                q=q, limit=limit, offset=offset, time_key="archived_at",
+                q=q, tag=tag, sort=sort, limit=limit, offset=offset, time_key="archived_at",
                 sort_fields=("archived_at", "published_at", "title"),
             )
             self._json({
                 "ok": True,
                 "items": items,
                 "total": total,
+                "all_total": _safe_library_count(storage.load_user_archive, uid),
                 "limit": limit,
                 "offset": offset,
+                "sort": sort,
+                "tag": tag.lower(),
                 "has_more": offset + len(items) < total,
             })
             return
@@ -2744,8 +2797,69 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/api/state/saved":
             self._handle_state_saved(session, payload)
             return
+        if path == "/api/state/tags":
+            raw_sid = str(payload.get("sidecar_id") or "").strip().lower()
+            if not _HEX_ID_RE.fullmatch(raw_sid):
+                self._json({"ok": False, "error": "A valid sidecar_id is required."}, 400)
+                return
+            library = str(payload.get("library") or "saved").strip().lower()
+            if library not in ("saved", "archive"):
+                self._json({"ok": False, "error": "library must be saved or archive."}, 400)
+                return
+            raw_tags = payload.get("tags")
+            if not isinstance(raw_tags, list) or len(raw_tags) > 10:
+                self._json({"ok": False, "error": "tags must be a list of up to 10 entries."}, 400)
+                return
+            tags = []
+            seen_tags = set()
+            for raw in raw_tags:
+                if not isinstance(raw, str):
+                    self._json({"ok": False, "error": "Each tag must be a string."}, 400)
+                    return
+                tag = " ".join(raw.strip().lower().split())
+                if not tag:
+                    continue
+                if len(tag) > 32 or not re.fullmatch(r"[a-z0-9][a-z0-9 _-]{0,31}", tag):
+                    self._json({
+                        "ok": False,
+                        "error": "Tags must be 1-32 lowercase letters, numbers, spaces, _ or -.",
+                    }, 400)
+                    return
+                if tag not in seen_tags:
+                    seen_tags.add(tag)
+                    tags.append(tag)
+            try:
+                entry = storage.set_library_tags(uid, library, raw_sid, tags)
+            except ValueError as exc:
+                self._json({"ok": False, "error": str(exc)}, 400)
+                return
+            if entry is None:
+                self._json({"ok": False, "error": "Saved or archived story not found."}, 404)
+                return
+            observability.audit(
+                "article_tags_updated",
+                actor=uid,
+                ip=self._client_ip(),
+                details={"library": library, "sidecar_id": raw_sid, "count": len(tags)},
+            )
+            self._json({
+                "ok": True,
+                "library": library,
+                "tags": tags,
+                "item": _library_article_view(
+                    entry, raw_sid,
+                    time_key="saved_at" if library == "saved" else "archived_at",
+                ),
+            })
+            return
         if path == "/api/archive/clear":
             removed = storage.clear_user_archive(uid)
+            observability.audit(
+                "archive_cleared",
+                actor=uid,
+                ip=self._client_ip(),
+                details={"removed": removed},
+            )
             self._json({"ok": True, "removed": removed})
             return
         if path.startswith("/api/podcast/") and path.endswith("/resummarize"):

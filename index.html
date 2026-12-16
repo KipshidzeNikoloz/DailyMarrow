@@ -823,6 +823,20 @@ a.quiet-note:hover{color:var(--ink);border-color:var(--ink)}
 .save-btn[aria-pressed="true"]{background:var(--accent-soft)}
 .search-snippet{color:var(--ink-2);overflow-wrap:anywhere}
 .lib-more{display:flex;justify-content:center;margin:18px 0 6px}
+.lib-filter-form{flex-wrap:wrap}
+.lib-filter-form input[data-lib-tag]{flex:0 1 9rem}
+.lib-sort{display:inline-flex;align-items:center;gap:6px;font:500 11px/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3)}
+.lib-sort select{font:500 12px/1.2 var(--sans);border:1px solid var(--rule);border-radius:6px;padding:6px 8px;background:var(--bg-2);color:var(--ink)}
+.tag-list{display:flex;flex-wrap:wrap;gap:5px;margin-top:4px}
+.tag-chip{display:inline-flex;align-items:center;gap:3px;border:1px solid var(--rule);border-radius:999px;padding:1px 7px;font:500 10.5px/1.5 var(--sans);color:var(--ink-2);background:var(--bg-2)}
+.tag-x{border:0;background:none;color:var(--ink-3);cursor:pointer;padding:0 1px;font:700 12px/1 var(--sans)}
+.tag-x:hover{color:var(--bad)}
+.tag-form{display:flex;gap:6px;margin-top:5px;max-width:18rem}
+.tag-form input{flex:1 1 auto;min-width:0;font:400 12px/1.2 var(--sans);border:1px solid var(--rule);border-radius:6px;padding:5px 7px;background:var(--bg-2);color:var(--ink)}
+.lib-dialog{border:1px solid var(--ink);border-radius:10px;background:var(--surface);color:var(--ink);padding:18px;max-width:min(28rem,92vw);box-shadow:0 18px 40px -16px var(--shadow)}
+.lib-dialog::backdrop{background:rgba(16,14,12,.55)}
+.lib-dialog h2{font:700 1.15rem/1.2 var(--display);margin:0 0 8px}
+.lib-dialog .actions{justify-content:flex-end;margin-top:14px}
 .watch-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
 .watch-card{border-top:2px solid var(--ink);padding-top:12px;min-width:0;display:grid;gap:8px;align-content:start}
 .watch-card h3{font:600 1.25rem/1.2 var(--display);margin:0}
@@ -1050,6 +1064,14 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
     </div>
   </aside>
 </div>
+<dialog class="lib-dialog" id="archiveClearDialog" aria-labelledby="arcClearTitle">
+  <h2 id="arcClearTitle">Clear archive?</h2>
+  <p id="arcClearText">This removes archived stories from this account. Saved stories and feeds are not affected.</p>
+  <div class="actions">
+    <button class="btn ghost" type="button" id="arcClearCancel">Cancel</button>
+    <button class="btn" type="button" id="arcClearConfirm">Clear archive</button>
+  </div>
+</dialog>
 
 
 <script>
@@ -1186,6 +1208,11 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
   var SAVED_BY_SID = {}, SAVED_BY_URL = {}, SAVED_LOADED = false;
   var LIB_TOKEN = 0, ARCHIVE_ITEMS = [], ARCHIVE_TOTAL = 0, SAVED_ITEMS = [], SAVED_TOTAL = 0;
   var SAVED_HAS_MORE = false, SAVED_LOCAL_MUTATIONS = {};
+  var SAVED_FILTER = '', SAVED_TAG = '', SAVED_SORT = 'recent';
+  var ARCHIVE_FILTER = '', ARCHIVE_TAG = '', ARCHIVE_SORT = 'recent';
+  var ARCHIVE_NOTICE = '';
+  var ARCHIVE_ALL_TOTAL = 0;
+  var LIBRARY_NOTICE = '';
   var rdFont = 'serif', rdSize = 'md';
   try {
     if (localStorage.getItem('dm-rd-font') === 'sans') rdFont = 'sans';
@@ -3281,8 +3308,13 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
   function paintSavedItems(){
     setSafeHtml(content, renderLibraryList('Saved', 'Read later',
       SAVED_ITEMS, {total: SAVED_TOTAL, more: SAVED_HAS_MORE,
-        moreAttr: 'data-saved-more',
+        moreAttr: 'data-saved-more', toolbar: libraryToolbar('saved'),
         empty: 'No saved stories yet. Use Save in the reader or on a story row.'}));
+    refreshReadUI();
+    refreshSavedUI();
+  }
+  function paintArchiveItems(){
+    setSafeHtml(content, archiveViewHtml(ARCHIVE_ITEMS, ARCHIVE_TOTAL, false));
     refreshReadUI();
     refreshSavedUI();
   }
@@ -3347,8 +3379,83 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
     h += '<h3><a ' + itemAnchorAttrs(it) + '>' + esc(it.title || 'Untitled story') + '</a></h3>';
     if (item && item.snippet) h += '<p class="story-summary search-snippet">' + esc(item.snippet) + '</p>';
     h += '<div class="story-meta">' + itemMetaBits(it) + ' ' + saveBtnHtml(it) + '</div>';
+    var itemSid = String((item && item.sidecar_id) || '').toLowerCase();
+    var tags = (item && Array.isArray(item.tags)) ? item.tags.filter(function(t){ return typeof t === 'string' && t; }) : [];
+    if (tags.length) {
+      h += '<div class="tag-list">' + tags.map(function(t){
+        return '<span class="tag-chip">' + esc(t) +
+          '<button type="button" class="tag-x" data-tag-remove="' + esc(t) +
+          '" data-tag-id="' + esc(itemSid) + '" data-tag-library="' + esc((CURRENT_ROUTE && CURRENT_ROUTE.view) || 'saved') +
+          '" aria-label="Remove tag ' + esc(t) + '">×</button></span>';
+      }).join('') + '</div>';
+    }
+    if (itemSid && CURRENT_ROUTE && (CURRENT_ROUTE.view === 'saved' || CURRENT_ROUTE.view === 'archive')) {
+      h += '<form class="tag-form" data-tag-form="' + esc(itemSid) + '" data-tag-library="' + esc(CURRENT_ROUTE.view) + '">' +
+        '<input type="text" maxlength="32" placeholder="Add tag" aria-label="Add tag to ' + esc(it.title || 'story') + '" spellcheck="false">' +
+        '<button class="btn ghost" type="submit">Tag</button></form>';
+    }
     h += '</div></div></article>';
     return h;
+  }
+  function libraryToolbar(kind, extraHtml){
+    var q = kind === 'saved' ? SAVED_FILTER : ARCHIVE_FILTER;
+    var tag = kind === 'saved' ? SAVED_TAG : ARCHIVE_TAG;
+    var sort = kind === 'saved' ? SAVED_SORT : ARCHIVE_SORT;
+    var opts = [['recent','Newest first'],['oldest','Oldest first'],['title','Title A-Z']].map(function(pair){
+      return '<option value="' + pair[0] + '"' + (sort === pair[0] ? ' selected' : '') + '>' + pair[1] + '</option>';
+    }).join('');
+    return '<div class="view-tools lib-tools"><form class="lib-filter-form" data-lib-filter="' + esc(kind) + '" role="search">' +
+      '<input type="search" data-lib-query maxlength="120" placeholder="Filter title, source or URL" aria-label="Filter ' + esc(kind) + ' stories" spellcheck="false" value="' + esc(q) + '">' +
+      '<input type="search" data-lib-tag maxlength="32" placeholder="Tag" aria-label="Filter ' + esc(kind) + ' by tag" spellcheck="false" value="' + esc(tag) + '">' +
+      '<button class="btn ghost" type="submit">Filter</button></form>' +
+      '<label class="lib-sort"><span>Sort</span><select data-lib-sort="' + esc(kind) + '" aria-label="Sort ' + esc(kind) + ' stories">' + opts + '</select></label>' +
+      '<span class="msg" id="libraryMsg" role="status">' + esc(LIBRARY_NOTICE) + '</span>' +
+      (extraHtml || '') + '</div>';
+  }
+  function libraryParams(kind){
+    var q = kind === 'saved' ? SAVED_FILTER : ARCHIVE_FILTER;
+    var tag = kind === 'saved' ? SAVED_TAG : ARCHIVE_TAG;
+    var sort = kind === 'saved' ? SAVED_SORT : ARCHIVE_SORT;
+    return '&q=' + encodeURIComponent(q || '') + '&tag=' + encodeURIComponent(tag || '') +
+      '&sort=' + encodeURIComponent(sort || 'recent');
+  }
+  function repaintLibraryView(kind){
+    if (CURRENT_ROUTE && CURRENT_ROUTE.view === kind) {
+      if (kind === 'saved') paintSavedItems();
+      else if (kind === 'archive') paintArchiveItems();
+    }
+  }
+  function updateLibraryTags(sid, library, tags){
+    apiPost('/api/state/tags', {library: library, sidecar_id: sid, tags: tags}).then(function(res){
+      var d = (res && res.data) || {};
+      if (!res || res.status >= 400 || d.ok === false) {
+        LIBRARY_NOTICE = d.error || 'Could not update tags.';
+        repaintLibraryView(library);
+        return;
+      }
+      LIBRARY_NOTICE = '';
+      var cleanTags = Array.isArray(d.tags) ? d.tags : (Array.isArray(tags) ? tags : []);
+      if (library === 'saved') {
+        if (d.item) mergeSavedItems([d.item]);
+        SAVED_ITEMS.forEach(function(it){
+          if (String((it && it.sidecar_id) || '').toLowerCase() === sid) it.tags = cleanTags.slice();
+        });
+      } else {
+        ARCHIVE_ITEMS.forEach(function(it){
+          if (String((it && it.sidecar_id) || '').toLowerCase() === sid) it.tags = cleanTags.slice();
+        });
+      }
+      repaintLibraryView(library);
+    }).catch(function(){
+      LIBRARY_NOTICE = 'Could not update tags.';
+      repaintLibraryView(library);
+    });
+  }
+  function currentLibraryTags(sid, library){
+    var arr = library === 'archive' ? ARCHIVE_ITEMS : SAVED_ITEMS;
+    var found = arr.filter(function(it){ return String((it && it.sidecar_id) || '').toLowerCase() === sid; })[0];
+    if (!found && library === 'saved') found = SAVED_BY_SID[sid];
+    return (found && Array.isArray(found.tags)) ? found.tags.slice() : [];
   }
   function renderLibraryList(title, subtitle, items, opts){
     opts = opts || {};
@@ -3356,6 +3463,7 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
       '<span class="meta num">' + (opts.total != null ? opts.total : items.length) +
       ' stor' + ((opts.total != null ? opts.total : items.length) === 1 ? 'y' : 'ies') + '</span></div>';
     if (subtitle) h += '<p class="sec-sub">' + esc(subtitle) + '</p>';
+    if (opts.toolbar) h += opts.toolbar;
     if (!items.length) {
       h += '<div class="view-empty"><p>' + esc(opts.empty || 'Nothing here yet.') + '</p></div>';
     } else {
@@ -3366,10 +3474,10 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
   }
   function renderSavedView(){
     var tok = ++LIB_TOKEN;
-    SAVED_ITEMS = []; SAVED_TOTAL = 0; SAVED_HAS_MORE = false;
+    SAVED_ITEMS = []; SAVED_TOTAL = 0; SAVED_HAS_MORE = false; LIBRARY_NOTICE = '';
     setSafeHtml(content, '<section class="desk-view lib-view"><div class="view-head"><h1>Saved</h1></div>' +
       '<div class="loading">Loading saved stories\u2026</div></section>');
-    fetch('/api/saved?limit=50&offset=0', {credentials:'same-origin'})
+    fetch('/api/saved?limit=50&offset=0' + libraryParams('saved'), {credentials:'same-origin'})
       .then(function(r){
         if (r.status === 401) { goLogin(); throw new Error('auth'); }
         if (!r.ok) throw new Error('saved ' + r.status);
@@ -3397,7 +3505,7 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
     if (!btn) return;
     btn.disabled = true;
     var tok = LIB_TOKEN;
-    fetch('/api/saved?limit=50&offset=' + SAVED_ITEMS.length, {credentials:'same-origin'})
+    fetch('/api/saved?limit=50&offset=' + SAVED_ITEMS.length + libraryParams('saved'), {credentials:'same-origin'})
       .then(function(r){
         if (r.status === 401) { goLogin(); throw new Error('auth'); }
         if (!r.ok) throw new Error('saved ' + r.status);
@@ -3419,8 +3527,11 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
   function archiveViewHtml(items, total, more){
     var h = '<section class="desk-view lib-view"><div class="view-head"><h1>Archive</h1>' +
       '<span class="meta num">' + (total || 0) + ' stor' + ((total || 0) === 1 ? 'y' : 'ies') + '</span></div>';
-    h += '<div class="view-tools"><span class="meta">Long-term articles from feeds with Archive enabled.</span>' +
-      '<a class="btn ghost" href="#search?scope=archive">Search archive</a></div>';
+    h += '<p class="note">Long-term articles from feeds with Archive enabled.</p>';
+    h += libraryToolbar('archive',
+      '<a class="btn ghost" href="#search?scope=archive">Search archive</a>' +
+      (ARCHIVE_ALL_TOTAL > 0 ? '<button class="btn ghost" type="button" data-archive-clear>Clear archive</button>' : ''));
+    if (ARCHIVE_NOTICE) h += '<p class="msg ok" id="archiveMsg" role="status">' + esc(ARCHIVE_NOTICE) + '</p>';
     if (!items.length) {
       h += '<div class="view-empty"><p>No archived stories yet. Enable Archive on a feed and refresh to start keeping articles.</p></div>';
     } else {
@@ -3431,10 +3542,10 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
   }
   function renderArchiveView(){
     var tok = ++LIB_TOKEN;
-    ARCHIVE_ITEMS = []; ARCHIVE_TOTAL = 0;
+    ARCHIVE_ITEMS = []; ARCHIVE_TOTAL = 0; ARCHIVE_ALL_TOTAL = 0; ARCHIVE_NOTICE = ''; LIBRARY_NOTICE = '';
     setSafeHtml(content, '<section class="desk-view lib-view"><div class="view-head"><h1>Archive</h1></div>' +
       '<div class="loading">Loading archive\u2026</div></section>');
-    fetch('/api/archive?limit=50&offset=0', {credentials:'same-origin'})
+    fetch('/api/archive?limit=50&offset=0' + libraryParams('archive'), {credentials:'same-origin'})
       .then(function(r){
         if (r.status === 401) { goLogin(); throw new Error('auth'); }
         if (!r.ok) throw new Error('archive ' + r.status);
@@ -3444,6 +3555,8 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
         if (tok !== LIB_TOKEN || !CURRENT_ROUTE || CURRENT_ROUTE.view !== 'archive') return;
         ARCHIVE_ITEMS = (d && d.items) || [];
         ARCHIVE_TOTAL = Number((d && d.total) || 0);
+        var allTotal = Number(d && d.all_total);
+        ARCHIVE_ALL_TOTAL = isFinite(allTotal) ? allTotal : ARCHIVE_TOTAL;
         setSafeHtml(content, archiveViewHtml(ARCHIVE_ITEMS, ARCHIVE_TOTAL, ARCHIVE_ITEMS.length < ARCHIVE_TOTAL));
         refreshReadUI();
         refreshSavedUI();
@@ -3460,7 +3573,7 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
     if (!btn) return;
     btn.disabled = true;
     var tok = LIB_TOKEN;
-    fetch('/api/archive?limit=50&offset=' + ARCHIVE_ITEMS.length, {credentials:'same-origin'})
+    fetch('/api/archive?limit=50&offset=' + ARCHIVE_ITEMS.length + libraryParams('archive'), {credentials:'same-origin'})
       .then(function(r){
         if (r.status === 401) { goLogin(); throw new Error('auth'); }
         if (!r.ok) throw new Error('archive ' + r.status);
@@ -3470,6 +3583,8 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
         if (tok !== LIB_TOKEN || !CURRENT_ROUTE || CURRENT_ROUTE.view !== 'archive') return;
         ARCHIVE_ITEMS = ARCHIVE_ITEMS.concat((d && d.items) || []);
         ARCHIVE_TOTAL = Number((d && d.total) || ARCHIVE_ITEMS.length);
+        var allTotal = Number(d && d.all_total);
+        if (isFinite(allTotal)) ARCHIVE_ALL_TOTAL = allTotal;
         setSafeHtml(content, archiveViewHtml(ARCHIVE_ITEMS, ARCHIVE_TOTAL, ARCHIVE_ITEMS.length < ARCHIVE_TOTAL));
         refreshReadUI();
         refreshSavedUI();
@@ -4703,17 +4818,50 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
 
   document.addEventListener('submit', function(e){
     var form = e.target;
-    if (!form || form.id !== 'searchForm') return;
-    e.preventDefault();
-    var input = document.getElementById('searchField');
-    var q = (input && input.value || '').trim();
-    var scope = (CURRENT_ROUTE && CURRENT_ROUTE.scope) || 'all';
-    navigateSearch(q, scope);
+    if (!form) return;
+    if (form.id === 'searchForm') {
+      e.preventDefault();
+      var input = document.getElementById('searchField');
+      var q = (input && input.value || '').trim();
+      var scope = (CURRENT_ROUTE && CURRENT_ROUTE.scope) || 'all';
+      navigateSearch(q, scope);
+      return;
+    }
+    var libKind = form.getAttribute && form.getAttribute('data-lib-filter');
+    if (libKind === 'saved' || libKind === 'archive') {
+      e.preventDefault();
+      var qEl = form.querySelector('[data-lib-query]'), tagEl = form.querySelector('[data-lib-tag]');
+      var qv = (qEl && qEl.value || '').trim(), tv = (tagEl && tagEl.value || '').trim();
+      if (libKind === 'saved') {
+        SAVED_FILTER = qv; SAVED_TAG = tv; renderSavedView();
+      } else {
+        ARCHIVE_FILTER = qv; ARCHIVE_TAG = tv; renderArchiveView();
+      }
+      return;
+    }
+    var tagSid = form.getAttribute && form.getAttribute('data-tag-form');
+    if (tagSid) {
+      e.preventDefault();
+      var lib = form.getAttribute('data-tag-library') || 'saved';
+      var tagInput = form.querySelector('input[type=text]');
+      var raw = (tagInput && tagInput.value || '').trim();
+      if (!raw) return;
+      var add = raw.split(',').map(function(x){ return x.trim().toLowerCase(); }).filter(Boolean);
+      var existing = currentLibraryTags(tagSid, lib);
+      add.forEach(function(t){ if (existing.indexOf(t) < 0) existing.push(t); });
+      updateLibraryTags(tagSid, lib, existing);
+    }
   });
 
   document.addEventListener('change', function(e){
     var t = e.target;
     if (!t || !t.closest) return;
+    if (t.getAttribute && t.getAttribute('data-lib-sort')) {
+      var kind = t.getAttribute('data-lib-sort');
+      if (kind === 'saved') { SAVED_SORT = t.value || 'recent'; renderSavedView(); }
+      else if (kind === 'archive') { ARCHIVE_SORT = t.value || 'recent'; renderArchiveView(); }
+      return;
+    }
     if (t.id === 'drawerTypeFilter') {
       DRAWER_TYPE = t.value || '';
       TASK_BULK_NOTICE = '';
@@ -4799,6 +4947,52 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
     if (saveBtn) {
       e.preventDefault();
       toggleSaved(saveBtn.getAttribute('data-save-url') || '', saveBtn.getAttribute('data-save-id') || '', saveBtn);
+      return;
+    }
+    var tagRemove = t.closest('[data-tag-remove]');
+    if (tagRemove) {
+      e.preventDefault();
+      var trSid = (tagRemove.getAttribute('data-tag-id') || '').toLowerCase();
+      var trLib = tagRemove.getAttribute('data-tag-library') || 'saved';
+      var trTag = tagRemove.getAttribute('data-tag-remove') || '';
+      var remaining = currentLibraryTags(trSid, trLib).filter(function(x){ return x !== trTag; });
+      updateLibraryTags(trSid, trLib, remaining);
+      return;
+    }
+    var archiveClear = t.closest('[data-archive-clear]');
+    if (archiveClear) {
+      e.preventDefault();
+      var dlg = document.getElementById('archiveClearDialog');
+      var txt = document.getElementById('arcClearText');
+      var clearCount = ARCHIVE_ALL_TOTAL || ARCHIVE_TOTAL;
+      if (txt) txt.textContent = 'This removes ' + clearCount + ' archived stor' + (clearCount === 1 ? 'y' : 'ies') +
+        ' from this account. Saved stories and feeds are not affected.';
+      if (dlg && typeof dlg.showModal === 'function') dlg.showModal();
+      else if (dlg) dlg.setAttribute('open', '');
+      return;
+    }
+    if (t.closest('#arcClearCancel')) {
+      e.preventDefault();
+      var dlgc = document.getElementById('archiveClearDialog');
+      if (dlgc && typeof dlgc.close === 'function') dlgc.close();
+      else if (dlgc) dlgc.removeAttribute('open');
+      return;
+    }
+    if (t.closest('#arcClearConfirm')) {
+      e.preventDefault();
+      var dlgOk = document.getElementById('archiveClearDialog');
+      apiPost('/api/archive/clear', {}).then(function(res){
+        var d = (res && res.data) || {};
+        if (!res || res.status >= 400 || d.ok === false) return;
+        if (dlgOk && typeof dlgOk.close === 'function') dlgOk.close();
+        else if (dlgOk) dlgOk.removeAttribute('open');
+        ARCHIVE_ITEMS = []; ARCHIVE_TOTAL = 0; ARCHIVE_ALL_TOTAL = 0;
+        ARCHIVE_NOTICE = 'Archive cleared — ' + (Number(d.removed) || 0) + ' stor' + ((Number(d.removed) || 0) === 1 ? 'y' : 'ies') + ' removed.';
+        LIB_TOKEN += 1;
+        setSafeHtml(content, archiveViewHtml([], 0, false));
+        refreshReadUI();
+        refreshSavedUI();
+      }).catch(function(){});
       return;
     }
     var savedMore = t.closest('[data-saved-more]');
