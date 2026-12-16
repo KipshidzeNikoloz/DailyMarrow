@@ -2073,6 +2073,82 @@ class ApiCompressionEtagTests(ServerTestCase):
                          "2026-12-15T06:00:00Z")
 
 
+class TasksBulkActionTests(ServerTestCase):
+    def test_bulk_retry_dismiss_permissions_and_results(self):
+        cookie, csrf = self.login(ADMIN, ADMIN_PW)
+        user_cookie, user_csrf = self.login(USER, USER_PW)
+        failed_a = storage.enqueue_task({
+            "type": "article_extract",
+            "payload": {"url": "https://example.com/a"},
+            "user_ids": [ADMIN],
+        })
+        storage.fail_task(failed_a, permanent=True, error="boom")
+        failed_b = storage.enqueue_task({
+            "type": "podcast_transcribe",
+            "payload": {"title": "Pod B"},
+            "user_ids": [ADMIN],
+        })
+        storage.fail_task(failed_b, permanent=True, error="boom")
+        pending = storage.enqueue_task({
+            "type": "article_extract",
+            "payload": {"url": "https://example.com/pending"},
+            "user_ids": [ADMIN],
+        })
+        done = storage.enqueue_task({
+            "type": "article_extract",
+            "payload": {"url": "https://example.com/done"},
+            "user_ids": [ADMIN],
+        })
+        storage.complete_task(done)
+
+        r = self.request(
+            "POST", "/api/tasks/bulk",
+            {"action": "retry", "task_ids": [failed_a, pending, done, "missing"]},
+            cookie=cookie,
+        )
+        self.assertEqual(r.status, 403)
+        r = self.request(
+            "POST", "/api/tasks/bulk",
+            {"action": "retry", "task_ids": [failed_a]},
+            cookie=user_cookie, csrf=user_csrf,
+        )
+        self.assertEqual(r.status, 403)
+        r = self.request(
+            "POST", "/api/tasks/bulk",
+            {"action": "retry", "task_ids": [failed_a, pending, done, "missing"]},
+            cookie=cookie, csrf=csrf,
+        )
+        self.assertEqual(r.status, 200, r.body[:300])
+        data = r.json
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["action"], "retry")
+        self.assertEqual(data["changed"], 2)
+        by_id = {item["task_id"]: item for item in data["results"]}
+        self.assertTrue(by_id[failed_a]["ok"])
+        self.assertTrue(by_id[pending]["ok"])
+        self.assertFalse(by_id[done]["ok"])
+        self.assertFalse(by_id["missing"]["ok"])
+        self.assertEqual(storage.get_task(failed_a)["status"], "pending")
+        self.assertEqual(storage.get_task(failed_b)["status"], "failed")
+
+        r = self.request(
+            "POST", "/api/tasks/bulk",
+            {"action": "dismiss", "task_ids": [failed_a, failed_b, pending]},
+            cookie=cookie, csrf=csrf,
+        )
+        self.assertEqual(r.status, 200, r.body[:300])
+        self.assertEqual(r.json["changed"], 3)
+        for tid in (failed_a, failed_b, pending):
+            self.assertIsNone(storage.get_task(tid))
+        for bad in (
+            {"action": "delete", "task_ids": [failed_a]},
+            {"action": "retry", "task_ids": []},
+            {"action": "retry", "task_ids": "nope"},
+        ):
+            r = self.request("POST", "/api/tasks/bulk", bad, cookie=cookie, csrf=csrf)
+            self.assertEqual(r.status, 400, bad)
+
+
 class TasksSummaryTests(ServerTestCase):
     def test_summary_view_omits_private_details_but_keeps_queue_shape(self):
         cookie, csrf = self.login(ADMIN, ADMIN_PW)

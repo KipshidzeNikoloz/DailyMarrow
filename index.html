@@ -138,7 +138,9 @@ header.mast{display:flex;flex-direction:column;gap:0;
   .brand{justify-self:start;text-align:left;font-size:clamp(1.7rem,7vw,2.05rem);letter-spacing:-.02em}
   .btn{padding:5px 8px;min-height:34px;font-size:11.5px}
   .acct{max-width:5.5rem;padding:6px}
-  .pill{padding:4px 8px;font-size:11px;max-width:6.5rem}
+  .pill{padding:4px 8px;font-size:11px;max-width:min(12rem, 55vw);flex:0 1 auto;min-width:0}
+  .pill.attn{padding-right:10px}
+  .pill .pill-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
   .mast-left{display:none}
 }
 
@@ -850,6 +852,13 @@ a.quiet-note:hover{color:var(--ink);border-color:var(--ink)}
 .drawer .chip{background:transparent;border:1px solid var(--border);border-radius:999px;padding:5px 10px;font:600 11px/1.1 var(--sans);color:var(--ink-2);cursor:pointer;min-height:30px}
 .drawer .chip:hover{border-color:var(--ink);color:var(--ink)}
 .drawer .chip[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.dr-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin:10px 0 4px}
+.dr-filters .f{margin:0}
+.dr-filters select{width:100%}
+.dr-bulk{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0;padding:8px 10px;border:1px dashed var(--rule);border-radius:8px}
+.dr-bulk .meta{margin-right:auto}
+.job-check{display:inline-flex;align-items:center;margin-right:6px;cursor:pointer}
+.job-check input{width:16px;height:16px;accent-color:var(--accent);cursor:pointer}
 .dr-jobs{display:grid;gap:10px}
 .job{border:1px solid var(--rule);background:var(--bg);padding:11px 12px;border-left:3px solid var(--warn);display:grid;gap:6px;min-width:0}
 .job.active{border-left-color:var(--accent)}
@@ -1014,9 +1023,27 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
         <button class="chip" type="button" data-f="failed" aria-pressed="false">Failed / retry (0)</button>
         <button class="chip" type="button" data-f="scheduled" aria-pressed="false">Scheduled (0)</button>
       </div>
+      <div class="dr-filters" id="drawerFilters">
+        <label class="f"><span>Type</span>
+          <select id="drawerTypeFilter" aria-label="Filter jobs by type">
+            <option value="">All types</option>
+            <option value="article_extract">Article extraction</option>
+            <option value="podcast_transcribe">Podcast transcription</option>
+          </select></label>
+        <label class="f" id="drawerUserWrap" hidden><span>User</span>
+          <select id="drawerUserFilter" aria-label="Filter jobs by user">
+            <option value="">All users</option>
+          </select></label>
+      </div>
+      <div class="dr-bulk" id="drawerBulk" hidden>
+        <span class="meta" id="drawerSelectedCount" role="status">0 selected</span>
+        <button class="btn ghost" type="button" id="drawerBulkRetry">Retry selected</button>
+        <button class="btn ghost" type="button" id="drawerBulkDismiss">Dismiss selected</button>
+      </div>
       <div class="dr-refresh" id="drawerRefresh" hidden></div>
       <div id="drawerJobs" class="dr-jobs"><p class="quiet-note">Loading press queue&hellip;</p></div>
       <p class="quiet-note" id="drawerEmpty" hidden></p>
+      <p class="quiet-note" id="drawerSkipped" hidden></p>
       <section id="drawerScheduled" data-state="scheduled" aria-label="Scheduled tasks"></section>
     </div>
   </aside>
@@ -1901,6 +1928,9 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
   var TASK_POLL_FAST_MS = 5000;
   var TASK_POLL_IDLE_MS = 30000;
   var DRAWER_FILTER = 'all';
+  var DRAWER_TYPE = '', DRAWER_USER = '';
+  var TASK_SELECTED = {};
+  var TASK_BULK_NOTICE = '';
 
   function taskAdmin(data){ return !!(data && data.is_admin) || isAdminUser(); }
   function parseIsoMs(raw){
@@ -2079,10 +2109,12 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
     t = t || {};
     var id = String(t.id || '');
     var title = taskDisplayTitle(t);
+    var users = Array.isArray(t.user_ids) ? t.user_ids.map(String) : [];
     var cls = 'job ' + state;
     if (state === 'failed') cls += ' failed';
     if (state === 'failed' && t.retrying) cls += ' retrying';
-    var h = '<article class="' + cls + '" data-state="' + state + '" data-task-id="' + esc(id) + '">';
+    var h = '<article class="' + cls + '" data-state="' + state + '" data-task-id="' + esc(id) +
+      '" data-task-type="' + esc(String(t.type || '')) + '" data-task-users="' + esc(users.join(',')) + '">';
     if (state === 'active') {
       var stage = taskStage(t);
       var statusText = (t.status === 'pending' && !t.retrying) ? ('Queued · ' + stage) : ('Running · ' + stage);
@@ -2112,7 +2144,11 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
       } else {
         label = retrying ? 'Retrying' : 'Unavailable';
       }
-      h += '<div class="job-top"><span class="st ' + (retrying ? 'warn' : 'bad') + '">' + esc(label) + '</span>' + right + '</div>';
+      var selectBox = (admin && (state === 'failed') && (t.status === 'failed' || t.status === 'pending'))
+        ? '<label class="job-check"><input type="checkbox" data-task-select="' + esc(id) +
+          '" aria-label="Select task ' + esc(title) + '"' + (TASK_SELECTED[id] ? ' checked' : '') + '></label>'
+        : '';
+      h += '<div class="job-top">' + selectBox + '<span class="st ' + (retrying ? 'warn' : 'bad') + '">' + esc(label) + '</span>' + right + '</div>';
       h += '<strong>' + esc(title) + '</strong>';
       if (admin) {
         var err = redactErrorText(t.last_error || '');
@@ -2290,8 +2326,59 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
       c.setAttribute('aria-pressed', f === DRAWER_FILTER ? 'true' : 'false');
     });
   }
+  function updateBulkBar(){
+    var bar = document.getElementById('drawerBulk');
+    var count = document.getElementById('drawerSelectedCount');
+    var admin = taskAdmin(TASKS_DATA);
+    if (bar) bar.hidden = !admin;
+    var ids = Object.keys(TASK_SELECTED).filter(function(id){ return TASK_SELECTED[id]; });
+    if (count) count.textContent = TASK_BULK_NOTICE || (ids.length + ' selected');
+    var retry = document.getElementById('drawerBulkRetry');
+    var dismiss = document.getElementById('drawerBulkDismiss');
+    if (retry) retry.disabled = !ids.length;
+    if (dismiss) dismiss.disabled = !ids.length;
+    return ids;
+  }
+  function syncDrawerUserFilter(){
+    var wrap = document.getElementById('drawerUserWrap');
+    var sel = document.getElementById('drawerUserFilter');
+    if (!wrap || !sel) return;
+    var admin = taskAdmin(TASKS_DATA);
+    wrap.hidden = !admin;
+    if (!admin) return;
+    if (TASKS_DATA && TASKS_DATA.compact) {
+      sel.value = DRAWER_USER;
+      return;
+    }
+    var owners = {};
+    ((TASKS_DATA && TASKS_DATA.tasks) || []).forEach(function(t){
+      ((t && Array.isArray(t.user_ids) && t.user_ids) || []).forEach(function(uid){
+        if (uid) owners[String(uid)] = true;
+      });
+    });
+    var keep = DRAWER_USER;
+    var names = Object.keys(owners).sort();
+    sel.innerHTML = '';
+    var allOpt = document.createElement('option');
+    allOpt.value = '';
+    allOpt.textContent = 'All users';
+    sel.appendChild(allOpt);
+    names.forEach(function(uid){
+      var opt = document.createElement('option');
+      opt.value = uid;
+      opt.textContent = uid;
+      sel.appendChild(opt);
+    });
+    if (keep && names.indexOf(keep) < 0) {
+      DRAWER_USER = '';
+      keep = '';
+    }
+    sel.value = keep;
+  }
   function applyDrawerFilter(){
     var f = DRAWER_FILTER || 'all';
+    var type = DRAWER_TYPE || '';
+    var user = DRAWER_USER || '';
     [].forEach.call(document.querySelectorAll('#drawerChips .chip'), function(c){
       c.setAttribute('aria-pressed', c.getAttribute('data-f') === f ? 'true' : 'false');
     });
@@ -2299,21 +2386,93 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
       var st = el.getAttribute('data-state') || '';
       var show = f === 'all' ? true : (st === f);
       if (f === 'scheduled' && st === 'scheduled') show = true;
+      if (st === 'scheduled') {
+        if (f === 'scheduled') show = true;
+        else if (type || user) show = false;
+      } else {
+        if (type && el.getAttribute('data-task-type') !== type) show = false;
+        if (user) {
+          var owners = (el.getAttribute('data-task-users') || '').split(',');
+          if (owners.indexOf(user) < 0) show = false;
+        }
+      }
       el.hidden = !show;
+      if (!show && el.getAttribute('data-task-id')) {
+        var hiddenId = el.getAttribute('data-task-id') || '';
+        if (hiddenId) delete TASK_SELECTED[hiddenId];
+        var hiddenCb = el.querySelector ? el.querySelector('[data-task-select]') : null;
+        if (hiddenCb) hiddenCb.checked = false;
+      }
     });
+    var skippedEl = document.getElementById('drawerSkipped');
+    if (skippedEl) {
+      var skipped = Number(((TASKS_DATA && TASKS_DATA.summary) || {}).skipped) || 0;
+      skippedEl.hidden = !skipped;
+      skippedEl.textContent = skipped ? (skipped + ' skipped outcome' + (skipped === 1 ? '' : 's') +
+        ' (paywalled/blocked/unavailable) — not counted as needing attention.') : '';
+    }
+    updateBulkBar();
     var empty = document.getElementById('drawerEmpty');
     if (!empty) return;
     if (f === 'scheduled') {
       empty.hidden = true;
       return;
     }
-    var visible = [].filter.call(document.querySelectorAll('#drawerJobs [data-state]'), function(el){ return !el.hidden; });
+    var visible = [].filter.call(document.querySelectorAll('#drawerJobs [data-state]'), function(el){
+      return !el.hidden && el.getAttribute('data-state') !== 'scheduled' && !el.classList.contains('dr-done');
+    });
     if (visible.length) {
       empty.hidden = true;
     } else {
       empty.hidden = false;
-      empty.textContent = f === 'active' ? 'No active jobs.' : (f === 'failed' ? 'No failed or retrying jobs.' : 'Press queue is clear.');
+      empty.textContent = (type || user)
+        ? 'No jobs match these filters.'
+        : (f === 'active' ? 'No active jobs.' : (f === 'failed' ? 'No failed or retrying jobs.' : 'Press queue is clear.'));
     }
+  }
+  function handleBulkTaskAction(action, btn){
+    if (!taskAdmin(TASKS_DATA) || (action !== 'retry' && action !== 'dismiss')) return;
+    var ids = updateBulkBar();
+    if (!ids.length || btn.disabled) return;
+    btn.disabled = true;
+    btn.setAttribute('aria-busy', 'true');
+    apiPost('/api/tasks/bulk', {action: action, task_ids: ids}).then(function(res){
+      btn.disabled = false;
+      btn.removeAttribute('aria-busy');
+      var d = (res && res.data) || {};
+      if (!res || res.status >= 400 || d.ok === false) {
+        TASK_BULK_NOTICE = d.error || 'Bulk action failed.';
+        updateBulkBar();
+        return;
+      }
+      var results = Array.isArray(d.results) ? d.results : [];
+      var failed = [];
+      if (results.length) {
+        results.forEach(function(item){
+          if (!item || !item.task_id) return;
+          if (item.ok) {
+            delete TASK_SELECTED[item.task_id];
+          } else {
+            TASK_SELECTED[item.task_id] = true;
+            failed.push(item);
+          }
+        });
+      } else if (Number(d.changed) === ids.length) {
+        TASK_SELECTED = {};
+      }
+      TASK_BULK_NOTICE = failed.length
+        ? (failed.length + ' task' + (failed.length === 1 ? '' : 's') + ' could not be ' +
+          action + 'ed: ' + (failed[0].error || 'error'))
+        : '';
+      fetchTasks();
+    }).catch(function(err){
+      btn.disabled = false;
+      btn.removeAttribute('aria-busy');
+      if (err && err.message === 'auth') return;
+      TASK_BULK_NOTICE = 'Bulk action failed.';
+      updateBulkBar();
+      console.error(err);
+    });
   }
   function renderDrawer(){
     if (!TASKS_DATA) return;
@@ -2331,6 +2490,7 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
     var schedEl = document.getElementById('drawerScheduled');
     if (schedEl) setSafeHtml(schedEl, renderSchedulesHtml(b.schedules));
     updateDrawerChips(b);
+    syncDrawerUserFilter();
     applyDrawerFilter();
   }
   function updatePillFromTasks(){
@@ -2429,10 +2589,15 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
     TASK_BUCKETS = taskBuckets(TASKS_DATA);
     TASK_ELAPSED_BASE = {};
     var all = TASK_BUCKETS.active.concat(TASK_BUCKETS.retrying, TASK_BUCKETS.failed, TASK_BUCKETS.recent);
+    var validIds = {};
     all.forEach(function(t){
       var id = String((t && t.id) || '');
       if (!id) return;
+      validIds[id] = true;
       TASK_ELAPSED_BASE[id] = taskElapsedBaseAt(t, TASKS_SNAPSHOT_AT);
+    });
+    Object.keys(TASK_SELECTED).forEach(function(id){
+      if (!validIds[id]) delete TASK_SELECTED[id];
     });
   }
   function fetchTasks(){
@@ -4523,6 +4688,31 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
     navigateSearch(q, scope);
   });
 
+  document.addEventListener('change', function(e){
+    var t = e.target;
+    if (!t || !t.closest) return;
+    if (t.id === 'drawerTypeFilter') {
+      DRAWER_TYPE = t.value || '';
+      TASK_BULK_NOTICE = '';
+      applyDrawerFilter();
+      return;
+    }
+    if (t.id === 'drawerUserFilter') {
+      DRAWER_USER = t.value || '';
+      TASK_BULK_NOTICE = '';
+      applyDrawerFilter();
+      return;
+    }
+    var cb = t.closest('[data-task-select]');
+    if (cb) {
+      var tid = cb.getAttribute('data-task-select') || '';
+      if (tid) TASK_SELECTED[tid] = cb.checked;
+      if (!cb.checked) delete TASK_SELECTED[tid];
+      TASK_BULK_NOTICE = '';
+      updateBulkBar();
+    }
+  });
+
   document.addEventListener('click', function(e){
     var t = e.target;
     if (!t) return;
@@ -4533,6 +4723,16 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
       e.preventDefault();
       DRAWER_FILTER = drawerChip.getAttribute('data-f') || 'all';
       applyDrawerFilter();
+      return;
+    }
+    if (t.closest('#drawerBulkRetry')) {
+      e.preventDefault();
+      handleBulkTaskAction('retry', t.closest('#drawerBulkRetry'));
+      return;
+    }
+    if (t.closest('#drawerBulkDismiss')) {
+      e.preventDefault();
+      handleBulkTaskAction('dismiss', t.closest('#drawerBulkDismiss'));
       return;
     }
     var taskActionBtn = t.closest('[data-task-action]');

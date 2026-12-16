@@ -2747,6 +2747,66 @@ class Handler(http.server.BaseHTTPRequestHandler):
             raw_sid = path[len("/api/podcast/") : -len("/resummarize")]
             self._handle_podcast_resummarize(session, raw_sid)
             return
+        if path == "/api/tasks/bulk":
+            if not self._require_admin(session):
+                return
+            action = str(payload.get("action") or "").strip().lower()
+            if action not in ("retry", "dismiss"):
+                self._json({"ok": False, "error": "action must be retry or dismiss."}, 400)
+                return
+            raw_ids = payload.get("task_ids")
+            if not isinstance(raw_ids, list) or not raw_ids:
+                self._json({"ok": False, "error": "task_ids must be a non-empty list."}, 400)
+                return
+            ids = []
+            seen = set()
+            for raw in raw_ids:
+                sid = str(raw or "").strip()
+                if sid and sid not in seen:
+                    seen.add(sid)
+                    ids.append(sid)
+            if not ids or len(ids) > 200:
+                self._json({"ok": False, "error": "Select between 1 and 200 tasks."}, 400)
+                return
+            results = []
+            changed = 0
+            for task_id in ids:
+                existing = storage.get_task(task_id)
+                if not existing:
+                    results.append({"task_id": task_id, "ok": False, "error": "Task not found."})
+                    continue
+                if existing.get("status") not in ("failed", "pending"):
+                    results.append({
+                        "task_id": task_id,
+                        "ok": False,
+                        "error": "Only failed or retrying tasks can be changed.",
+                    })
+                    continue
+                if action == "retry":
+                    updated = storage.retry_task(task_id)
+                    ok = bool(updated)
+                else:
+                    ok = bool(storage.dismiss_task(task_id))
+                if ok:
+                    changed += 1
+                results.append({
+                    "task_id": task_id,
+                    "ok": ok,
+                    "error": None if ok else f"Task could not be {action}ed.",
+                })
+            observability.audit(
+                "tasks_bulk_action",
+                actor=uid,
+                ip=self._client_ip(),
+                details={"action": action, "requested": len(ids), "changed": changed},
+            )
+            self._json({
+                "ok": True,
+                "action": action,
+                "changed": changed,
+                "results": results,
+            })
+            return
         if path == "/api/tasks/retry":
             if not self._require_admin(session):
                 return

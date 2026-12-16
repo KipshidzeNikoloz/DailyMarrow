@@ -538,6 +538,34 @@ class FrontPageUxTests(unittest.TestCase):
         self.assertIn("b.done_count", done)
         self.assertIn("completed task", done)
 
+    def test_press_queue_filters_bulk_actions_and_mobile_pill(self):
+        for token in (
+            'id="drawerTypeFilter"',
+            'id="drawerUserFilter"',
+            'id="drawerBulk"',
+            'id="drawerBulkRetry"',
+            'id="drawerBulkDismiss"',
+            'id="drawerSkipped"',
+            "data-task-type=",
+            "data-task-users=",
+            "data-task-select=",
+            "DRAWER_TYPE",
+            "DRAWER_USER",
+            "handleBulkTaskAction",
+            "syncDrawerUserFilter",
+            "updateBulkBar",
+            "/api/tasks/bulk",
+            "skipped outcome",
+            "not counted as needing attention",
+            "max-width:min(12rem, 55vw)",
+            ".pill.attn{padding-right:10px}",
+            ".pill .pill-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}",
+            "document.createElement('option')",
+            "TASK_BULK_NOTICE",
+            "validIds",
+        ):
+            self.assertIn(token, INDEX, token)
+
     def test_truthful_scheduled_tasks_table(self):
         self.assertIn('id="drawerScheduled" data-state="scheduled"', INDEX)
         sched = block("function renderSchedulesHtml(", "function workerAgeSeconds(")
