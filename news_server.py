@@ -76,6 +76,8 @@ ETAG_PATHS = frozenset(
 mimetypes.add_type("font/woff2", ".woff2")
 mimetypes.add_type("application/json", ".json")
 mimetypes.add_type("image/vnd.microsoft.icon", ".ico")
+mimetypes.add_type("application/manifest+json", ".webmanifest")
+mimetypes.add_type("text/javascript", ".js")
 
 # --------------------------------------------------------------------------
 # Generic helpers
@@ -2346,6 +2348,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             "/favicon-"
         ):
             self._file(path.lstrip("/"), cache=True)
+            return
+        if path in ("/manifest.webmanifest", "/sw.js"):
+            self._file(path.lstrip("/"), cache=False)
             return
         if path == "/login":
             self._serve_login_page()

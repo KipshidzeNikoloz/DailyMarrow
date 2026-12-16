@@ -2254,6 +2254,21 @@ class RemoteImageBlockingTests(ServerTestCase):
         self.assertFalse(r.json["block_remote_images"])
 
 
+class PwaStaticTests(ServerTestCase):
+    def test_manifest_and_service_worker_are_public_static_files(self):
+        import json
+
+        r = self.request("GET", "/manifest.webmanifest")
+        self.assertEqual(r.status, 200)
+        self.assertIn("application/manifest+json", r.header("Content-Type"))
+        data = json.loads(r.body.decode("utf-8"))
+        self.assertEqual(data["name"], "Daily Marrow+")
+        r = self.request("GET", "/sw.js")
+        self.assertEqual(r.status, 200)
+        self.assertIn("javascript", r.header("Content-Type").lower())
+        self.assertIn("DATA_PATHS", r.body.decode("utf-8"))
+
+
 class BackupApiTests(ServerTestCase):
     def test_admin_backup_download_and_authorization(self):
         import io
