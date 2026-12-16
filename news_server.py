@@ -1002,12 +1002,16 @@ def _tasks_payload(session: dict) -> dict:
     failed_views: list[dict] = []
     recent_done_podcasts: list[dict] = []
     done_count = 0
+    skipped_count = 0
     article_done_count = 0
     podcast_done_count = 0
     for task in visible:
         status = str(task.get("status") or "")
         task_id = str(task.get("id") or "")
         live_stage = live_stages.get(task_id)
+        if status == "skipped":
+            skipped_count += 1
+            continue
         if status == "done":
             done_count += 1
             if str(task.get("type") or "") == "podcast_transcribe":
@@ -1187,9 +1191,10 @@ def _tasks_payload(session: dict) -> dict:
             "failed": len(failed_views),
             "done": done_count,
             "done_count": done_count,
+            "skipped": skipped_count,
             "article_done": article_done_count,
             "podcast_done": podcast_done_count,
-            "total": len(visible),
+            "total": max(0, len(visible) - skipped_count),
         },
     }
 

@@ -289,10 +289,11 @@ class ArticleWorkerTest(WorkerCase):
 
                 with mock.patch.object(bw.extractor, "extract_article", side_effect=extract):
                     summary = bw.run_once()
-                self.assertEqual(summary["permanent_failed"], 1)
+                self.assertEqual(summary["skipped"], 1)
+                self.assertEqual(summary["permanent_failed"], 0)
                 self.assertEqual(summary["completed"], 0)
                 task = storage.get_task(task_id) or {}
-                self.assertEqual(task["status"], "failed")
+                self.assertEqual(task["status"], "skipped")
                 self.assertIsNone(task["next_attempt_at"])
                 self.assertEqual(task["last_error"], status)
                 sidecar = storage.read_article_sidecar(sid) or {}
@@ -464,9 +465,10 @@ class LateEvictionTest(WorkerCase):
         ):
             summary = bw.run_once()
 
-        self.assertEqual(summary["permanent_failed"], 1)
+        self.assertEqual(summary["skipped"], 1)
+        self.assertEqual(summary["permanent_failed"], 0)
         task = storage.get_task(task_id) or {}
-        self.assertEqual(task["status"], "failed")
+        self.assertEqual(task["status"], "skipped")
         self.assertEqual(task["last_error"], "paywalled")
         updated = storage.load_user_edition(uid) or {}
         self.assertEqual(len(updated["sections"]), 1)

@@ -968,6 +968,43 @@ def fail_task(
     return None
 
 
+def skip_task(task_id: str, error: str | None = None) -> dict | None:
+    """Record a terminal non-failure outcome (for example paywalled/blocked)."""
+    with locked_json(backlog_path(), _empty_queue()) as (data, save):
+        for task in data["tasks"]:
+            if task.get("id") != task_id:
+                continue
+            task["status"] = "skipped"
+            task["updated_at"] = now_iso()
+            task["next_attempt_at"] = None
+            task["claimed_at"] = None
+            if error is not None:
+                task["last_error"] = str(error)
+            save()
+            return copy.deepcopy(task)
+    return None
+
+
+def reclassify_legacy_skipped_tasks() -> int:
+    """Move old paywalled/blocked failed article tasks to the skipped state."""
+    changed = 0
+    with locked_json(backlog_path(), _empty_queue()) as (data, save):
+        for task in data["tasks"]:
+            if (
+                task.get("type") == "article_extract"
+                and task.get("status") == "failed"
+                and str(task.get("last_error") or "").strip().lower()
+                in ("paywalled", "blocked")
+            ):
+                task["status"] = "skipped"
+                task["next_attempt_at"] = None
+                task["claimed_at"] = None
+                changed += 1
+        if changed:
+            save()
+    return changed
+
+
 def retry_task(task_id: str) -> dict | None:
     """Re-queue a failed/retrying task immediately with a fresh attempt budget."""
     with locked_json(backlog_path(), _empty_queue()) as (data, save):
@@ -1037,7 +1074,7 @@ def prune_backlog(
     with locked_json(backlog_path(), _empty_queue()) as (data, save):
         kept = []
         for task in data["tasks"]:
-            if task.get("status") in ("done", "failed") and task.get("id") not in keep:
+            if task.get("status") in ("done", "failed", "skipped") and task.get("id") not in keep:
                 age_ts = _parse_iso_epoch(task.get("updated_at")) or _parse_iso_epoch(
                     task.get("created_at")
                 )

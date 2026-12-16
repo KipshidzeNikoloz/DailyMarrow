@@ -435,7 +435,7 @@ def _process_article_task(task: dict) -> dict:
         storage.write_article_sidecar(sidecar_id, sidecar)
         _patch_article_edition(sidecar_id, sidecar, payload, users)
         if status in ("paywalled", "blocked"):
-            return {"outcome": "permanent", "error": status}
+            return {"outcome": "skipped", "error": status}
         return {"outcome": "success"}
 
     err = str(prov.get("last_error") or result.get("last_error") or f"extractor status {status}")
@@ -901,6 +901,11 @@ def _commit_task_result(task: dict, result: dict, summary: dict) -> None:
         storage.complete_task(task["id"])
         summary["completed"] += 1
         summary[task_type]["completed"] += 1
+    elif outcome == "skipped":
+        err = str(result.get("error") or "skipped")
+        storage.skip_task(task["id"], error=err)
+        summary["skipped"] += 1
+        summary[task_type]["skipped"] += 1
     elif outcome == "permanent":
         err = str(result.get("error") or "permanent failure")
         failed_task = storage.fail_task(task["id"], permanent=True, error=err)
@@ -938,10 +943,15 @@ def run_once(now=None) -> dict:
         "failed": 0,
         "retried": 0,
         "permanent_failed": 0,
-        "article_extract": {"claimed": 0, "completed": 0, "failed": 0},
-        "podcast_transcribe": {"claimed": 0, "completed": 0, "failed": 0},
+        "skipped": 0,
+        "article_extract": {"claimed": 0, "completed": 0, "failed": 0, "skipped": 0},
+        "podcast_transcribe": {"claimed": 0, "completed": 0, "failed": 0, "skipped": 0},
         "errors": [],
     }
+    try:
+        storage.reclassify_legacy_skipped_tasks()
+    except Exception as exc:
+        summary["errors"].append(str(exc))
     try:
         storage.prune_backlog(max_age_hours=BACKLOG_RETENTION_HOURS)
     except Exception as exc:
