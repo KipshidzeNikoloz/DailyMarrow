@@ -1,0 +1,302 @@
+"""Offline API tests for saved articles, archive browsing, and library reader access."""
+
+from __future__ import annotations
+
+import http.client
+import json
+import shutil
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest import mock
+from urllib.parse import quote
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import _support as T  # noqa: E402
+
+import auth  # noqa: E402
+import config  # noqa: E402
+import storage  # noqa: E402
+
+SERVER = None
+PORT = 0
+NEWS_DIR = Path(tempfile.gettempdir())
+ADMIN = "alice"
+ADMIN_PW = "test-admin-password-1"
+USER = "bob"
+USER_PW = "test-user-password-2"
+
+
+def setUpModule():
+    global SERVER, PORT, NEWS_DIR
+    auth.PBKDF2_ITERATIONS = 10_000
+    auth._VAULT_ITERATIONS = 10_000
+    NEWS_DIR = Path(tempfile.mkdtemp(prefix="dm-library-test-"))
+    config.NEWS_DIR = NEWS_DIR
+    config.STATIC_DIR = ROOT
+    config.MARROW_SECRET_KEY = "library-test-secret-key-0123456789abcdef"
+    config.COOKIE_SECURE = False
+    config.LOGIN_RATE_PER_MINUTE = 1000
+    if hasattr(T.server, "reset_runtime_state"):
+        T.server.reset_runtime_state()
+    auth.create_user(ADMIN, ADMIN_PW, role="admin")
+    auth.create_user(USER, USER_PW, role="user")
+    SERVER = T.server.ThreadingServer(("127.0.0.1", 0), T.server.Handler)
+    PORT = SERVER.server_address[1]
+    threading.Thread(target=SERVER.serve_forever, daemon=True).start()
+
+
+def tearDownModule():
+    global SERVER
+    if SERVER is not None:
+        SERVER.shutdown()
+        SERVER.server_close()
+        SERVER = None
+    if NEWS_DIR.exists():
+        shutil.rmtree(NEWS_DIR, ignore_errors=True)
+
+
+def request(method, path, body=None, headers=None, cookie=""):
+    hdrs = dict(headers or {})
+    if cookie:
+        hdrs["Cookie"] = cookie
+    payload = None
+    if isinstance(body, (dict, list)):
+        payload = json.dumps(body)
+        hdrs.setdefault("Content-Type", "application/json")
+    elif isinstance(body, str):
+        payload = body
+    conn = http.client.HTTPConnection("127.0.0.1", PORT, timeout=15)
+    try:
+        conn.request(method, path, body=payload, headers=hdrs)
+        resp = conn.getresponse()
+        raw = resp.read()
+        data = json.loads(raw.decode("utf-8")) if raw else None
+        return resp.status, dict(resp.getheaders()), data
+    finally:
+        conn.close()
+
+
+def login(username, password):
+    status, headers, data = request("POST", "/login", {"username": username, "password": password})
+    assert status == 200 and data and data.get("ok"), (status, data)
+    return headers.get("Set-Cookie", "").split(";", 1)[0], data["csrf"]
+
+
+def article_sidecar(url, *, title="Story title", body="Full story text " * 20):
+    sid = storage.article_sidecar_id(url)
+    storage.write_article_sidecar(sid, {
+        "schema_version": 1,
+        "id": sid,
+        "canonical_url": storage.canonicalize_url(url),
+        "final_url": url,
+        "title": title,
+        "body_text": body,
+        "body_html": "<p>" + body + "</p>",
+        "provenance": {"status": "ok", "extractor": "test", "word_count": len(body.split())},
+    })
+    return sid
+
+
+def seed_edition(uid, url, sid, title="Story title"):
+    storage.save_user_edition(uid, {
+        "schema_version": 2,
+        "edition_id": "2026-12-15T00:00:00Z",
+        "sections": [{
+            "id": "world", "title": "World", "kind": "news",
+            "items": [{
+                "id": "art_" + sid[:12], "kind": "article", "title": title,
+                "source": "Wire", "source_feed_url": "https://feed.example/rss",
+                "canonical_url": storage.canonicalize_url(url),
+                "published_at": "2026-12-15T00:00:00Z",
+                "reader": True,
+                "sidecar": {"type": "article", "id": sid, "status": "ok"},
+            }],
+        }],
+        "feed_errors": [],
+        "curated": {"title": "Watch & Listen", "items": []},
+    })
+
+
+class LibraryApiTests(unittest.TestCase):
+    def setUp(self):
+        # Each test gets its own clean news directory contents under the server's NEWS_DIR.
+        for child in NEWS_DIR.iterdir():
+            if child.is_dir():
+                shutil.rmtree(child, ignore_errors=True)
+            else:
+                try:
+                    child.unlink()
+                except OSError:
+                    pass
+        auth.create_user(ADMIN, ADMIN_PW, role="admin")
+        auth.create_user(USER, USER_PW, role="user")
+
+    def test_save_unsave_and_list_saved_article(self):
+        cookie, csrf = login(ADMIN, ADMIN_PW)
+        url = "https://news.example/save-me"
+        sid = article_sidecar(url)
+        seed_edition(ADMIN, url, sid)
+        status, _h, data = request("POST", "/api/state/saved", {"url": url, "saved": True}, cookie=cookie)
+        self.assertEqual(status, 403)  # CSRF required
+        status, _h, data = request("POST", "/api/state/saved", {"url": url, "saved": True},
+                                   headers={"X-CSRF-Token": csrf}, cookie=cookie)
+        self.assertEqual(status, 200, data)
+        self.assertTrue(data["ok"])
+        self.assertTrue(data["saved"])
+        self.assertEqual(data["item"]["sidecar_id"], sid)
+        self.assertEqual(data["item"]["status"], "ok")
+        self.assertEqual(data["item"]["source"], "Wire")
+
+        status, _h, saved = request("GET", "/api/saved", cookie=cookie)
+        self.assertEqual(status, 200)
+        self.assertEqual([it["sidecar_id"] for it in saved["items"]], [sid])
+
+        status, _h, data = request("POST", "/api/state/saved", {"sidecar_id": sid, "saved": False},
+                                   headers={"X-CSRF-Token": csrf}, cookie=cookie)
+        self.assertEqual(status, 200, data)
+        self.assertFalse(data["saved"])
+        self.assertEqual(data["items"], [])
+
+    def test_save_rejects_other_users_article_and_bad_input(self):
+        cookie, csrf = login(ADMIN, ADMIN_PW)
+        other_url = "https://news.example/other"
+        other_sid = article_sidecar(other_url)
+        self.assertTrue(storage.article_sidecar_path(other_sid).is_file())
+        status, _h, data = request("POST", "/api/state/saved", {"url": other_url, "saved": True},
+                                   headers={"X-CSRF-Token": csrf}, cookie=cookie)
+        self.assertEqual(status, 404)
+        status, _h, data = request("POST", "/api/state/saved", {"url": other_url, "saved": "yes"},
+                                   headers={"X-CSRF-Token": csrf}, cookie=cookie)
+        self.assertEqual(status, 400)
+
+    def test_archive_list_filter_pagination_and_clear(self):
+        cookie, csrf = login(ADMIN, ADMIN_PW)
+        entries = {}
+        for idx in range(3):
+            url = f"https://news.example/archive-{idx}"
+            sid = article_sidecar(url, title=f"Archived story {idx}")
+            entries[sid] = {
+                "url": url, "title": f"Archived story {idx}", "source": f"Source {idx}",
+                "published_at": f"2026-12-1{idx}T00:00:00Z",
+            }
+        storage.merge_user_archive(ADMIN, entries)
+        status, _h, data = request("GET", "/api/archive?limit=2&offset=0", cookie=cookie)
+        self.assertEqual(status, 200)
+        self.assertEqual(data["total"], 3)
+        self.assertEqual(len(data["items"]), 2)
+        status, _h, filtered = request("GET", "/api/archive?q=source+2", cookie=cookie)
+        self.assertEqual(filtered["total"], 1)
+        self.assertEqual(filtered["items"][0]["source"], "Source 2")
+        status, _h, data = request("GET", "/api/archive?limit=500", cookie=cookie)
+        self.assertEqual(status, 400)
+        status, _h, data = request("POST", "/api/archive/clear", {},
+                                   headers={"X-CSRF-Token": csrf}, cookie=cookie)
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["removed"], 3)
+        self.assertEqual(storage.load_user_archive(ADMIN), {})
+
+    def test_saved_rejects_mismatched_sidecar_id_and_url_idor(self):
+        admin_cookie, admin_csrf = login(ADMIN, ADMIN_PW)
+        bob_cookie, bob_csrf = login(USER, USER_PW)
+        victim_url = "https://news.example/victim-story"
+        own_url = "https://news.example/own-story"
+        victim_sid = article_sidecar(victim_url)
+        own_sid = article_sidecar(own_url)
+        seed_edition(USER, victim_url, victim_sid)
+        seed_edition(ADMIN, own_url, own_sid)
+        status, _h, data = request(
+            "POST", "/api/state/saved",
+            {"sidecar_id": victim_sid, "url": own_url, "saved": True},
+            headers={"X-CSRF-Token": admin_csrf}, cookie=admin_cookie,
+        )
+        self.assertEqual(status, 400, data)
+        status, _h, data = request("GET", "/api/saved", cookie=admin_cookie)
+        self.assertEqual(data["items"], [])
+        status, _h, _data = request("GET", f"/api/article/{victim_sid}", cookie=admin_cookie)
+        self.assertEqual(status, 403)
+        # Also cannot target another user's sidecar by id alone.
+        status, _h, data = request(
+            "POST", "/api/state/saved",
+            {"sidecar_id": victim_sid, "saved": True},
+            headers={"X-CSRF-Token": admin_csrf}, cookie=admin_cookie,
+        )
+        self.assertEqual(status, 404, data)
+        # Victim can still save their own story normally.
+        status, _h, data = request(
+            "POST", "/api/state/saved",
+            {"url": victim_url, "saved": True},
+            headers={"X-CSRF-Token": bob_csrf}, cookie=bob_cookie,
+        )
+        self.assertEqual(status, 200, data)
+
+    def test_read_extracts_archived_article_missing_sidecar(self):
+        cookie, _csrf = login(ADMIN, ADMIN_PW)
+        url = "https://news.example/archive-no-sidecar"
+        sid = storage.article_sidecar_id(url)
+        storage.merge_user_archive(ADMIN, {sid: {"url": url, "title": "Archived only"}})
+        fake_sidecar = {
+            "schema_version": 1,
+            "id": sid,
+            "canonical_url": storage.canonicalize_url(url),
+            "final_url": url,
+            "title": "Archived only",
+            "body_text": "Archived full text from extraction.",
+            "body_html": "<p>Archived full text from extraction.</p>",
+            "provenance": {"status": "ok", "extractor": "test", "word_count": 5},
+        }
+        with mock.patch.object(T.server.extractor, "extract_article", return_value=fake_sidecar):
+            status, _h, data = request("GET", "/read?url=" + quote(url, safe=""), cookie=cookie)
+        self.assertEqual(status, 200, data)
+        self.assertTrue(data.get("ok"))
+        self.assertTrue(storage.article_sidecar_path(sid).is_file())
+        status, _h, sidecar = request("GET", f"/api/article/{sid}", cookie=cookie)
+        self.assertEqual(status, 200)
+        self.assertEqual(sidecar["id"], sid)
+        status, _h, listed = request("GET", "/api/archive", cookie=cookie)
+        self.assertEqual(listed["items"][0]["status"], "ok")
+
+    def test_saved_endpoint_paginates_metadata_before_reading_sidecars(self):
+        cookie, _csrf = login(ADMIN, ADMIN_PW)
+        entries = {}
+        for idx in range(3):
+            url = f"https://news.example/saved-{idx}"
+            sid = article_sidecar(url, title=f"Saved {idx}")
+            entries[sid] = {
+                "url": url, "title": f"Saved {idx}",
+                "saved_at": f"2026-12-1{idx}T00:00:00Z",
+            }
+        storage.save_user_saved(ADMIN, entries)
+        status, _h, data = request("GET", "/api/saved?limit=1&offset=1", cookie=cookie)
+        self.assertEqual(status, 200)
+        self.assertEqual(data["total"], 3)
+        self.assertEqual(len(data["items"]), 1)
+        self.assertEqual(data["items"][0]["title"], "Saved 1")
+
+    def test_reader_sidecar_access_includes_archive_and_saved_only_for_owner(self):
+        cookie, csrf = login(ADMIN, ADMIN_PW)
+        bob_cookie, _bob_csrf = login(USER, USER_PW)
+        url = "https://news.example/archived-read"
+        sid = article_sidecar(url)
+        storage.merge_user_archive(ADMIN, {sid: {"url": url, "title": "Archived read"}})
+        status, _h, sidecar = request("GET", f"/api/article/{sid}", cookie=cookie)
+        self.assertEqual(status, 200)
+        self.assertEqual(sidecar["id"], sid)
+        status, _h, _data = request("GET", f"/api/article/{sid}", cookie=bob_cookie)
+        self.assertEqual(status, 403)
+        # Bob can save it only if it is in his own edition/archive; seed his edition.
+        seed_edition(USER, url, sid)
+        status, _h, data = request("POST", "/api/state/saved", {"url": url, "saved": True},
+                                   headers={"X-CSRF-Token": _bob_csrf}, cookie=bob_cookie)
+        self.assertEqual(status, 200, data)
+        status, _h, _sidecar = request("GET", f"/api/article/{sid}", cookie=bob_cookie)
+        self.assertEqual(status, 200)
+
+
+if __name__ == "__main__":
+    unittest.main()

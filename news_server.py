@@ -393,6 +393,39 @@ def _edition_allowlist(edition: dict | None) -> dict[str, dict]:
     return mapping
 
 
+def _user_read_allowlist(uid: str, edition: dict | None) -> dict[str, dict]:
+    """Edition articles plus the user's saved/archived articles by canonical URL."""
+    mapping = _edition_allowlist(edition)
+    for library in (storage.load_user_saved(uid), storage.load_user_archive(uid)):
+        for raw_sid, entry in (library or {}).items():
+            sid = str(raw_sid or "").lower()
+            if not _HEX_ID_RE.fullmatch(sid) or not isinstance(entry, dict):
+                continue
+            raw_url = entry.get("url")
+            if not isinstance(raw_url, str) or not raw_url.strip():
+                continue
+            try:
+                canonical = storage.canonicalize_url(raw_url)
+            except Exception:
+                continue
+            if not canonical or not _reader_ok(canonical):
+                continue
+            if storage.article_sidecar_id(canonical) != sid:
+                continue
+            if canonical in mapping:
+                continue
+            mapping[canonical] = {
+                "canonical_url": canonical,
+                "title": str(entry.get("title") or ""),
+                "source": str(entry.get("source") or ""),
+                "published_at": str(entry.get("published_at") or ""),
+                "summary": "",
+                "reader": True,
+                "sidecar": {"type": "article", "id": sid, "status": "pending"},
+            }
+    return mapping
+
+
 def _apply_read_patch(
     edition: dict, item: dict, sidecar: dict, sidecar_id: str, status: str
 ) -> bool:
@@ -515,6 +548,148 @@ def _article_payload(sidecar: dict, url: str, *, cached: bool) -> dict:
         if summary:
             payload["summary"] = summary
     return payload
+
+
+def _library_article_view(entry: dict, sidecar_id: str, *, time_key: str) -> dict | None:
+    sid = str(sidecar_id or "").lower()
+    if not _HEX_ID_RE.fullmatch(sid):
+        return None
+    entry = entry if isinstance(entry, dict) else {}
+    sidecar = None
+    try:
+        sidecar = storage.read_article_sidecar(sid)
+    except Exception:
+        sidecar = None
+    if not isinstance(sidecar, dict):
+        sidecar = {}
+    prov = sidecar.get("provenance")
+    prov = prov if isinstance(prov, dict) else {}
+    status = str(prov.get("status") or sidecar.get("status") or ("missing" if not sidecar else "pending"))
+    url = str(entry.get("url") or sidecar.get("canonical_url") or sidecar.get("final_url") or "")
+    title = str(entry.get("title") or sidecar.get("title") or url or "Untitled story")
+    item = {
+        "url": url,
+        "sidecar_id": sid,
+        "title": title,
+        "source": str(entry.get("source") or ""),
+        "feed_url": str(entry.get("feed_url") or ""),
+        "published_at": str(entry.get("published_at") or ""),
+        "status": status,
+    }
+    if entry.get(time_key):
+        item[time_key] = str(entry.get(time_key))
+    return item
+
+
+def _library_page(
+    items: dict,
+    *,
+    q: str = "",
+    limit: int | None = None,
+    offset: int = 0,
+    time_key: str,
+    sort_fields: tuple[str, ...],
+) -> tuple[list[dict], int]:
+    q = str(q or "").strip().lower()
+    rows = []
+    for raw_sid, entry in (items or {}).items():
+        sid = str(raw_sid or "").lower()
+        if not _HEX_ID_RE.fullmatch(sid) or not isinstance(entry, dict):
+            continue
+        if q:
+            haystack = " ".join(
+                str(entry.get(key) or "").lower()
+                for key in ("title", "source", "url")
+            )
+            if q not in haystack:
+                continue
+        rows.append((sid, entry))
+    rows.sort(
+        key=lambda pair: tuple(str(pair[1].get(key) or "") for key in sort_fields),
+        reverse=True,
+    )
+    total = len(rows)
+    start = max(0, int(offset or 0))
+    page = rows[start:] if limit is None else rows[start:start + max(1, int(limit))]
+    out = []
+    for sid, entry in page:
+        view = _library_article_view(entry, sid, time_key=time_key)
+        if view is not None:
+            out.append(view)
+    return out, total
+
+
+def _saved_items_view(uid: str, *, q: str = "", limit: int | None = None, offset: int = 0) -> list[dict]:
+    items, _total = _library_page(
+        storage.load_user_saved(uid),
+        q=q, limit=limit, offset=offset, time_key="saved_at",
+        sort_fields=("saved_at", "title"),
+    )
+    return items
+
+
+def _entry_url_matches(entry: dict, canonical: str) -> bool:
+    if not canonical:
+        return True
+    if not isinstance(entry, dict):
+        return False
+    raw = entry.get("url")
+    if not isinstance(raw, str) or not raw.strip():
+        return False
+    try:
+        return storage.canonicalize_url(raw) == canonical
+    except Exception:
+        return False
+
+
+def _find_user_article_metadata(uid: str, sid: str, url: str) -> dict:
+    """Find article metadata for a URL/sidecar already visible to this user."""
+    canonical = storage.canonicalize_url(url) if url else ""
+    if canonical and storage.article_sidecar_id(canonical) != sid:
+        return {}
+    for kind, library in (
+        ("saved", storage.load_user_saved(uid)),
+        ("archive", storage.load_user_archive(uid)),
+    ):
+        entry = library.get(sid)
+        if not isinstance(entry, dict) or not _entry_url_matches(entry, canonical):
+            continue
+        meta = dict(entry)
+        if kind == "archive":
+            meta.pop("archived_at", None)
+        if canonical:
+            meta["url"] = canonical
+        return meta
+    edition = storage.load_user_edition(uid)
+    for item in _iter_edition_items(edition):
+        if item.get("kind") == "podcast":
+            continue
+        sc = item.get("sidecar") if isinstance(item.get("sidecar"), dict) else {}
+        sc_id = str(sc.get("id") or "").lower()
+        urls = set()
+        for key in ("canonical_url", "link"):
+            raw = item.get(key)
+            if isinstance(raw, str) and raw.strip():
+                try:
+                    urls.add(storage.canonicalize_url(raw))
+                except Exception:
+                    pass
+        if canonical:
+            if canonical not in urls:
+                continue
+            if sc_id and sc_id != sid:
+                continue
+        else:
+            if not sid or sc_id != sid:
+                continue
+        return {
+            "url": canonical or str(item.get("canonical_url") or item.get("link") or url),
+            "title": str(item.get("title") or ""),
+            "source": str(item.get("source") or ""),
+            "feed_url": str(item.get("source_feed_url") or ""),
+            "published_at": str(item.get("published_at") or ""),
+        }
+    return {}
 
 
 # --------------------------------------------------------------------------
@@ -2055,6 +2230,49 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 headers={"Content-Disposition": f'attachment; filename="{name}"'},
             )
             return
+        if path == "/api/saved":
+            q = (qs.get("q", [""])[0] or "").strip()
+            try:
+                raw_limit = qs.get("limit", [""])[0]
+                limit = int(raw_limit) if raw_limit not in ("", None) else None
+                offset = int(qs.get("offset", ["0"])[0] or 0)
+            except (TypeError, ValueError):
+                self._json({"ok": False, "error": "limit and offset must be integers."}, 400)
+                return
+            if (limit is not None and (limit < 1 or limit > 200)) or offset < 0:
+                self._json({"ok": False, "error": "limit must be 1-200 and offset must be non-negative."}, 400)
+                return
+            items, total = _library_page(
+                storage.load_user_saved(uid),
+                q=q, limit=limit, offset=offset, time_key="saved_at",
+                sort_fields=("saved_at", "title"),
+            )
+            self._json({"ok": True, "items": items, "total": total, "limit": limit, "offset": offset})
+            return
+        if path == "/api/archive":
+            q = (qs.get("q", [""])[0] or "").strip()
+            try:
+                limit = int(qs.get("limit", ["50"])[0] or 50)
+                offset = int(qs.get("offset", ["0"])[0] or 0)
+            except (TypeError, ValueError):
+                self._json({"ok": False, "error": "limit and offset must be integers."}, 400)
+                return
+            if limit < 1 or limit > 200 or offset < 0:
+                self._json({"ok": False, "error": "limit must be 1-200 and offset must be non-negative."}, 400)
+                return
+            items, total = _library_page(
+                storage.load_user_archive(uid),
+                q=q, limit=limit, offset=offset, time_key="archived_at",
+                sort_fields=("archived_at", "published_at", "title"),
+            )
+            self._json({
+                "ok": True,
+                "items": items,
+                "total": total,
+                "limit": limit,
+                "offset": offset,
+            })
+            return
         if path == "/api/weather" or path == "/weather.json":
             self._json(_weather(storage.load_user_settings(uid)))
             return
@@ -2178,6 +2396,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         if path == "/api/state/read":
             self._handle_state_read(session, payload)
+            return
+        if path == "/api/state/saved":
+            self._handle_state_saved(session, payload)
+            return
+        if path == "/api/archive/clear":
+            removed = storage.clear_user_archive(uid)
+            self._json({"ok": True, "removed": removed})
             return
         if path.startswith("/api/podcast/") and path.endswith("/resummarize"):
             raw_sid = path[len("/api/podcast/") : -len("/resummarize")]
@@ -2442,7 +2667,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         edition = storage.load_user_edition(uid)
         if not isinstance(edition, dict):
             edition = _empty_edition(uid)
-        if sid not in _edition_sidecar_ids(edition, kind):
+        allowed = _edition_sidecar_ids(edition, kind)
+        if kind == "article":
+            try:
+                allowed |= storage.archive_sidecar_ids(uid)
+                allowed |= storage.saved_sidecar_ids(uid)
+            except Exception:
+                pass
+        if sid not in allowed:
             self._json({"ok": False, "error": "Forbidden."}, 403)
             return
         try:
@@ -2574,6 +2806,72 @@ class Handler(http.server.BaseHTTPRequestHandler):
             "count": len(updated),
         })
 
+    def _handle_state_saved(self, session: dict, payload: dict):
+        uid = session["uid"]
+        if not isinstance(payload, dict):
+            self._json({"ok": False, "error": "Bad request."}, 400)
+            return
+        saved = payload.get("saved")
+        if not isinstance(saved, bool):
+            self._json({"ok": False, "error": "The saved flag must be a boolean."}, 400)
+            return
+        raw_sid = payload.get("sidecar_id")
+        raw_url = payload.get("url")
+        sid = ""
+        canonical = ""
+        if isinstance(raw_sid, str) and raw_sid.strip():
+            sid = raw_sid.strip().lower()
+            if not _HEX_ID_RE.fullmatch(sid):
+                self._json({"ok": False, "error": "Invalid sidecar id."}, 400)
+                return
+        if raw_url is not None and raw_url != "":
+            if not isinstance(raw_url, str):
+                self._json({"ok": False, "error": "Invalid or unsupported URL."}, 400)
+                return
+            canonical = storage.validate_read_url(raw_url)
+            if not canonical:
+                self._json({"ok": False, "error": "Invalid or unsupported URL."}, 400)
+                return
+            derived = storage.article_sidecar_id(canonical)
+            if sid and sid != derived:
+                self._json({"ok": False, "error": "sidecar_id does not match url."}, 400)
+                return
+            sid = derived
+        elif not sid:
+            self._json({"ok": False, "error": "A url or sidecar_id is required."}, 400)
+            return
+        if saved:
+            meta = _find_user_article_metadata(uid, sid, canonical)
+            if not meta:
+                self._json({"ok": False, "error": "Article not found in this account's edition or archive."}, 404)
+                return
+            if not storage.article_sidecar_path(sid).is_file():
+                self._json({"ok": False, "error": "This article is not available to save yet."}, 400)
+                return
+            try:
+                items = storage.set_user_saved(uid, sid, meta, saved=True)
+            except Exception as exc:  # noqa: BLE001
+                self._json({"ok": False, "error": f"Could not save article: {exc}"}, 500)
+                return
+            self._json({
+                "ok": True,
+                "saved": True,
+                "item": _library_article_view(items.get(sid) or {}, sid, time_key="saved_at"),
+                "items": _saved_items_view(uid),
+            })
+            return
+        try:
+            storage.set_user_saved(uid, sid, saved=False)
+        except Exception as exc:  # noqa: BLE001
+            self._json({"ok": False, "error": f"Could not update saved list: {exc}"}, 500)
+            return
+        self._json({
+            "ok": True,
+            "saved": False,
+            "item": None,
+            "items": _saved_items_view(uid),
+        })
+
     def _handle_read(self, qs: dict, session: dict | None):
         if not session:
             self._json({"ok": False, "reason": "unauthenticated"}, 401)
@@ -2586,7 +2884,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         edition = storage.load_user_edition(uid)
         if not isinstance(edition, dict):
             edition = _empty_edition(uid)
-        mapping = _edition_allowlist(edition)
+        mapping = _user_read_allowlist(uid, edition)
         item = mapping.get(url)
         if item is None:
             self._json({"ok": False, "reason": "not-in-edition"}, 403)
