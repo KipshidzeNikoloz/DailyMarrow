@@ -340,6 +340,12 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
 .account-box{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;border:1px solid var(--rule);background:var(--bg-2);padding:14px 16px;border-radius:10px}
 .account-box strong{font:600 1.05rem/1.3 var(--display)}
 .account-box .role{font:500 .68rem/1.4 var(--sans);letter-spacing:.1em;text-transform:uppercase;color:var(--accent);border:1px solid var(--accent);border-radius:999px;padding:2px 8px}
+.session-list{display:grid;gap:8px;margin-top:12px;max-width:44rem}
+.session-row{display:flex;align-items:center;justify-content:space-between;gap:12px;border:1px solid var(--rule);background:var(--bg-2);padding:10px 12px;border-radius:8px}
+.session-row .session-meta{display:grid;gap:2px;min-width:0}
+.session-row .session-meta strong{font:600 .85rem/1.3 var(--sans);overflow-wrap:anywhere}
+.session-row .session-meta span{font:400 .74rem/1.4 var(--sans);color:var(--ink-2);overflow-wrap:anywhere}
+.session-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px}
 .abs-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 24px}
 .abs-grid .wide{grid-column:1 / -1}
 .abs-token-state{font:italic .9rem/1.45 var(--serif);color:var(--ink-2);margin-top:.35rem}
@@ -715,6 +721,16 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
           <button class="button ghost small" type="button" id="accountLogoutBtn">Logout</button>
         </div>
         <p class="note" style="margin-top:12px">You are signed in to this account. Password resets for other accounts are managed by an administrator under Accounts.</p>
+        <div class="session-box" style="margin-top:20px">
+          <h3 class="sub-h">Active sessions</h3>
+          <p class="note">Browsers currently signed in to this account. Revoke one you do not recognize, or sign out everywhere.</p>
+          <div class="session-list" id="sessionList"><p class="note">Loading sessions&hellip;</p></div>
+          <div class="session-actions">
+            <button class="button ghost small" type="button" id="refreshSessionsBtn">Refresh</button>
+            <button class="button danger small" type="button" id="logoutAllBtn">Log out all sessions</button>
+          </div>
+          <p class="msg" id="sessionMsg" role="status"></p>
+        </div>
         <form id="changePwForm" autocomplete="off" style="margin-top:18px;max-width:32rem">
           <h3 class="sub-h">Change password</h3>
           <div class="row2" style="margin-top:10px">
@@ -951,6 +967,8 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
   }
   $('logoutBtn').addEventListener('click', logout);
   $('accountLogoutBtn').addEventListener('click', logout);
+  $('refreshSessionsBtn').addEventListener('click', loadSessions);
+  $('logoutAllBtn').addEventListener('click', logoutAllSessions);
 
   /* compact account dropdown */
   (function(){
@@ -1061,6 +1079,7 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
         apply(d);
         $('settings').hidden = false;
         updateAdminVisibility();
+        loadSessions();
         if (isAdmin()) {
           loadAdminUsers();
           loadAiConfig();
@@ -1131,6 +1150,76 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     setDirty(false);
     $('errors').hidden = true;
     if (isAdmin()) loadDiagnostics();
+  }
+  function renderSessions(list){
+    var box = $('sessionList');
+    if (!box) return;
+    box.innerHTML = '';
+    if (!Array.isArray(list) || !list.length) {
+      box.appendChild(el('p', {'class':'note', text:'No active sessions found.'}));
+      return;
+    }
+    list.forEach(function(s){
+      s = s || {};
+      var label = s.current ? 'This browser' : 'Signed-in browser';
+      var meta = el('div', {'class':'session-meta'}, [
+        el('strong', {text:label}),
+        el('span', {text:[s.ip || 'Unknown address', s.user_agent || 'Unknown browser'].join(' · ')}),
+        el('span', {text:'Started ' + (s.created_at || '—') + ' · Expires ' + (s.expires_at || '—')})
+      ]);
+      var btn = el('button', {'class':'button ghost small', type:'button',
+        text:s.current ? 'Sign out' : 'Revoke',
+        on:{click:function(){ revokeSession(s.id || '', !!s.current); }}});
+      box.appendChild(el('div', {'class':'session-row'}, [meta, btn]));
+    });
+  }
+  function loadSessions(){
+    if (!$('sessionList')) return;
+    api('/api/account/sessions').then(function(d){
+      if (d._status === 401) return;
+      if (d._status >= 400 || d.ok === false) {
+        $('sessionMsg').className = 'msg';
+        $('sessionMsg').textContent = errText(d, 'Could not load sessions.');
+        return;
+      }
+      $('sessionMsg').className = 'msg';
+      $('sessionMsg').textContent = '';
+      renderSessions(d.sessions || []);
+    }).catch(function(){
+      $('sessionMsg').className = 'msg';
+      $('sessionMsg').textContent = 'Could not load sessions.';
+    });
+  }
+  function revokeSession(sid, current){
+    if (!sid) return;
+    var msg = $('sessionMsg');
+    msg.className = 'msg'; msg.textContent = 'Signing out session…';
+    api('/api/account/sessions/revoke', {session_id:sid}).then(function(d){
+      if (d._status === 401) return;
+      if (d._status >= 400 || d.ok === false) {
+        msg.className = 'msg'; msg.textContent = errText(d, 'Could not revoke session.');
+        return;
+      }
+      if (current || d.current) { goLogin(); return; }
+      msg.className = 'msg ok'; msg.textContent = 'Session revoked.';
+      loadSessions();
+    }).catch(function(){ msg.className = 'msg'; msg.textContent = 'Could not revoke session.'; });
+  }
+  function logoutAllSessions(){
+    askConfirm('Sign out of every session for this account, including this browser?',
+      {title:'Log out all sessions', okText:'Log out all', danger:true}).then(function(ok){
+      if (!ok) return;
+      var msg = $('sessionMsg');
+      msg.className = 'msg'; msg.textContent = 'Signing out all sessions…';
+      api('/api/account/sessions/revoke-all', {}).then(function(d){
+        if (d._status === 401) return;
+        if (d._status >= 400 || d.ok === false) {
+          msg.className = 'msg'; msg.textContent = errText(d, 'Could not log out all sessions.');
+          return;
+        }
+        goLogin();
+      }).catch(function(){ msg.className = 'msg'; msg.textContent = 'Could not log out all sessions.'; });
+    });
   }
   function renderTimezone(){
     var list = $('tzList');
@@ -2333,6 +2422,7 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
       if (d._status < 400 && d.ok !== false) {
         m.className = 'msg ok'; m.textContent = 'Password changed.';
         $('currentPw').value = ''; $('newPw').value = ''; $('confirmPw').value = '';
+        loadSessions();
       } else {
         m.className = 'msg'; m.textContent = errText(d, 'Could not change the password.');
       }
