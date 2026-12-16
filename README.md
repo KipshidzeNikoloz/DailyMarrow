@@ -89,7 +89,9 @@ admin session). A restore keeps the previous data folder as a sibling
 For operations, `GET /healthz` is a liveness probe and `GET /readyz` checks the worker heartbeat,
 writable data folder, free disk space (see `READINESS_MIN_FREE_MB`), backlog and search index.
 Security/account actions are appended as JSON lines to `NEWS_DIR/audit.log`; admins can inspect the
-latest entries at `GET /api/admin/audit?limit=100`.
+latest entries at `GET /api/admin/audit?limit=100`. On startup the server stamps missing
+`schema_version` fields on versioned data documents and refuses to start if it finds a newer schema
+version than it supports.
 
 ## Local run (without Docker)
 
