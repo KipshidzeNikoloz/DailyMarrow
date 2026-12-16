@@ -104,6 +104,11 @@ class SettingsUIStructureTests(unittest.TestCase):
         self.assertIn('id="blockRemoteImages"', self.html)
         self.assertIn("block_remote_images", self.js)
         self.assertIn("state.blockRemoteImages", self.js)
+        self.assertIn("Keyword &amp; topic rules", self.html)
+        for control in ('id="rulesInclude"', 'id="rulesExclude"', 'id="rulesMutedFeeds"'):
+            self.assertIn(control, self.html, control)
+        self.assertIn("reading_rules", self.js)
+        self.assertIn("renderReadingRules", self.js)
 
     def test_feed_discovery_controls(self):
         for control in ('id="discoverFeedBtn"', 'id="discoverResults"', 'id="discoverMsg"',

@@ -2336,6 +2336,32 @@ class FeedHealthSettingsTests(ServerTestCase):
         self.assertNotIn("https://unused.example/rss", health)
 
 
+class ReadingRulesSettingsTests(ServerTestCase):
+    def test_settings_roundtrip_and_validation_for_reading_rules(self):
+        cookie, csrf = self.login(ADMIN, ADMIN_PW)
+        r = self.request("POST", "/api/settings", {
+            "reading_rules": {
+                "include": ["Climate", " climate ", "AI"],
+                "exclude": ["Sponsored"],
+                "muted_feeds": ["https://feed.example/rss"],
+            },
+        }, cookie=cookie, csrf=csrf)
+        self.assertEqual(r.status, 200, r.body[:300])
+        self.assertEqual(r.json["reading_rules"], {
+            "include": ["climate", "ai"],
+            "exclude": ["sponsored"],
+            "muted_feeds": ["https://feed.example/rss"],
+        })
+        r = self.request("GET", "/api/settings", cookie=cookie)
+        self.assertEqual(r.json["reading_rules"]["include"], ["climate", "ai"])
+        r = self.request("POST", "/api/settings", {"reading_rules": {"include": [123]}},
+                         cookie=cookie, csrf=csrf)
+        self.assertEqual(r.status, 400)
+        r = self.request("POST", "/api/settings", {"reading_rules": "bad"},
+                         cookie=cookie, csrf=csrf)
+        self.assertEqual(r.status, 400)
+
+
 class BackupApiTests(ServerTestCase):
     def test_admin_backup_download_and_authorization(self):
         import io

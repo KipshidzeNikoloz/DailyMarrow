@@ -571,6 +571,18 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
         </label>
       </div>
       <p class="note" style="margin-top:10px">With both off, unreadable stories stay in the edition with whatever text the feed supplied.</p>
+      <div class="rules-block" style="margin-top:18px">
+        <h3 class="sub-h">Keyword &amp; topic rules</h3>
+        <p class="note">Applied to each story&rsquo;s title and feed summary before printing. Separate keywords with commas or new lines.</p>
+        <div class="row2" style="margin-top:10px">
+          <label class="f"><span>Only include stories matching any keyword (optional)</span>
+            <textarea id="rulesInclude" rows="2" placeholder="climate, artificial intelligence" spellcheck="false"></textarea></label>
+          <label class="f"><span>Mute stories matching any keyword</span>
+            <textarea id="rulesExclude" rows="2" placeholder="horoscope, sponsored" spellcheck="false"></textarea></label>
+        </div>
+        <label class="f" style="margin-top:12px"><span>Muted feed URLs (one per line)</span>
+          <textarea id="rulesMutedFeeds" rows="2" placeholder="https://example.com/feed.xml" spellcheck="false"></textarea></label>
+      </div>
     </section>
 
     <section class="block" aria-labelledby="hWeather">
@@ -1174,7 +1186,10 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
       requireFullText: ('require_full_text' in d) ? (d.require_full_text !== false)
         : (prev.requireFullText !== undefined ? prev.requireFullText : true),
       blockRemoteImages: ('block_remote_images' in d) ? !!d.block_remote_images
-        : !!prev.blockRemoteImages
+        : !!prev.blockRemoteImages,
+      readingRules: (d.reading_rules && typeof d.reading_rules === 'object')
+        ? JSON.parse(JSON.stringify(d.reading_rules))
+        : (prev.readingRules || {include: [], exclude: [], muted_feeds: []})
     };
     if (d.diversions_options) divOptions = d.diversions_options;
     feedErrors = d.feed_errors || {};
@@ -1199,6 +1214,7 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
         ' · Archived stories: ' + (Number(sc.archive) || 0);
     }
     renderFilters();
+    renderReadingRules();
     renderDesks();
     renderWeather();
     renderDiversions();
@@ -1325,6 +1341,13 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     if (hu) hu.checked = state.hideUnreadable !== false;
     if (rf) rf.checked = state.requireFullText !== false;
     if (br) br.checked = !!state.blockRemoteImages;
+  }
+  function renderReadingRules(){
+    var rr = state.readingRules || {};
+    var inc = $('rulesInclude'), exc = $('rulesExclude'), mut = $('rulesMutedFeeds');
+    if (inc) inc.value = (Array.isArray(rr.include) ? rr.include : []).join(', ');
+    if (exc) exc.value = (Array.isArray(rr.exclude) ? rr.exclude : []).join(', ');
+    if (mut) mut.value = (Array.isArray(rr.muted_feeds) ? rr.muted_feeds : []).join('\n');
   }
 
   /* ── admin accounts ── */
@@ -1942,6 +1965,9 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     state.blockRemoteImages = this.checked;
     setDirty(true, 'Edition');
   });
+  ['rulesInclude', 'rulesExclude', 'rulesMutedFeeds'].forEach(function(id){
+    if ($(id)) $(id).addEventListener('input', function(){ setDirty(true, 'Edition'); });
+  });
 
   /* ── weather ── */
   function renderWeather(){
@@ -2427,6 +2453,7 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
         if ('hide_unreadable_articles' in dr) state.hideUnreadable = dr.hide_unreadable_articles !== false;
         if ('require_full_text' in dr) state.requireFullText = dr.require_full_text !== false;
         if ('block_remote_images' in dr) state.blockRemoteImages = !!dr.block_remote_images;
+        if (dr.reading_rules && typeof dr.reading_rules === 'object') state.readingRules = JSON.parse(JSON.stringify(dr.reading_rules));
         said = 'Loaded ' + d.summary.categories + ' categories and ' + d.summary.feeds + ' feeds from ' + file.name + '.';
       } else {
         var added = mergeSections(dr.sections);
@@ -2443,7 +2470,7 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
       deskFilter = {q:'', mode:'all'};
       var searchEl = $('feedSearch');
       if (searchEl) searchEl.value = '';
-      renderFilters(); renderDesks(); renderWeather(); renderDiversions(); renderAbs(); renderTimezone();
+      renderFilters(); renderReadingRules(); renderDesks(); renderWeather(); renderDiversions(); renderAbs(); renderTimezone();
       renderPodcastFilters(); feedSourceNote(); setDirty(true, 'Sources');
       importSays('ok', [said].concat(d.notes || [], ['Nothing is saved until you press Save.']));
       $('importFile').value = '';
@@ -2519,6 +2546,11 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
       hide_unreadable_articles: state.hideUnreadable !== false,
       require_full_text: state.requireFullText !== false,
       block_remote_images: !!state.blockRemoteImages,
+      reading_rules: {
+        include: splitShows($('rulesInclude') ? $('rulesInclude').value : ''),
+        exclude: splitShows($('rulesExclude') ? $('rulesExclude').value : ''),
+        muted_feeds: ($('rulesMutedFeeds') ? $('rulesMutedFeeds').value : '').split(/\r?\n/).map(function(s){ return s.trim(); }).filter(Boolean)
+      },
       abs_url: $('absUrl').value.trim(),
       abs_public_url: $('absPublicUrl').value.trim(),
       abs_library_ids: absLibraryList(),

@@ -24,6 +24,7 @@ except ImportError:  # pragma: no cover
 
 import config
 import feed_cache
+import reading_rules
 import security
 import storage
 import text_utils
@@ -597,7 +598,7 @@ def _fetch_raw_items(url, tries=2):
     return None, err
 
 
-def _filter_items(source, items, max_age_h, feed_url=None, now=None):
+def _filter_items(source, items, max_age_h, feed_url=None, now=None, rules=None):
     now = now or datetime.now(UTC)
     cutoff = now - timedelta(hours=max_age_h)
     out = []
@@ -607,6 +608,10 @@ def _filter_items(source, items, max_age_h, feed_url=None, now=None):
             continue
         # the page puts links in href: only web links, never javascript: etc.
         if not it["link"].lower().startswith(("http://", "https://")):
+            continue
+        if rules and not reading_rules.item_allowed(
+            rules, str(feed_url or ""), str(it.get("title") or ""), str(it.get("summary") or "")
+        ):
             continue
         d = it.get("date")
         if d is not None:
@@ -1320,6 +1325,7 @@ def _refresh_user_internal(user_id, sections=None, feed_cache=None):
     if missing_urls:
         feed_cache.update(_fetch_urls(missing_urls))
 
+    rules = reading_rules.normalize(settings.get("reading_rules"))
     feed_errors = []
     error_urls = set()
     health_updates = {}
@@ -1342,7 +1348,7 @@ def _refresh_user_internal(user_id, sections=None, feed_cache=None):
             health_updates[url] = {"ok": True, "error": None}
             raw = entry.get("items") or []
             results.setdefault(sec_id, []).extend(
-                _filter_items(source, raw, age, feed_url=url, now=now_utc)
+                _filter_items(source, raw, age, feed_url=url, now=now_utc, rules=rules)
             )
 
     archive_urls = archive_feed_urls(settings, sections)
