@@ -524,8 +524,10 @@ html.reader-on{overflow:hidden}
 @media (max-width:640px){
   .rd{top:0;left:0;transform:none;width:100vw;max-height:100vh;height:100dvh;border-top:0}
   .reader-shell.open .rd{animation:none}
-  .rd-bar{padding:.3rem .4rem .3rem .75rem}
+  .rd-bar{flex-wrap:wrap;padding:.3rem .4rem .3rem .75rem}
+  .rd-bar-left{flex:1 1 100%}
   .rd-inner{padding:18px 18px 48px}
+  .rd-bar-right{flex:1 1 100%;flex-wrap:wrap;justify-content:flex-end;min-width:0}
   .rd-ctl{min-width:38px;min-height:38px;height:38px;padding:0 .4rem}
   .rd-ctl.rd-font{min-width:44px}
   .rd-nav{grid-template-columns:minmax(0,1fr)}
@@ -910,6 +912,12 @@ table.sched th{text-align:left;padding:7px 4px;font:700 10px/1 var(--sans);lette
 table.sched td{padding:7px 4px;border-bottom:1px solid var(--rule);vertical-align:top}
 table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(--ink-3);text-transform:none;letter-spacing:0}
 .rd-count{font:500 .7rem/1.2 var(--sans);color:var(--ink-2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.rd-note-box{margin:.4rem 0 1rem;padding:10px 12px;border:1px solid var(--rule);border-radius:8px;background:var(--bg-2)}
+.rd-note-box textarea{width:100%;min-height:4.5rem;resize:vertical;font:400 .92rem/1.45 var(--serif);color:var(--ink);background:var(--bg);border:1px solid var(--rule);border-radius:6px;padding:8px}
+.rd-note-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
+.rd-note-msg{font:italic .82rem/1.4 var(--serif);color:var(--ink-2)}
+.rd-note-msg.ok{color:var(--accent)}
+.rd-note-msg.err{color:var(--bad)}
 .rd-ctl{min-width:38px;height:38px;min-height:38px;padding:0 .45rem}
 .rd-ctl.rd-arrow{min-width:38px}
 .rd-bar{min-height:52px}
@@ -1012,6 +1020,8 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
       </div>
       <div class="rd-bar-right">
         <button class="rd-ctl" id="rdSave" type="button" aria-label="Save for later" aria-pressed="false" hidden>Save</button>
+        <button class="rd-ctl" id="rdBookmark" type="button" aria-label="Bookmark story" aria-pressed="false" hidden>☆</button>
+        <button class="rd-ctl" id="rdNoteBtn" type="button" aria-label="Show private note" aria-pressed="false" hidden>Note</button>
         <button class="rd-ctl rd-font" id="rdFont" type="button" aria-label="Toggle reading font" aria-pressed="false">Serif</button>
         <button class="rd-ctl" id="rdSmaller" type="button" aria-label="Decrease text size">A−</button>
         <button class="rd-ctl" id="rdBigger" type="button" aria-label="Increase text size">A+</button>
@@ -1025,6 +1035,14 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
       <div class="rd-inner">
         <h2 class="rd-title" id="rdTitle"></h2>
         <div class="rd-by" id="rdBy"></div>
+        <div class="rd-note-box" id="rdNoteBox" hidden>
+          <label class="f" for="rdNote"><span>Private note</span>
+            <textarea id="rdNote" rows="3" maxlength="4000" placeholder="Notes stay in this account."></textarea></label>
+          <div class="rd-note-actions">
+            <button class="rd-ctl rd-note-save" id="rdNoteSave" type="button">Save note</button>
+            <span class="rd-note-msg" id="rdNoteMsg" role="status"></span>
+          </div>
+        </div>
         <div id="rdContent"></div>
       </div>
     </div>
@@ -3314,7 +3332,8 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
   function paintSavedItems(){
     setSafeHtml(content, renderLibraryList('Saved', 'Read later',
       SAVED_ITEMS, {total: SAVED_TOTAL, more: SAVED_HAS_MORE,
-        moreAttr: 'data-saved-more', toolbar: libraryToolbar('saved'),
+        moreAttr: 'data-saved-more',
+        toolbar: libraryToolbar('saved', '<a class="btn ghost" href="/api/saved/export?format=json" download>Export JSON</a><a class="btn ghost" href="/api/saved/export?format=markdown" download>Export Markdown</a>'),
         empty: 'No saved stories yet. Use Save in the reader or on a story row.'}));
     refreshReadUI();
     refreshSavedUI();
@@ -4113,8 +4132,15 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
       rdFontBtn = document.getElementById('rdFont'), rdSmaller = document.getElementById('rdSmaller'),
       rdBigger = document.getElementById('rdBigger'), rdPrevBtn = document.getElementById('rdPrev'),
       rdNextBtn = document.getElementById('rdNext'), rdProg = document.getElementById('rdProg'),
-      rdSaveBtn = document.getElementById('rdSave');
+      rdSaveBtn = document.getElementById('rdSave'),
+      rdBookmarkBtn = document.getElementById('rdBookmark'),
+      rdNoteBtn = document.getElementById('rdNoteBtn'),
+      rdNoteBox = document.getElementById('rdNoteBox'),
+      rdNoteInput = document.getElementById('rdNote'),
+      rdNoteSaveBtn = document.getElementById('rdNoteSave'),
+      rdNoteMsg = document.getElementById('rdNoteMsg');
   var rdCache = {}, podCache = {}, rdToken = 0, rdLast = null;
+  var rdNoteState = {url: '', item: null, open: false, token: 0};
   var page = document.querySelector('.wrap'), rdX = document.getElementById('rdX');
   var rdCurrentUrl = '', rdCurrentItem = null, rdKind = 'article';
 
@@ -4147,6 +4173,103 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
     var url = safeHttp(it.canonical_url) || safeHttp(it.url) || rdCurrentUrl || '';
     if (rdKind === 'article' && sid && url) toggleSaved(url, sid, rdSaveBtn);
   });
+  function rdResetNoteUI(hideAll){
+    rdNoteState.token += 1;
+    rdNoteState.url = '';
+    rdNoteState.item = null;
+    rdNoteState.open = false;
+    if (rdNoteBox) rdNoteBox.hidden = true;
+    if (rdNoteInput) rdNoteInput.value = '';
+    if (rdNoteMsg) { rdNoteMsg.textContent = ''; rdNoteMsg.className = 'rd-note-msg'; }
+    if (rdBookmarkBtn) {
+      rdBookmarkBtn.hidden = !!hideAll;
+      rdBookmarkBtn.textContent = '☆';
+      rdBookmarkBtn.setAttribute('aria-pressed', 'false');
+      rdBookmarkBtn.setAttribute('aria-label', 'Bookmark story');
+    }
+    if (rdNoteBtn) {
+      rdNoteBtn.hidden = !!hideAll;
+      rdNoteBtn.textContent = 'Note';
+      rdNoteBtn.setAttribute('aria-pressed', 'false');
+    }
+  }
+  function rdPaintBookmark(book){
+    book = !!book;
+    if (!rdBookmarkBtn) return;
+    rdBookmarkBtn.hidden = false;
+    rdBookmarkBtn.textContent = book ? '★' : '☆';
+    rdBookmarkBtn.setAttribute('aria-pressed', book ? 'true' : 'false');
+    rdBookmarkBtn.setAttribute('aria-label', book ? 'Remove bookmark' : 'Bookmark story');
+  }
+  function rdPaintNote(item){
+    rdNoteState.item = item || null;
+    rdPaintBookmark(item && item.bookmark);
+    if (rdNoteInput) rdNoteInput.value = (item && item.note) ? item.note : '';
+    if (rdNoteBtn) {
+      rdNoteBtn.hidden = false;
+      rdNoteBtn.textContent = (item && item.note) ? 'Note •' : 'Note';
+      rdNoteBtn.setAttribute('aria-pressed', rdNoteState.open ? 'true' : 'false');
+    }
+  }
+  function rdLoadNote(url){
+    rdResetNoteUI(rdKind !== 'article');
+    if (rdKind !== 'article' || !url) return;
+    rdNoteState.url = url;
+    var tok = rdNoteState.token;
+    fetch('/api/notes?url=' + encodeURIComponent(url), {credentials: 'same-origin'})
+      .then(function(r){
+        if (r.status === 401) { goLogin(); throw new Error('auth'); }
+        return r.json().catch(function(){ return {}; });
+      })
+      .then(function(d){
+        if (tok !== rdNoteState.token) return;
+        rdPaintNote((d && d.ok && d.item) ? d.item : null);
+      })
+      .catch(function(){ if (tok === rdNoteState.token) rdPaintNote(null); });
+  }
+  function rdSaveNote(bookmarkOverride, previousBookmark){
+    if (rdKind !== 'article') return;
+    var url = rdNoteState.url || rdCurrentUrl;
+    if (!url) return;
+    var tok = rdNoteState.token;
+    var existing = rdNoteState.item || {};
+    var bookmark = bookmarkOverride !== undefined ? !!bookmarkOverride : !!existing.bookmark;
+    var note = rdNoteInput ? rdNoteInput.value : '';
+    var revertBook = bookmarkOverride !== undefined ? !!previousBookmark : !!existing.bookmark;
+    function failed(text){
+      if (tok !== rdNoteState.token) return;
+      if (bookmarkOverride !== undefined) {
+        rdPaintBookmark(revertBook);
+        if (rdNoteState.item) rdNoteState.item.bookmark = revertBook;
+      }
+      if (rdNoteMsg) { rdNoteMsg.className = 'rd-note-msg err'; rdNoteMsg.textContent = text; }
+    }
+    if (rdNoteMsg) { rdNoteMsg.className = 'rd-note-msg'; rdNoteMsg.textContent = 'Saving…'; }
+    apiPost('/api/state/note', {url: url, note: note, bookmark: bookmark}).then(function(res){
+      if (tok !== rdNoteState.token) return;
+      var d = (res && res.data) || {};
+      if (!res || res.status >= 400 || d.ok === false) {
+        failed(d.error || 'Could not save note.');
+        return;
+      }
+      rdPaintNote(d.item || null);
+      if (rdNoteMsg) { rdNoteMsg.className = 'rd-note-msg ok'; rdNoteMsg.textContent = 'Saved.'; }
+    }).catch(function(){ failed('Could not save note.'); });
+  }
+  if (rdBookmarkBtn) rdBookmarkBtn.addEventListener('click', function(){
+    var previous = !!(rdNoteState.item && rdNoteState.item.bookmark);
+    var next = !previous;
+    var current = rdNoteState.item || {url: rdNoteState.url, note: rdNoteInput ? rdNoteInput.value : ''};
+    rdPaintNote(Object.assign({}, current, {bookmark: next}));
+    rdSaveNote(next, previous);
+  });
+  if (rdNoteBtn) rdNoteBtn.addEventListener('click', function(){
+    rdNoteState.open = !rdNoteState.open;
+    if (rdNoteBox) rdNoteBox.hidden = !rdNoteState.open;
+    rdNoteBtn.setAttribute('aria-pressed', rdNoteState.open ? 'true' : 'false');
+    if (rdNoteState.open && rdNoteInput) rdNoteInput.focus();
+  });
+  if (rdNoteSaveBtn) rdNoteSaveBtn.addEventListener('click', function(){ rdSaveNote(); });
   if (rdFontBtn) rdFontBtn.addEventListener('click', function(){
     rdFont = rdFont === 'sans' ? 'serif' : 'sans';
     rdSavePref('dm-rd-font', rdFont);
@@ -4464,6 +4587,7 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
     stopPodcastAudio();
     rdKind = 'article';
     rdCurrentUrl = u;
+    rdLoadNote(u);
     var it = LINKS[u] || {};
     rdCurrentItem = it;
     updateRdSave();
@@ -4887,6 +5011,7 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
     rdKind = 'podcast';
     rdCurrentItem = it;
     rdCurrentUrl = safeHttp(it.canonical_url) || '';
+    rdResetNoteUI(true);
     updateRdSave();
     if (!alreadyOpen) rdLast = anchor || document.activeElement;
     rdShow({focus: !alreadyOpen});

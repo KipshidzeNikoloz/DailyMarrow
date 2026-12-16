@@ -263,6 +263,7 @@ SCHEMA_VERSIONS = {
     "index.json": 1,
     "archive.json": 1,
     "saved.json": 1,
+    "notes.json": 1,
 }
 
 
@@ -282,6 +283,7 @@ def _schema_targets(root: Path):
             continue
         yield entry / "archive.json", "archive.json"
         yield entry / "saved.json", "saved.json"
+        yield entry / "notes.json", "notes.json"
 
 
 def migrate_storage_schemas(root: str | Path | None = None) -> dict:

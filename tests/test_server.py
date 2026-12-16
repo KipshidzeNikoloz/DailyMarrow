@@ -2436,6 +2436,97 @@ class PodcastAudioStreamTests(ServerTestCase):
                 self.assertEqual(r.status, 404)
 
 
+class ReaderNotesExportTests(ServerTestCase):
+    def test_notes_api_bookmark_note_persistence_and_validation(self):
+        cookie, csrf = self.login(ADMIN, ADMIN_PW)
+        url = "https://news.example/noted-story"
+        r = self.request("GET", "/api/notes?url=" + url)
+        self.assertEqual(r.status, 401)
+        r = self.request("GET", "/api/notes?url=" + url, cookie=cookie)
+        self.assertEqual(r.status, 200)
+        self.assertIsNone(r.json["item"])
+        r = self.request("POST", "/api/state/note",
+                         {"url": url, "note": "My note", "bookmark": True}, cookie=cookie)
+        self.assertEqual(r.status, 403)
+        r = self.request("POST", "/api/state/note",
+                         {"url": url, "note": "My note\nline two", "bookmark": True},
+                         cookie=cookie, csrf=csrf)
+        self.assertEqual(r.status, 200, r.body[:300])
+        self.assertEqual(r.json["item"]["note"], "My note\nline two")
+        self.assertTrue(r.json["item"]["bookmark"])
+        r = self.request("GET", "/api/notes?url=" + url, cookie=cookie)
+        self.assertEqual(r.json["item"]["note"], "My note\nline two")
+        r = self.request("GET", "/api/notes", cookie=cookie)
+        self.assertEqual(r.status, 200)
+        self.assertEqual(len(r.json["items"]), 1)
+        r = self.request("POST", "/api/state/note",
+                         {"url": url, "bookmark": False}, cookie=cookie, csrf=csrf)
+        self.assertEqual(r.status, 200)
+        self.assertFalse(r.json["item"]["bookmark"])
+        self.assertEqual(r.json["item"]["note"], "My note\nline two")
+        r = self.request("POST", "/api/state/note",
+                         {"url": url, "note": "", "bookmark": False}, cookie=cookie, csrf=csrf)
+        self.assertEqual(r.status, 200)
+        self.assertIsNone(r.json["item"])
+        for bad in (
+            {"url": "ftp://example.com/x", "note": "n"},
+            {"url": url, "note": "x" * 4001},
+            {"url": url, "bookmark": "yes"},
+            {"url": url},
+            {"url": url, "sidecar_id": "0" * 64, "note": "x"},
+        ):
+            r = self.request("POST", "/api/state/note", bad, cookie=cookie, csrf=csrf)
+            self.assertEqual(r.status, 400, bad)
+        r = self.request("GET", "/api/notes?limit=0", cookie=cookie)
+        self.assertEqual(r.status, 400)
+
+    def test_saved_export_json_and_markdown(self):
+        import json
+
+        cookie, csrf = self.login(ADMIN, ADMIN_PW)
+        url = "https://news.example/export-story"
+        sid = storage.article_sidecar_id(url)
+        storage.write_article_sidecar(sid, {
+            "schema_version": 1, "id": sid, "canonical_url": url,
+            "title": "Export Story",
+            "provenance": {"status": "ok", "extractor": "test", "word_count": 3},
+            "body_text": "Export body text.",
+            "body_html": "<p>Export body text.</p>",
+        })
+        storage.set_user_saved(ADMIN, sid, {
+            "url": url, "title": "Export Story", "source": "Wire",
+            "saved_at": "2026-12-16T00:00:00Z", "tags": ["work"],
+        }, saved=True)
+        r = self.request("POST", "/api/state/note",
+                         {"url": url, "note": "Keep this note", "bookmark": True},
+                         cookie=cookie, csrf=csrf)
+        self.assertEqual(r.status, 200, r.body[:200])
+        r = self.request("GET", "/api/saved/export?format=json")
+        self.assertEqual(r.status, 401)
+        r = self.request("GET", "/api/saved/export?format=json", cookie=cookie)
+        self.assertEqual(r.status, 200)
+        self.assertIn("application/json", r.header("Content-Type"))
+        self.assertIn("attachment;", r.header("Content-Disposition"))
+        self.assertIn(".json", r.header("Content-Disposition"))
+        payload = json.loads(r.body.decode("utf-8"))
+        self.assertEqual(payload["count"], 1)
+        item = payload["items"][0]
+        self.assertEqual(item["title"], "Export Story")
+        self.assertEqual(item["tags"], ["work"])
+        self.assertEqual(item["note"], "Keep this note")
+        self.assertTrue(item["bookmark"])
+        self.assertEqual(item["body_text"], "Export body text.")
+        r = self.request("GET", "/api/saved/export?format=markdown", cookie=cookie)
+        self.assertEqual(r.status, 200)
+        self.assertIn("text/markdown", r.header("Content-Type"))
+        self.assertIn(".md", r.header("Content-Disposition"))
+        text = r.body.decode("utf-8")
+        for token in ("Export Story", url, "work", "Keep this note", "Export body text."):
+            self.assertIn(token, text)
+        r = self.request("GET", "/api/saved/export?format=opml", cookie=cookie)
+        self.assertEqual(r.status, 400)
+
+
 class BackupApiTests(ServerTestCase):
     def test_admin_backup_download_and_authorization(self):
         import io
