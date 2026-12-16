@@ -1015,6 +1015,34 @@ class ArchiveFlowTests(NewsFetchCase):
             nf.refresh_user("alice")
         self.assertIn(old_sid, storage.load_user_archive("alice"))
 
+    def test_archive_disabled_feed_does_not_archive_old_or_new_items(self):
+        feed_url = "https://noarchive.example/rss"
+        old_url = "https://news.example/old-disabled"
+        old_sid = storage.article_sidecar_id(old_url)
+        storage.write_article_sidecar(old_sid, article_result(old_url))
+        storage.save_user_edition("alice", {
+            "sections": [{"id": "world", "kind": "news", "items": [{
+                "kind": "article", "title": "Old disabled", "source": "No archive",
+                "source_feed_url": feed_url, "canonical_url": old_url, "reader": True,
+                "sidecar": {"type": "article", "id": old_sid, "status": "ok"},
+            }]}],
+            "curated": {"title": "Watch & Listen", "items": []},
+        })
+        storage.save_user_settings("alice", {"sections": [
+            {"id": "world", "title": "World", "kind": "news", "cap": 5, "feeds": [
+                {"name": "No archive", "url": feed_url, "max_age_hours": 48, "archive": False},
+            ]},
+        ]})
+        xml = rss_xml([
+            ("Fresh disabled", "https://news.example/fresh-disabled", recent(1),
+             "summary for disabled feed long enough for the test"),
+        ])
+        with self.config_patch(), \
+                mock.patch.object(nf, "fetch", side_effect=FakeFeedFetcher({feed_url: xml})), \
+                self.fake_extractor(lambda url, s="": article_result(url, s)):
+            nf.refresh_user("alice")
+        self.assertEqual(storage.load_user_archive("alice"), {})
+
     def test_pruning_preserves_archived_and_saved_sidecars(self):
         self.write_users("alice")
         storage.save_user_settings("alice", {"sections": [
@@ -1048,6 +1076,3 @@ class ArchiveFlowTests(NewsFetchCase):
 if __name__ == "__main__":
     unittest.main()
 
-
-if __name__ == "__main__":
-    unittest.main()

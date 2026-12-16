@@ -1233,7 +1233,7 @@ def _archive_entries_from_items(items, archive_urls: set[str]) -> dict[str, dict
         if not isinstance(item, dict):
             continue
         feed_url = str(item.get("source_feed_url") or "")
-        if feed_url and feed_url not in archive_urls:
+        if not feed_url or feed_url not in archive_urls:
             continue
         recorded = archive_entry_for_item(item, feed_url)
         if recorded is not None:
@@ -1261,7 +1261,7 @@ def _archive_entries_from_edition(edition, archive_urls: set[str]) -> dict[str, 
         if not isinstance(item, dict) or item.get("kind") == "podcast" or item.get("kind") == "video":
             continue
         feed_url = str(item.get("source_feed_url") or "")
-        if feed_url and feed_url not in archive_urls:
+        if not feed_url or feed_url not in archive_urls:
             continue
         recorded = archive_entry_for_item(item, feed_url)
         if recorded is None:
@@ -1321,8 +1321,9 @@ def _refresh_user_internal(user_id, sections=None, feed_cache=None):
             )
 
     archive_urls = archive_feed_urls(settings, sections)
-    archive_entries = _archive_entries_from_edition(previous_edition, archive_urls)
+    archive_entries = {}
     if archive_urls:
+        archive_entries = _archive_entries_from_edition(previous_edition, archive_urls)
         for sec_items in results.values():
             archive_entries.update(_archive_entries_from_items(sec_items, archive_urls))
     if archive_entries:
