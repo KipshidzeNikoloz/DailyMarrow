@@ -2269,6 +2269,43 @@ class PwaStaticTests(ServerTestCase):
         self.assertIn("DATA_PATHS", r.body.decode("utf-8"))
 
 
+class FeedDiscoverApiTests(ServerTestCase):
+    def test_feed_discover_auth_csrf_errors_and_results(self):
+        from unittest import mock
+
+        import feed_discover
+        import security
+
+        cookie, csrf = self.login(ADMIN, ADMIN_PW)
+        r = self.request("POST", "/api/feeds/discover", {"url": "https://example.com/"})
+        self.assertEqual(r.status, 401)
+        r = self.request("POST", "/api/feeds/discover", {"url": "https://example.com/"}, cookie=cookie)
+        self.assertEqual(r.status, 403)
+        r = self.request("POST", "/api/feeds/discover", {"url": "ftp://example.com/"}, cookie=cookie, csrf=csrf)
+        self.assertEqual(r.status, 400)
+        page = security.FetchResult(
+            url="https://example.com/page", status=200,
+            content_type="text/html",
+            body=b'<link rel="alternate" type="application/rss+xml" title="RSS" href="/rss.xml">',
+        )
+        with mock.patch.object(feed_discover.security, "safe_fetch_url", return_value=page):
+            r = self.request("POST", "/api/feeds/discover", {"url": "https://example.com/page"},
+                             cookie=cookie, csrf=csrf)
+        self.assertEqual(r.status, 200, r.body[:300])
+        self.assertEqual(r.json["feeds"][0]["url"], "https://example.com/rss.xml")
+        self.assertEqual(r.json["feeds"][0]["title"], "RSS")
+        with mock.patch.object(feed_discover.security, "safe_fetch_url",
+                               side_effect=security.UnsafeURLError("private")):
+            r = self.request("POST", "/api/feeds/discover", {"url": "http://127.0.0.1/"},
+                             cookie=cookie, csrf=csrf)
+        self.assertEqual(r.status, 400)
+        with mock.patch.object(feed_discover.security, "safe_fetch_url",
+                               side_effect=security.FetchError("offline")):
+            r = self.request("POST", "/api/feeds/discover", {"url": "https://example.com/"},
+                             cookie=cookie, csrf=csrf)
+        self.assertEqual(r.status, 502)
+
+
 class BackupApiTests(ServerTestCase):
     def test_admin_backup_download_and_authorization(self):
         import io
