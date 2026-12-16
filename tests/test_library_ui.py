@@ -52,6 +52,17 @@ class LibraryUiTests(unittest.TestCase):
             'id="searchResults"',
             "Save for later",
             "Load more",
+            "data-saved-more",
+            "loadMoreSaved",
+            "/api/saved?limit=200&offset=",
+            "/api/saved?limit=50&offset=0",
+            "SAVED_HAS_MORE",
+            "SAVED_LOCAL_MUTATIONS",
+            "appendUniqueSaved",
+            "paintSavedItems",
+            "d.has_more",
+            "mergeLoadedSavedItems",
+            "fetchPage().catch(",
         ):
             self.assertIn(token, INDEX, token)
 

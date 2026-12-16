@@ -603,15 +603,6 @@ def _library_page(
     return out, total
 
 
-def _saved_items_view(uid: str, *, q: str = "", limit: int | None = None, offset: int = 0) -> list[dict]:
-    items, _total = _library_page(
-        storage.load_user_saved(uid),
-        q=q, limit=limit, offset=offset, time_key="saved_at",
-        sort_fields=("saved_at", "title"),
-    )
-    return items
-
-
 def _entry_url_matches(entry: dict, canonical: str) -> bool:
     if not canonical:
         return True
@@ -2465,13 +2456,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/api/saved":
             q = (qs.get("q", [""])[0] or "").strip()
             try:
-                raw_limit = qs.get("limit", [""])[0]
-                limit = int(raw_limit) if raw_limit not in ("", None) else None
+                raw_limit = qs.get("limit", ["50"])[0]
+                limit = int(raw_limit) if raw_limit not in ("", None) else 50
                 offset = int(qs.get("offset", ["0"])[0] or 0)
             except (TypeError, ValueError):
                 self._json({"ok": False, "error": "limit and offset must be integers."}, 400)
                 return
-            if (limit is not None and (limit < 1 or limit > 200)) or offset < 0:
+            if limit < 1 or limit > 200 or offset < 0:
                 self._json({"ok": False, "error": "limit must be 1-200 and offset must be non-negative."}, 400)
                 return
             items, total = _library_page(
@@ -2479,7 +2470,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 q=q, limit=limit, offset=offset, time_key="saved_at",
                 sort_fields=("saved_at", "title"),
             )
-            self._json({"ok": True, "items": items, "total": total, "limit": limit, "offset": offset})
+            self._json({
+                "ok": True,
+                "items": items,
+                "total": total,
+                "limit": limit,
+                "offset": offset,
+                "has_more": offset + len(items) < total,
+            })
             return
         if path == "/api/archive":
             q = (qs.get("q", [""])[0] or "").strip()
@@ -2503,6 +2501,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "total": total,
                 "limit": limit,
                 "offset": offset,
+                "has_more": offset + len(items) < total,
             })
             return
         if path == "/api/search":
@@ -3284,11 +3283,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "ok": True,
                 "saved": True,
                 "item": _library_article_view(items.get(sid) or {}, sid, time_key="saved_at"),
-                "items": _saved_items_view(uid),
+                "total": len(items),
             })
             return
         try:
-            storage.set_user_saved(uid, sid, saved=False)
+            remaining = storage.set_user_saved(uid, sid, saved=False)
         except Exception as exc:  # noqa: BLE001
             self._json({"ok": False, "error": f"Could not update saved list: {exc}"}, 500)
             return
@@ -3296,7 +3295,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             "ok": True,
             "saved": False,
             "item": None,
-            "items": _saved_items_view(uid),
+            "total": len(remaining) if isinstance(remaining, dict) else 0,
         })
 
     def _handle_read(self, qs: dict, session: dict | None):
