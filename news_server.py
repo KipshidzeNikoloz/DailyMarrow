@@ -50,6 +50,7 @@ import config  # noqa: E402
 import diversions  # noqa: E402
 import extractor  # noqa: E402
 import news_fetch  # noqa: E402
+import observability  # noqa: E402
 import podcast_ingest  # noqa: E402
 import search_index  # noqa: E402
 import security  # noqa: E402
@@ -1882,6 +1883,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def parse_request(self):
         self.headers = None  # type: ignore[assignment]
         self._body_consumed = False
+        self._request_id = observability.new_request_id()
+        self._request_started = time.monotonic()
         return super().parse_request()
 
     def finish(self):
@@ -1942,6 +1945,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             secure_request = bool(config.COOKIE_SECURE)
         if secure_request and "Strict-Transport-Security" not in hdrs:
             hdrs["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+        if getattr(self, "_request_id", ""):
+            hdrs.setdefault("X-Request-ID", self._request_id)
         self._maybe_linger_for_unread()
         self.send_response(status)
         self.send_header("Content-Type", ctype)
@@ -1964,6 +1969,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             secure_request = bool(config.COOKIE_SECURE)
         if secure_request and "Strict-Transport-Security" not in hdrs:
             hdrs["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+        if getattr(self, "_request_id", ""):
+            hdrs.setdefault("X-Request-ID", self._request_id)
         self._maybe_linger_for_unread()
         self.send_response(200)
         self.send_header("Content-Type", ctype)
@@ -2198,7 +2205,29 @@ class Handler(http.server.BaseHTTPRequestHandler):
         requestline = str(getattr(self, "requestline", "") or "")
         if "?" in requestline:
             requestline = requestline.split("?", 1)[0] + "?<redacted>"
-        self.log_message('"%s" %s %s', requestline, str(code), str(size))
+        try:
+            client = self._client_ip()
+        except Exception:
+            client = self.client_address[0]
+        try:
+            status = int(code)
+        except (TypeError, ValueError):
+            status = 0
+        duration_ms = observability.slow_request_ms(
+            getattr(self, "_request_started", None)
+        )
+        level = "warning" if duration_ms >= observability.SLOW_REQUEST_SECONDS * 1000.0 else "info"
+        observability.log_event(
+            "http_request",
+            level=level,
+            request_id=getattr(self, "_request_id", ""),
+            client=client,
+            method=str(self.command or ""),
+            path=requestline,
+            status=status,
+            size=str(size),
+            duration_ms=duration_ms,
+        )
 
     def log_message(self, format, *args):
         try:
@@ -2233,6 +2262,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         if path == "/healthz":
             self._json({"ok": True})
+            return
+        if path == "/readyz":
+            result = observability.readiness()
+            public = {
+                "ok": bool(result.get("ok")),
+                "checked_at": result.get("checked_at", ""),
+                "checks": {
+                    str(name): bool(check.get("ok"))
+                    for name, check in (result.get("checks") or {}).items()
+                },
+            }
+            self._json(public, 200 if public["ok"] else 503)
             return
         if path == "/diversions/words.json":
             self._json({"words": diversions.valid_words()})
@@ -2451,7 +2492,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/api/admin/backup":
             if not self._require_admin(session):
                 return
-            self._handle_backup_download()
+            self._handle_backup_download(session)
+            return
+        if path == "/api/admin/audit":
+            if not self._require_admin(session):
+                return
+            try:
+                limit = int(qs.get("limit", ["100"])[0] or 100)
+            except (TypeError, ValueError):
+                self._json({"ok": False, "error": "limit must be an integer."}, 400)
+                return
+            if limit < 1 or limit > 500:
+                self._json({"ok": False, "error": "limit must be 1-500."}, 400)
+                return
+            self._json({"ok": True, "items": observability.read_audit(limit=limit)})
             return
         if path == "/api/diagnostics":
             if not self._require_admin(session):
@@ -2510,6 +2564,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             token = self._session_token()
             if token:
                 _revoke_session(token)
+            observability.audit("logout", actor=uid, ip=self._client_ip())
             self._json(
                 {"ok": True},
                 headers={"Set-Cookie": self._cookie_header("", 0)},
@@ -2623,6 +2678,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if errors:
                 self._json({"ok": False, "errors": errors, "error": errors[0]}, 400)
                 return
+            observability.audit(
+                "ai_config_updated", actor=uid, ip=self._client_ip()
+            )
             self._json(view)
             return
         if path == "/api/admin/ai/discover":
@@ -2705,6 +2763,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not deleted:
                 self._json({"ok": False, "error": "User not found."}, 404)
                 return
+            observability.audit(
+                "user_deleted",
+                actor=session["uid"],
+                ip=self._client_ip(),
+                details={"target": uid_target},
+            )
             self._json({"ok": True, "deleted": uid_target})
             return
         if path.startswith("/api/"):
@@ -2751,23 +2815,30 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._json({"ok": False, "error": "Bad request."}, 400)
             return
         client_ip = self._client_ip()
+        username = str(payload.get("username") or payload.get("user") or "").strip()[:128]
         if _login_rate_exceeded(client_ip):
+            observability.audit(
+                "login_rate_limited",
+                actor=username,
+                ip=client_ip,
+            )
             if form_mode:
                 self._redirect("/login?error=rate-limited", 303)
             else:
                 self._json({"ok": False, "error": "Too many sign-in attempts."}, 429)
             return
-        username = str(payload.get("username") or payload.get("user") or "").strip()
         password = str(payload.get("password") or "")
         rec = auth.verify_user(username, password) if username and password else None
         if not rec:
             _record_login_failure(client_ip)
+            observability.audit("login_failed", actor=username, ip=client_ip)
             if form_mode:
                 self._redirect("/login?error=invalid", 303)
             else:
                 self._json({"ok": False, "error": "Invalid username or password."}, 401)
             return
         _clear_login_failures(client_ip)
+        observability.audit("login", actor=rec["user_id"], ip=client_ip)
         token = auth.create_session(rec["user_id"], rec["role"])
         sess = auth.verify_session(token) or {}
         csrf = sess.get("csrf", "")
@@ -3232,11 +3303,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     data.pop("weather", None)
                 else:
                     data[k] = v
-            # Never write secret values into settings.json.
+                # Never write secret values into settings.json.
             data.pop("abs_token", None)
             data["updated"] = storage.now_iso()
             save()
 
+        observability.audit(
+            "settings_updated",
+            actor=uid,
+            ip=self._client_ip(),
+            details={"keys": sorted(clean.keys())},
+        )
         if token_value:
             try:
                 auth.save_user_secret(uid, token_value)
@@ -3271,6 +3348,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not auth.set_password(uid, new):
             self._json({"ok": False, "error": "Account not found."}, 404)
             return
+        observability.audit("password_changed", actor=uid, ip=self._client_ip())
         headers, fresh_csrf = self._reissue_session(uid)
         self._json({"ok": True, "csrf": fresh_csrf}, headers=headers)
 
@@ -3354,6 +3432,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 data.pop("abs_token", None)
                 data["updated"] = storage.now_iso()
                 save()
+            observability.audit(
+                "settings_imported",
+                actor=session["uid"],
+                ip=self._client_ip(),
+            )
         n_feeds = sum(len(sec.get("feeds") or []) for sec in clean["sections"])
         result = {
             "ok": True,
@@ -3366,13 +3449,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     # ---- Integration diagnostics --------------------------------------
 
-    def _handle_backup_download(self):
+    def _handle_backup_download(self, session: dict | None = None):
         try:
             with tempfile.TemporaryFile() as fh:
                 backup.write_archive(fh, root=storage.news_dir())
                 size = fh.tell()
                 fh.seek(0)
                 stamp = time.strftime("%Y-%m-%d-%H%M%S")
+                observability.audit(
+                    "backup_downloaded",
+                    actor=str((session or {}).get("uid") or ""),
+                    ip=self._client_ip(),
+                )
                 self._send_stream(
                     fh,
                     "application/gzip",
@@ -3462,6 +3550,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "token_configured": bool(token_configured),
             },
             "extractor_chain": list(getattr(config, "EXTRACTOR_CHAIN", []) or []),
+            "readiness": observability.readiness(),
         }
 
     # ---- ABS test ------------------------------------------------------
@@ -3572,6 +3661,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except ValueError as exc:
             self._json({"ok": False, "error": str(exc)}, 400)
             return
+        observability.audit(
+            "user_created",
+            actor=session["uid"],
+            ip=self._client_ip(),
+            details={"target": uid, "role": role},
+        )
         user = auth.get_user(uid) or {"user_id": uid, "username": username, "role": role}
         self._json({"ok": True, "user": user})
 
@@ -3594,6 +3689,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not ok:
             self._json({"ok": False, "error": "User not found."}, 404)
             return
+        observability.audit(
+            "user_password_reset",
+            actor=session["uid"],
+            ip=self._client_ip(),
+            details={"target": target["user_id"]},
+        )
         if target["user_id"] == session.get("uid"):
             headers, fresh_csrf = self._reissue_session(target["user_id"])
             self._json({"ok": True, "csrf": fresh_csrf}, headers=headers)
@@ -3621,6 +3722,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except ValueError as exc:
             self._json({"ok": False, "error": str(exc)}, 400)
             return
+        if ok:
+            observability.audit(
+                "user_role_changed",
+                actor=session["uid"],
+                ip=self._client_ip(),
+                details={"target": target["user_id"], "role": role},
+            )
         user = auth.get_user(target["user_id"])
         if ok and target["user_id"] == session.get("uid"):
             headers, fresh_csrf = self._reissue_session(target["user_id"])

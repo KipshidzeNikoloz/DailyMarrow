@@ -1913,3 +1913,39 @@ class BackupApiTests(ServerTestCase):
             names = tf.getnames()
         self.assertIn("users.json", names)
         self.assertNotIn("search.db", names)
+
+
+class ObservabilityServerTests(ServerTestCase):
+    def test_readyz_request_id_and_admin_audit(self):
+        r = self.request("GET", "/readyz")
+        self.assertEqual(r.status, 503)
+        self.assertIn("worker", r.json["checks"])
+        self.assertTrue(r.header("X-Request-ID"))
+        raw = r.body.decode("utf-8")
+        for leaked in (str(NEWS_DIR), "free_mb", "stale_running", "age_seconds"):
+            self.assertNotIn(leaked, raw)
+        self.assertIsInstance(r.json["checks"]["worker"], bool)
+
+        storage.write_worker_status({
+            "last_heartbeat_at": storage.now_iso(), "pid": 1, "mode": "daemon"
+        })
+        r = self.request("GET", "/readyz")
+        self.assertEqual(r.status, 200, r.body[:300])
+        self.assertTrue(r.json["ok"])
+
+        r = self.request("POST", "/login", {"username": ADMIN, "password": "wrong-password"})
+        self.assertEqual(r.status, 401)
+        cookie, _csrf = self.login(ADMIN, ADMIN_PW)
+        user_cookie, _ = self.login(USER, USER_PW)
+        r = self.request("GET", "/api/admin/audit?limit=20", cookie=user_cookie)
+        self.assertEqual(r.status, 403)
+        r = self.request("GET", "/api/admin/audit?limit=20", cookie=cookie)
+        self.assertEqual(r.status, 200, r.body[:300])
+        events = [item.get("event") for item in r.json["items"]]
+        self.assertIn("login", events)
+        self.assertIn("login_failed", events)
+        path = NEWS_DIR / "audit.log"
+        self.assertTrue(path.is_file())
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        r = self.request("GET", "/api/admin/audit?limit=0", cookie=cookie)
+        self.assertEqual(r.status, 400)

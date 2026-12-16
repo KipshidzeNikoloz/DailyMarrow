@@ -57,4 +57,5 @@ services:
       SIDECAR_RETENTION_DAYS: ${SIDECAR_RETENTION_DAYS:-14}
       # Recover backlog tasks stuck in "running" after this many seconds.
       WORKER_TASK_STALE_SECONDS: ${WORKER_TASK_STALE_SECONDS:-1800}
+      READINESS_MIN_FREE_MB: ${READINESS_MIN_FREE_MB:-100}
     restart: unless-stopped

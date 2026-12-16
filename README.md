@@ -86,6 +86,11 @@ admin session). A restore keeps the previous data folder as a sibling
 `<name>.pre-restore-<timestamp>.tar.gz`. Lock files, temporary files and the rebuildable
 `search.db` search index are excluded from archives.
 
+For operations, `GET /healthz` is a liveness probe and `GET /readyz` checks the worker heartbeat,
+writable data folder, free disk space (see `READINESS_MIN_FREE_MB`), backlog and search index.
+Security/account actions are appended as JSON lines to `NEWS_DIR/audit.log`; admins can inspect the
+latest entries at `GET /api/admin/audit?limit=100`.
+
 ## Local run (without Docker)
 
 ```bash
