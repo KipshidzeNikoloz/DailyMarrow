@@ -255,6 +255,80 @@ def locked_json(
         yield data, save
 
 
+SCHEMA_VERSIONS = {
+    "users.json": 1,
+    "backlog.json": 1,
+    "index.json": 1,
+    "archive.json": 1,
+    "saved.json": 1,
+}
+
+
+def _schema_targets(root: Path):
+    yield root / "users.json", "users.json"
+    yield root / "queue" / "backlog.json", "backlog.json"
+    yield root / "store" / "podcasts" / "index.json", "index.json"
+    users_root = root / "users"
+    try:
+        entries = sorted(users_root.iterdir()) if users_root.is_dir() else []
+    except OSError:
+        entries = []
+    for entry in entries:
+        if not entry.is_dir() or not valid_user_id(entry.name):
+            continue
+        yield entry / "archive.json", "archive.json"
+        yield entry / "saved.json", "saved.json"
+
+
+def migrate_storage_schemas(root: str | Path | None = None) -> dict:
+    """Stamp missing schema versions and report unsupported document versions.
+
+    Migrations currently only need to add ``schema_version: 1`` to legacy
+    versioned documents.  A document with a newer version than this code
+    supports is left untouched and reported so startup can refuse to run
+    against it instead of corrupting data.
+    """
+    base = Path(root if root is not None else news_dir()).resolve()
+    migrated = 0
+    problems: list[dict] = []
+    for path, kind in _schema_targets(base):
+        if not path.is_file():
+            continue
+        expected = SCHEMA_VERSIONS[kind]
+        with FileLock(path.with_name(path.name + ".lock")):
+            # Parse directly: read_json() quarantines corrupt documents, which
+            # would let a corrupt users.json vanish across a container restart.
+            try:
+                data = json.loads(path.read_text("utf-8"))
+            except (ValueError, UnicodeDecodeError):
+                problems.append({
+                    "path": str(path), "kind": kind, "found": None,
+                    "supported": expected, "error": "document is not valid JSON",
+                })
+                continue
+            if not isinstance(data, dict):
+                problems.append({
+                    "path": str(path), "kind": kind, "found": None,
+                    "supported": expected, "error": "document is not a JSON object",
+                })
+                continue
+            version = data.get("schema_version")
+            if version is None:
+                data["schema_version"] = expected
+                atomic_write_json(path, data)
+                migrated += 1
+            elif (
+                isinstance(version, bool)
+                or not isinstance(version, int)
+                or version != expected
+            ):
+                problems.append({
+                    "path": str(path), "kind": kind, "found": version,
+                    "supported": expected,
+                })
+    return {"ok": not problems, "migrated": migrated, "problems": problems}
+
+
 # --------------------------------------------------------------------------
 # Paths
 # --------------------------------------------------------------------------

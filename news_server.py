@@ -3770,6 +3770,20 @@ def main(argv=None) -> int:
         )
         return 1
     try:
+        schema = storage.migrate_storage_schemas()
+        if not schema.get("ok"):
+            for problem in schema.get("problems") or []:
+                sys.stderr.write(
+                    f"unsupported storage schema in {problem.get('path')}: "
+                    f"found {problem.get('found')!r}, supported {problem.get('supported')!r}"
+                    + (f" ({problem.get('error')})" if problem.get("error") else "")
+                    + "\n"
+                )
+            return 1
+        if schema.get("migrated"):
+            observability.log_event(
+                "storage_schema_migrated", documents=int(schema.get("migrated") or 0)
+            )
         host = args.host if args.host is not None else str(config.HOST)
         port = int(args.port) if args.port is not None else int(config.PORT)
 
