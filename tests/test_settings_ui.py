@@ -253,6 +253,14 @@ class SettingsUIStructureTests(unittest.TestCase):
         self.assertIn("prefers-color-scheme: dark", self.html)
 
 
+    def test_feed_archive_toggle_control(self):
+        self.assertIn("Archive articles from this feed", self.html)
+        self.assertIn("feed-archive-label", self.html)
+        self.assertIn("Archive", self.html)
+        self.assertIn("min-height:38px", self.html)
+        self.assertIn("f.archive !== false", self.js)
+        self.assertIn("f.archive = archive.checked", self.js)
+
 @unittest.skipUnless(shutil.which("node"), "node is required to syntax-check scripts")
 class SettingsScriptSyntaxTests(unittest.TestCase):
     def test_inline_script_blocks_pass_node_check(self):
