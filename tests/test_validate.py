@@ -14,7 +14,7 @@ import _support as T
 s = T.server
 
 GOOD = {"id": "world", "title": "World", "kind": "news", "cap": 10, "enabled": True, "feeds": [
-    {"name": "BBC", "url": "https://feeds.example/rss", "max_age_hours": 36, "enabled": True}]}
+    {"name": "BBC", "url": "https://feeds.example/rss", "max_age_hours": 36, "enabled": True, "archive": True}]}
 
 
 def section(**changes):
@@ -110,6 +110,36 @@ class ValidateSections(unittest.TestCase):
             self.assertInvalid([section(feeds=[feed(url=url)])], "must start with http")
         for age in (0, 8761, "48", True):
             self.assertInvalid([section(feeds=[feed(max_age_hours=age)])], "max age")
+
+    def test_feed_archive_default_and_validation(self):
+        old = copy.deepcopy(GOOD)
+        del old["feeds"][0]["archive"]
+        out = self.assertValid([old])
+        self.assertTrue(out[0]["feeds"][0]["archive"])
+        out = self.assertValid([section(feeds=[feed(archive=False)])])
+        self.assertFalse(out[0]["feeds"][0]["archive"])
+        for bad in ("yes", 1, None):
+            self.assertInvalid([section(feeds=[feed(archive=bad)])], "archive must be true or false")
+
+    def test_archive_opml_roundtrip(self):
+        xml = s._settings_xml({"sections": [
+            section(feeds=[feed(archive=False), feed(name="Wire", url="https://wire.example/rss", archive=True)])
+        ]})
+        draft, notes = s._parse_settings_xml(xml)
+        clean, errors = s._check_import(draft)
+        self.assertEqual(errors, [])
+        self.assertIsNotNone(clean)
+        flags = {f["name"]: f["archive"] for f in clean["sections"][0]["feeds"]}
+        self.assertEqual(flags, {"BBC": False, "Wire": True})
+        legacy = (
+            b'<?xml version="1.0"?><opml version="2.0"><body>'
+            b'<outline text="World"><outline type="rss" text="Old" xmlUrl="https://old.example/rss"/>'
+            b'</outline></body></opml>'
+        )
+        draft, _notes = s._parse_settings_xml(legacy)
+        clean, errors = s._check_import(draft)
+        self.assertEqual(errors, [])
+        self.assertTrue(clean["sections"][0]["feeds"][0]["archive"])
 
     def test_duplicate_feed_names(self):
         self.assertInvalid([section(feeds=[feed(name="Wire"), feed(name="wire")])], "share that name")

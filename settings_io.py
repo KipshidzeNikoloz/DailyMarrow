@@ -95,6 +95,8 @@ def _prepare_sections_input(raw):
                 f = dict(feed)
                 if "max_age_hours" not in f or f.get("max_age_hours") is None:
                     f["max_age_hours"] = IMPORT_DEFAULT_AGE
+                if "archive" not in f or f.get("archive") is None:
+                    f["archive"] = True
                 if not f.get("name"):
                     host = urllib.parse.urlparse(str(f.get("url") or "")).hostname
                     if host:
@@ -166,8 +168,17 @@ def _validate_sections(raw):
             f_on = f.get("enabled", True)
             if not isinstance(f_on, bool):
                 errors.append(f"{flabel}: on/off must be true or false.")
+            archive_on = f.get("archive", True)
+            if not isinstance(archive_on, bool):
+                errors.append(f"{flabel}: archive must be true or false.")
             feeds.append(
-                {"name": name, "url": url, "max_age_hours": age, "enabled": f_on is not False}
+                {
+                    "name": name,
+                    "url": url,
+                    "max_age_hours": age,
+                    "enabled": f_on is not False,
+                    "archive": archive_on is not False,
+                }
             )
             live = live or (enabled is not False and f_on is not False)
         if kind in ("podcast", "podcasts") and enabled is not False:
@@ -462,6 +473,7 @@ def _settings_xml(data: dict) -> bytes:
                     "xmlUrl": f["url"],
                     _dm("maxAgeHours"): str(int(age) if float(age).is_integer() else age),
                     _dm("enabled"): "true" if f.get("enabled", True) else "false",
+                    _dm("archive"): "false" if f.get("archive") is False else "true",
                 },
             )
     ET.indent(root)
@@ -609,6 +621,7 @@ def _parse_settings_xml(raw: bytes):
                     "url": url,
                     "max_age_hours": age,
                     "enabled": child.get(_dm("enabled")) != "false",
+                    "archive": str(child.get(_dm("archive")) or "true").strip().lower() != "false",
                 }
             )
 

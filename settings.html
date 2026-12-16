@@ -212,11 +212,14 @@ input.bad{border-color:var(--bad)}
 .icon:disabled{opacity:.3;cursor:default}
 .icon.del:hover{color:var(--bad);border-color:var(--bad)}
 .feeds{margin-top:14px;border-top:1px solid var(--rule)}
-.feed{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,2.3fr) 5.5rem minmax(0,1fr) auto;gap:12px;
+.feed{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,2.3fr) 5.5rem 4.5rem minmax(0,1fr) auto;gap:12px;
   align-items:center;padding:12px 0;border-bottom:1px solid var(--rule)}
 .feed input{padding:.45rem .55rem;font-size:.9rem}
+.feed .feed-archive{display:flex;align-items:center;justify-content:center;gap:4px;min-height:38px;cursor:pointer}
+.feed .feed-archive input{width:17px;height:17px;padding:0;margin:0;accent-color:var(--accent);cursor:pointer;flex:none}
+.feed .feed-archive-label{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .feed .err{grid-column:1 / -1;font:italic .85rem/1.4 var(--serif);color:var(--bad);overflow-wrap:anywhere}
-.feeds-head{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,2.3fr) 5.5rem minmax(0,1fr) 32px;gap:10px;
+.feeds-head{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,2.3fr) 5.5rem 4.5rem minmax(0,1fr) 32px;gap:10px;
   padding:8px 0 2px;font:500 .66rem/1.4 var(--sans);letter-spacing:.12em;text-transform:uppercase;color:var(--ink-2)}
 .add-feed{margin-top:10px}
 .feeds .empty{padding:10px 0;border-bottom:1px solid var(--rule)}
@@ -225,10 +228,11 @@ input.bad{border-color:var(--bad)}
   .desk-head .title{grid-column:1 / -1}
   .desk-tools{grid-column:1 / -1;justify-content:flex-end}
   .feeds-head{display:none}
-  .feed{grid-template-columns:minmax(0,1fr) 5.5rem 32px}
+  .feed{grid-template-columns:minmax(0,1fr) 5.5rem 5rem 32px}
+  .feed .feed-archive-label{position:static;width:auto;height:auto;margin:0;overflow:visible;clip:auto;font:600 .76rem/1 var(--sans);color:var(--ink-2)}
   .feed .url{grid-column:1 / -1;grid-row:2}
   .feed .feed-cat{grid-column:1 / -1;grid-row:3}
-  .feed .del{grid-column:3;grid-row:1}
+  .feed .del{grid-column:4;grid-row:1}
 }
 
 /* ── country & sport picks ── */
@@ -1563,7 +1567,7 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
 
     var feeds = el('div', {'class':'feeds'}, [el('div', {'class':'feeds-head'}, [
       el('span', {text:'Source'}), el('span', {text:'Feed URL'}), el('span', {text:'Max age (h)'}),
-      el('span', {text:'Category'}), el('span')])]);
+      el('span', {text:'Archive'}), el('span', {text:'Category'}), el('span')])]);
     (sec.feeds = sec.feeds || []).forEach(function(f, j){
       var row = feedNode(sec, f, j, i);
       if (!feedVisibleInFilter(sec, f)) row.hidden = true;
@@ -1593,7 +1597,7 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
       ]),
       feeds,
       el('button', {'class':'linkish add-feed', type:'button', text:'+ Add a feed', on:{click:function(){
-        sec.feeds.push({name:'', url:'', max_age_hours:48, enabled:true});
+        sec.feeds.push({name:'', url:'', max_age_hours:48, enabled:true, archive:true});
         if (openDesks.indexOf(sec) < 0) openDesks.push(sec);
         renderDesks(); setDirty(true, 'Sources');
         var desk = $('desks').querySelector('.desk[data-sec="' + i + '"]');
@@ -1617,9 +1621,12 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     var name = el('input', {type:'text', maxlength:'80', value:f.name || '', placeholder:'Source name', 'aria-label':'Source name'});
     var url = el('input', {type:'url', value:f.url || '', placeholder:'https://…/rss.xml', spellcheck:'false', 'aria-label':'Feed URL'});
     var age = el('input', {type:'number', min:'1', max:'8760', value:f.max_age_hours || 48, 'aria-label':'Max age in hours'});
+    var archive = el('input', {type:'checkbox', 'aria-label':'Archive articles from this feed'});
+    archive.checked = f.archive !== false;
     name.addEventListener('input', function(){ f.name = name.value; setDirty(true, 'Sources'); });
     url.addEventListener('input', function(){ f.url = url.value.trim(); setDirty(true, 'Sources'); });
     age.addEventListener('input', function(){ f.max_age_hours = Number(age.value); setDirty(true, 'Sources'); });
+    archive.addEventListener('change', function(){ f.archive = archive.checked; setDirty(true, 'Sources'); });
     // the category list is filled in on first use: with hundreds of feeds,
     // a full <select> on every row would make each redraw slow
     var cat = el('select', {'class':'feed-cat', 'aria-label':'Category for this feed'},
@@ -1641,7 +1648,11 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
       renderDesks(); setDirty(true, 'Sources');
     });
     var row = el('div', {'class':'feed'}, [
-      name, el('span', {'class':'url'}, [url]), age, cat,
+      name, el('span', {'class':'url'}, [url]), age,
+      el('label', {'class':'feed-archive', title:'Keep articles from this feed in the archive'}, [
+        archive, el('span', {'class':'feed-archive-label', text:'Archive'})
+      ]),
+      cat,
       el('button', {'class':'icon del', type:'button', title:'Remove feed', 'aria-label':'Remove feed', on:{click:function(){
         sec.feeds.splice(j, 1); renderDesks(); setDirty(true, 'Sources');
       }}}, [document.createTextNode('×')])
@@ -2071,7 +2082,7 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
       m.textContent = (sec.title || 'That category') + ' already has this feed.'; return;
     }
     var name = $('addName').value.trim() || u.hostname.replace(/^www\./, '');
-    var feed = {name:uniqueName(sec, name.slice(0, 80)), url:raw, max_age_hours:48, enabled:true};
+    var feed = {name:uniqueName(sec, name.slice(0, 80)), url:raw, max_age_hours:48, enabled:true, archive:true};
     (sec.feeds = sec.feeds || []).push(feed);
     if (sec.enabled === false) sec.enabled = true;
     state.custom = true;
