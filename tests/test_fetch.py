@@ -83,6 +83,21 @@ class FetchLimits(unittest.TestCase):
         ), self.assertRaisesRegex(ValueError, "HTTP 404"):
             nf.fetch("https://feed.example/rss")
 
+    def test_conditional_get_cache_roundtrip(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(config, "NEWS_DIR", Path(tmp)):
+                url = "https://feed.example/rss"
+                first = security.FetchResult(
+                    url=url, status=200, headers={"ETag": '"v1"'}, body=b"<rss/>"
+                )
+                second = security.FetchResult(url=url, status=304, body=b"")
+                with mock.patch.object(nf.security, "safe_fetch_url", side_effect=[first, second]) as fetch:
+                    self.assertEqual(nf.fetch(url), b"<rss/>")
+                    self.assertEqual(nf.fetch(url), b"<rss/>")
+                self.assertEqual(fetch.call_args_list[1].kwargs["headers"]["If-None-Match"], '"v1"')
+
     def test_private_address_is_blocked_before_fetch(self):
         with self.assertRaises(ValueError):
             nf.fetch("http://127.0.0.1/private.xml")

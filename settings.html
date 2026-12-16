@@ -221,6 +221,9 @@ input.bad{border-color:var(--bad)}
 .feed .feed-archive input{width:17px;height:17px;padding:0;margin:0;accent-color:var(--accent);cursor:pointer;flex:none}
 .feed .feed-archive-label{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .feed .err{grid-column:1 / -1;font:italic .85rem/1.4 var(--serif);color:var(--bad);overflow-wrap:anywhere}
+.feed .feed-health{grid-column:1 / -1;font:500 .76rem/1.4 var(--sans);color:var(--ink-2);overflow-wrap:anywhere}
+.feed .feed-health.ok{color:var(--ok)}
+.feed .feed-health.bad{color:var(--bad)}
 .feeds-head{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,2.3fr) 5.5rem 4.5rem minmax(0,1fr) 32px;gap:10px;
   padding:8px 0 2px;font:500 .66rem/1.4 var(--sans);letter-spacing:.12em;text-transform:uppercase;color:var(--ink-2)}
 .add-feed{margin-top:10px}
@@ -1034,6 +1037,7 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
   var state = null;      // what the page is editing
   var feedErrors = {};
   var feedErrorList = [];
+  var feedHealth = {};
   var availableTimezones = [];
   var catalog = {countries:[], sports:[], sport_desk:null};
   var dirty = false;
@@ -1175,6 +1179,7 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     if (d.diversions_options) divOptions = d.diversions_options;
     feedErrors = d.feed_errors || {};
     feedErrorList = Array.isArray(d.feed_error_list) ? d.feed_error_list : [];
+    feedHealth = (d.feed_health && typeof d.feed_health === 'object') ? d.feed_health : {};
     if (Array.isArray(d.timezones)) availableTimezones = d.timezones;
     if (d.catalog) catalog = d.catalog;
     deskFilter = {q:'', mode:'all'};
@@ -1863,6 +1868,14 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     url.style.width = '100%';
     var err = feedErrorFor(sec, f);
     if (err) row.appendChild(el('div', {'class':'err', text:'Last print failed: ' + err}));
+    var health = feedHealth[f.url || ''];
+    if (health && typeof health === 'object') {
+      var bit = health.ok ? 'Feed healthy' : 'Feed failed';
+      if (health.last_checked_at) bit += ' · checked ' + String(health.last_checked_at);
+      if (health.ok && health.last_success_at) bit += ' · last success ' + String(health.last_success_at);
+      if (!health.ok && health.error) bit += ' · ' + String(health.error);
+      row.appendChild(el('div', {'class':'feed-health ' + (health.ok ? 'ok' : 'bad'), text: bit}));
+    }
     return row;
   }
 

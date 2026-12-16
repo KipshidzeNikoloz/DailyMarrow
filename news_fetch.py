@@ -23,6 +23,7 @@ except ImportError:  # pragma: no cover
     ZoneInfo = None  # type: ignore[assignment]
 
 import config
+import feed_cache
 import security
 import storage
 import text_utils
@@ -359,12 +360,19 @@ MAX_FEED_BYTES = 10 * 1024 * 1024
 
 
 def fetch(url, timeout=25):
+    cached = feed_cache.load(url)
+    headers = {"Accept": "*/*"}
+    if cached:
+        if cached.get("etag"):
+            headers["If-None-Match"] = cached["etag"]
+        if cached.get("last_modified"):
+            headers["If-Modified-Since"] = cached["last_modified"]
     try:
         result = security.safe_fetch_url(
             url,
             timeout=timeout,
             max_bytes=MAX_FEED_BYTES,
-            headers={"Accept": "*/*"},
+            headers=headers,
         )
     except security.UnsafeURLError as exc:
         raise ValueError(str(exc)) from exc
@@ -374,8 +382,21 @@ def fetch(url, timeout=25):
         ) from exc
     except security.FetchError:
         raise
+    if result.status == 304:
+        if cached and cached.get("body"):
+            return cached["body"]
+        raise ValueError("feed returned HTTP 304 without a cached copy")
     if result.status >= 400:
         raise ValueError(f"feed returned HTTP {result.status}")
+    etag = result.header("ETag", "")
+    last_modified = result.header("Last-Modified", "")
+    if result.body and (etag or last_modified):
+        try:
+            feed_cache.save(url, etag=etag, last_modified=last_modified, body=result.body)
+        except OSError as exc:
+            sys.stderr.write(f"could not cache feed validators for {url}: {exc}\n")
+    elif cached:
+        feed_cache.discard(url)
     return result.body
 
 
