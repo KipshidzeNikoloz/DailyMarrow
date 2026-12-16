@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import http.client
+import io
 import json
 import os
 import shutil
@@ -1187,6 +1188,19 @@ class AdminAiConfigTests(ServerTestCase):
             self.assertEqual(r.status, 200, r.body[:300])
             self.assertIn(("http://query-asr:3", "", "asr"), seen)
             self.assertIn(("http://query-llm:4", "", "llm"), seen)
+            r = self.request(
+                "GET",
+                "/api/admin/ai/models?asr_base_url=http://query-asr:3&asr_api_key=query-secret-key",
+                cookie=admin_cookie,
+            )
+            self.assertEqual(r.status, 400, r.body[:300])
+            self.assertNotIn("query-secret-key", r.body.decode("utf-8"))
+
+        stderr = io.StringIO()
+        with mock.patch.object(news_server.sys, "stderr", stderr):
+            self.request("GET", "/api/me?token=log-secret-value", cookie=admin_cookie)
+        self.assertIn("?<redacted>", stderr.getvalue())
+        self.assertNotIn("log-secret-value", stderr.getvalue())
 
         observed = {}
 
