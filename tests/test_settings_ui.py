@@ -108,6 +108,14 @@ class SettingsUIStructureTests(unittest.TestCase):
         self.assertIn("desk-badge bad", self.js)
         self.assertIn("autoOpenMatchingDesks", self.js)
 
+    def test_account_sessions_ui(self):
+        for control in ('id="sessionList"', 'id="refreshSessionsBtn"', 'id="logoutAllBtn"',
+                        'id="sessionMsg"', "Active sessions", "Log out all sessions"):
+            self.assertIn(control, self.html, control)
+        for token in ("/api/account/sessions", "/api/account/sessions/revoke",
+                      "/api/account/sessions/revoke-all", "loadSessions", "renderSessions"):
+            self.assertIn(token, self.js, token)
+
     def test_abs_three_step_check_and_library_chips(self):
         self.assertIn("3 · Libraries & local audio", self.js)
         self.assertIn("absExplicitStep", self.js)

@@ -21,6 +21,7 @@ from pathlib import Path
 
 import config
 import storage
+import text_utils
 
 PBKDF2_ITERATIONS = 600_000
 MIN_PASSWORD_LENGTH = 8
@@ -34,6 +35,10 @@ _PLACEHOLDER_ADMIN_PASSWORD = "change-me-at-least-8-chars"
 
 _USERS_CACHE_LOCK = threading.Lock()
 _USERS_CACHE: tuple[tuple[str, int, int], dict] | None = None
+_SESSIONS_CACHE_LOCK = threading.Lock()
+_SESSIONS_CACHE: tuple[tuple[int, str, int, int, int], dict] | None = None
+_SESSIONS_CACHE_GEN = 0
+MAX_SESSIONS_PER_USER = 50
 _SESSION_SECRET_LOCK = threading.Lock()
 _SESSION_SECRET_CACHE: tuple[tuple[str, int, int], bytes] | None = None
 _SECRET_LOCKS_GUARD = threading.Lock()
@@ -134,6 +139,79 @@ def _save_users(data: dict) -> None:
     with storage.FileLock(path.with_name(path.name + ".lock")):
         storage.atomic_write_json(path, _normalise_users(data))
     _invalidate_users_cache()
+
+
+def _sessions_path() -> Path:
+    return storage.news_dir() / "sessions.json"
+
+
+def _epoch_iso(epoch: int) -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(int(epoch)))
+
+
+def _normalise_sessions(data) -> dict:
+    if not isinstance(data, dict):
+        return {"schema_version": 1, "sessions": {}}
+    sessions = data.get("sessions")
+    if not isinstance(sessions, dict):
+        sessions = {}
+    return {"schema_version": 1, "sessions": sessions}
+
+
+def _invalidate_sessions_cache() -> None:
+    global _SESSIONS_CACHE, _SESSIONS_CACHE_GEN
+    with _SESSIONS_CACHE_LOCK:
+        _SESSIONS_CACHE = None
+        _SESSIONS_CACHE_GEN += 1
+
+
+def _load_sessions() -> dict:
+    global _SESSIONS_CACHE
+    path = _sessions_path()
+    with _SESSIONS_CACHE_LOCK:
+        generation = _SESSIONS_CACHE_GEN
+    try:
+        st = path.stat()
+        key: tuple[int, str, int, int, int] | None = (
+            generation, str(path), st.st_ino, st.st_mtime_ns, st.st_size
+        )
+    except OSError:
+        key = None
+    if key is not None:
+        with _SESSIONS_CACHE_LOCK:
+            cached = _SESSIONS_CACHE
+            if cached is not None and cached[0] == key:
+                return copy.deepcopy(cached[1])
+    data = _normalise_sessions(
+        storage.read_json(path, {"schema_version": 1, "sessions": {}})
+    )
+    if key is not None:
+        with _SESSIONS_CACHE_LOCK:
+            if _SESSIONS_CACHE_GEN == generation:
+                _SESSIONS_CACHE = (key, copy.deepcopy(data))
+    return data
+
+
+def _remove_sessions_for_user(user_id: str) -> int:
+    path = _sessions_path()
+    if not path.is_file():
+        return 0
+    removed = 0
+    with storage.locked_json(
+        path, {"schema_version": 1, "sessions": {}}
+    ) as (data, save):
+        body = _normalise_sessions(data)
+        sessions = body["sessions"]
+        for sid in [k for k, v in sessions.items() if isinstance(v, dict) and v.get("uid") == user_id]:
+            sessions.pop(sid, None)
+            removed += 1
+        if removed:
+            data.clear()
+            data.update(body)
+            save()
+    if removed:
+        _invalidate_sessions_cache()
+    return removed
 
 
 def _ensure_users_shape(data: dict) -> None:
@@ -237,6 +315,7 @@ def set_password(user_id: str, password: str) -> bool:
         raise ValueError(f"password must be at least {MIN_PASSWORD_LENGTH} characters")
     password_hash = hash_password(password)
     found_any = False
+    canonical_uid = ""
     with storage.locked_json(
         storage.users_db_path(), {"schema_version": 1, "users": {}}
     ) as (data, save):
@@ -245,7 +324,7 @@ def set_password(user_id: str, password: str) -> bool:
         if not found:
             return False
         found_any = True
-        _uid, rec = found
+        canonical_uid, rec = found
         boundary = _tokens_valid_after(rec.get("tokens_valid_after"))
         rec["password_hash"] = password_hash
         rec["updated_at"] = storage.now_iso()
@@ -253,6 +332,7 @@ def set_password(user_id: str, password: str) -> bool:
         save()
     if found_any:
         _invalidate_users_cache()
+        _remove_sessions_for_user(canonical_uid)
     return found_any
 
 
@@ -260,6 +340,7 @@ def set_role(user_id: str, role: str) -> bool:
     if role not in ("admin", "user"):
         raise ValueError("role must be 'admin' or 'user'")
     found_any = False
+    canonical_uid = ""
     with storage.locked_json(
         storage.users_db_path(), {"schema_version": 1, "users": {}}
     ) as (data, save):
@@ -268,7 +349,7 @@ def set_role(user_id: str, role: str) -> bool:
         if not found:
             return False
         found_any = True
-        _uid, rec = found
+        canonical_uid, rec = found
         boundary = _tokens_valid_after(rec.get("tokens_valid_after"))
         rec["role"] = role
         rec["updated_at"] = storage.now_iso()
@@ -276,6 +357,7 @@ def set_role(user_id: str, role: str) -> bool:
         save()
     if found_any:
         _invalidate_users_cache()
+        _remove_sessions_for_user(canonical_uid)
     return found_any
 
 
@@ -361,6 +443,7 @@ def delete_user(user_id: str) -> bool:
         del data["users"][uid]
         save()
     _invalidate_users_cache()
+    _remove_sessions_for_user(uid)
     _strip_user_from_backlog(uid)
     target = storage.user_dir(uid)
     root = storage.users_root().resolve()
@@ -505,7 +588,14 @@ def get_session_secret() -> bytes:
         return secret
 
 
-def create_session(user_id: str, role: str, ttl: int | None = None) -> str:
+def create_session(
+    user_id: str,
+    role: str,
+    ttl: int | None = None,
+    *,
+    ip: str = "",
+    user_agent: str = "",
+) -> str:
     ttl = int(config.COOKIE_TTL_SECONDS if ttl is None else ttl)
     now = int(time.time())
     iat = now
@@ -517,16 +607,53 @@ def create_session(user_id: str, role: str, ttl: int | None = None) -> str:
             boundary = 0
         if boundary > iat:
             iat = boundary
+    sid = secrets.token_hex(16)
     payload = {
         "uid": user_id,
         "role": role,
+        "sid": sid,
         "iat": iat,
         "exp": iat + ttl,
         "csrf": secrets.token_urlsafe(24),
     }
     body = _b64e(json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8"))
     sig = hmac.new(get_session_secret(), body.encode("ascii"), hashlib.sha256).digest()
-    return f"{body}.{_b64e(sig)}"
+    token = f"{body}.{_b64e(sig)}"
+    if iat + ttl > now:
+        with storage.locked_json(
+            _sessions_path(), {"schema_version": 1, "sessions": {}}
+        ) as (data, save):
+            body_data = _normalise_sessions(data)
+            sessions = body_data["sessions"]
+            for key in [
+                k for k, v in sessions.items()
+                if not isinstance(v, dict)
+                or (text_utils.parse_iso_epoch(v.get("expires_at")) or 0) <= now
+            ]:
+                sessions.pop(key, None)
+            mine = sorted(
+                (
+                    (text_utils.parse_iso_epoch(v.get("created_at")) or 0, k)
+                    for k, v in sessions.items()
+                    if isinstance(v, dict) and v.get("uid") == user_id
+                ),
+            )
+            overflow = len(mine) - (MAX_SESSIONS_PER_USER - 1)
+            for _ts, key in mine[:max(0, overflow)]:
+                sessions.pop(key, None)
+            sessions[sid] = {
+                "uid": user_id,
+                "created_at": _epoch_iso(iat),
+                "expires_at": _epoch_iso(iat + ttl),
+                "iat": iat,
+                "ip": str(ip or "")[:64],
+                "user_agent": str(user_agent or "")[:200],
+            }
+            data.clear()
+            data.update(body_data)
+            save()
+        _invalidate_sessions_cache()
+    return token
 
 
 def verify_session(token: str) -> dict | None:
@@ -567,9 +694,83 @@ def verify_session(token: str) -> dict | None:
                 return None
         except (TypeError, ValueError):
             return None
+    sid = payload.get("sid")
+    if not isinstance(sid, str) or len(sid) != 32:
+        return None
+    sessions = _load_sessions()["sessions"]
+    record = sessions.get(sid)
+    if not isinstance(record, dict) or record.get("uid") != uid:
+        return None
     payload["user_id"] = uid
     payload["role"] = rec.get("role", "user")
     return payload
+
+
+def list_sessions(user_id: str, current_sid: str = "") -> list[dict]:
+    now = time.time()
+    items = []
+    for sid, rec in _load_sessions()["sessions"].items():
+        if not isinstance(rec, dict) or rec.get("uid") != user_id:
+            continue
+        expires = text_utils.parse_iso_epoch(rec.get("expires_at"))
+        if expires is not None and expires <= now:
+            continue
+        items.append(
+            {
+                "id": sid,
+                "created_at": str(rec.get("created_at") or ""),
+                "expires_at": str(rec.get("expires_at") or ""),
+                "ip": str(rec.get("ip") or ""),
+                "user_agent": str(rec.get("user_agent") or ""),
+                "current": bool(current_sid and sid == current_sid),
+            }
+        )
+    items.sort(key=lambda item: (str(item.get("created_at") or ""), item["id"]), reverse=True)
+    return items
+
+
+def revoke_session(user_id: str, sid: str) -> bool:
+    if not user_id or not sid:
+        return False
+    path = _sessions_path()
+    if not path.is_file():
+        return False
+    removed = False
+    with storage.locked_json(
+        path, {"schema_version": 1, "sessions": {}}
+    ) as (data, save):
+        body = _normalise_sessions(data)
+        rec = body["sessions"].get(sid)
+        if isinstance(rec, dict) and rec.get("uid") == user_id:
+            body["sessions"].pop(sid, None)
+            data.clear()
+            data.update(body)
+            save()
+            removed = True
+    if removed:
+        _invalidate_sessions_cache()
+    return removed
+
+
+def revoke_all_sessions(user_id: str) -> dict:
+    """Invalidate every existing session for *user_id* (including other tabs/devices)."""
+    boundary = 0
+    canonical_uid = ""
+    with storage.locked_json(
+        storage.users_db_path(), {"schema_version": 1, "users": {}}
+    ) as (data, save):
+        _ensure_users_shape(data)
+        found = _find_record(data, user_id)
+        if not found:
+            return {"ok": False, "revoked": 0, "tokens_valid_after": 0}
+        canonical_uid, rec = found
+        boundary = _tokens_valid_after(rec.get("tokens_valid_after"))
+        rec["tokens_valid_after"] = boundary
+        rec["updated_at"] = storage.now_iso()
+        save()
+    _invalidate_users_cache()
+    revoked = _remove_sessions_for_user(canonical_uid)
+    return {"ok": True, "revoked": revoked, "tokens_valid_after": boundary}
 
 
 def verify_csrf(session: dict | None, token: str) -> bool:

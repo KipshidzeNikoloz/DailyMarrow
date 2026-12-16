@@ -257,6 +257,7 @@ def locked_json(
 
 SCHEMA_VERSIONS = {
     "users.json": 1,
+    "sessions.json": 1,
     "backlog.json": 1,
     "index.json": 1,
     "archive.json": 1,
@@ -266,6 +267,7 @@ SCHEMA_VERSIONS = {
 
 def _schema_targets(root: Path):
     yield root / "users.json", "users.json"
+    yield root / "sessions.json", "sessions.json"
     yield root / "queue" / "backlog.json", "backlog.json"
     yield root / "store" / "podcasts" / "index.json", "index.json"
     users_root = root / "users"

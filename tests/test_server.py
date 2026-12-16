@@ -1894,6 +1894,50 @@ class SkippedTaskTests(ServerTestCase):
 
 
 
+class SessionManagementApiTests(ServerTestCase):
+    def test_session_list_revoke_and_persistence_after_logout(self):
+        cookie1, csrf1 = self.login(ADMIN, ADMIN_PW)
+        cookie2, csrf2 = self.login(ADMIN, ADMIN_PW)
+        bob_cookie, _ = self.login(USER, USER_PW)
+        r = self.request("GET", "/api/account/sessions")
+        self.assertEqual(r.status, 401)
+        r = self.request("GET", "/api/account/sessions", cookie=cookie1)
+        self.assertEqual(r.status, 200, r.body[:300])
+        sessions = r.json["sessions"]
+        self.assertGreaterEqual(len(sessions), 2)
+        self.assertEqual(sum(1 for item in sessions if item.get("current")), 1)
+        self.assertNotIn("csrf", sessions[0])
+        r = self.request("GET", "/api/account/sessions", cookie=bob_cookie)
+        self.assertEqual(r.status, 200)
+        self.assertTrue(all(item.get("user_agent") != "alice-session" for item in r.json["sessions"]))
+        other = next(item["id"] for item in sessions if not item.get("current"))
+        r = self.request("POST", "/api/account/sessions/revoke", {"session_id": other}, cookie=cookie1)
+        self.assertEqual(r.status, 403)
+        r = self.request("POST", "/api/account/sessions/revoke", {"session_id": other}, cookie=cookie1, csrf=csrf1)
+        self.assertEqual(r.status, 200, r.body[:300])
+        r = self.request("GET", "/api/edition", cookie=cookie2)
+        self.assertEqual(r.status, 401)
+        r = self.request("GET", "/api/edition", cookie=cookie1)
+        self.assertEqual(r.status, 200)
+
+        # Logout stays revoked even after runtime state is reset (fresh process check).
+        r = self.request("POST", "/logout", {}, cookie=cookie1, csrf=csrf1)
+        self.assertEqual(r.status, 200)
+        news_server.reset_runtime_state()
+        r = self.request("GET", "/api/edition", cookie=cookie1)
+        self.assertEqual(r.status, 401)
+
+    def test_revoke_all_sessions_clears_cookie(self):
+        cookie, csrf = self.login(ADMIN, ADMIN_PW)
+        _other, _other_csrf = self.login(ADMIN, ADMIN_PW)
+        r = self.request("POST", "/api/account/sessions/revoke-all", {}, cookie=cookie, csrf=csrf)
+        self.assertEqual(r.status, 200, r.body[:300])
+        self.assertGreaterEqual(r.json["revoked"], 2)
+        self.assertIn("Max-Age=0", r.header("Set-Cookie"))
+        r = self.request("GET", "/api/edition", cookie=cookie)
+        self.assertEqual(r.status, 401)
+
+
 class BackupApiTests(ServerTestCase):
     def test_admin_backup_download_and_authorization(self):
         import io

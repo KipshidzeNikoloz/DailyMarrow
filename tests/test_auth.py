@@ -710,5 +710,79 @@ class InsecureDefaultsWarningTest(_AuthTestCase):
         self.assertEqual(stderr.getvalue(), "")
 
 
+class SessionManagementTests(_AuthTestCase):
+    def test_logout_revocation_persists_across_process_cache_reset(self):
+        auth.create_user("alice", "alice-password")
+        token = auth.create_session("alice", "user", ttl=3600)
+        session = auth.verify_session(token)
+        self.assertIsNotNone(session)
+        assert session is not None
+        self.assertTrue(auth.revoke_session("alice", session["sid"]))
+        self.assertFalse(auth.revoke_session("alice", session["sid"]))
+
+        # Simulate a fresh process: drop every in-memory cache and re-verify.
+        auth._invalidate_users_cache()
+        auth._invalidate_sessions_cache()
+        auth._SESSION_SECRET_CACHE = None
+        self.assertIsNone(auth.verify_session(token))
+
+        path = auth._sessions_path()
+        self.assertTrue(path.is_file())
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+    def test_list_and_revoke_individual_sessions(self):
+        auth.create_user("alice", "alice-password")
+        first = auth.create_session("alice", "user", ttl=3600, ip="1.2.3.4", user_agent="Browser A")
+        second = auth.create_session("alice", "user", ttl=3600, ip="5.6.7.8", user_agent="Browser B")
+        first_sid = auth.verify_session(first)["sid"]
+        second_sid = auth.verify_session(second)["sid"]
+        listed = auth.list_sessions("alice", first_sid)
+        self.assertEqual(len(listed), 2)
+        self.assertEqual(sum(1 for item in listed if item["current"]), 1)
+        self.assertTrue(any(item["ip"] == "5.6.7.8" for item in listed))
+        self.assertFalse(any("csrf" in item for item in listed))
+        self.assertTrue(auth.revoke_session("alice", second_sid))
+        self.assertIsNotNone(auth.verify_session(first))
+        self.assertIsNone(auth.verify_session(second))
+
+    def test_revoke_all_sessions_invalidates_old_tokens_but_allows_new_login(self):
+        auth.create_user("alice", "alice-password")
+        first = auth.create_session("alice", "user", ttl=3600)
+        second = auth.create_session("alice", "user", ttl=3600)
+        result = auth.revoke_all_sessions("alice")
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["revoked"], 2)
+        self.assertIsNone(auth.verify_session(first))
+        self.assertIsNone(auth.verify_session(second))
+        self.assertEqual(auth.list_sessions("alice"), [])
+        fresh = auth.create_session("alice", "user", ttl=3600)
+        self.assertIsNotNone(auth.verify_session(fresh))
+        self.assertFalse(auth.revoke_all_sessions("nobody")["ok"])
+
+    def test_case_insensitive_password_and_role_changes_clear_canonical_sessions(self):
+        auth.create_user("Alice", "alice-password")
+        token = auth.create_session("Alice", "user", ttl=3600)
+        self.assertEqual(len(auth.list_sessions("Alice")), 1)
+        auth.set_password("alice", "new-alice-password")
+        self.assertIsNone(auth.verify_session(token))
+        self.assertEqual(auth.list_sessions("Alice"), [])
+        token2 = auth.create_session("Alice", "user", ttl=3600)
+        result = auth.revoke_all_sessions("alice")
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["revoked"], 1)
+        self.assertIsNone(auth.verify_session(token2))
+        self.assertEqual(auth.list_sessions("Alice"), [])
+
+    def test_password_change_and_delete_user_clear_session_records(self):
+        auth.create_user("alice", "alice-password")
+        token = auth.create_session("alice", "user", ttl=3600)
+        self.assertEqual(len(auth.list_sessions("alice")), 1)
+        auth.set_password("alice", "new-alice-password")
+        self.assertIsNone(auth.verify_session(token))
+        self.assertEqual(auth.list_sessions("alice"), [])
+        auth.delete_user("alice")
+        self.assertEqual(auth.list_sessions("alice"), [])
+
+
 if __name__ == "__main__":
     unittest.main()

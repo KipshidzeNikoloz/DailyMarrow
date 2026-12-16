@@ -216,44 +216,6 @@ def _abs_test_limiter():
 
 _refresh_lock = threading.Lock()
 _refresh_states: dict[str, dict] = {}
-_revoked_sessions: dict[str, float] = {}
-_revoked_lock = threading.Lock()
-_REVOKED_MAX = 4096
-
-
-def _token_expiry(token: str, fallback: float) -> float:
-    body = token.partition(".")[0]
-    if not body:
-        return fallback
-    try:
-        payload = json.loads(auth._b64d(body).decode("utf-8"))
-        exp = float(payload.get("exp") or 0)
-        if exp > 0:
-            return exp
-    except (ValueError, TypeError, UnicodeDecodeError):
-        pass
-    return fallback
-
-
-def _prune_revoked_locked(now: float) -> None:
-    expired = [tok for tok, exp in _revoked_sessions.items() if exp <= now]
-    for tok in expired:
-        _revoked_sessions.pop(tok, None)
-
-
-def _revoke_session(token: str) -> None:
-    if not token:
-        return
-    now = time.time()
-    fallback = now + float(getattr(config, "COOKIE_TTL_SECONDS", 14 * 24 * 3600))
-    expiry = max(now, _token_expiry(token, fallback))
-    with _revoked_lock:
-        _prune_revoked_locked(now)
-        _revoked_sessions[token] = expiry
-        if len(_revoked_sessions) > _REVOKED_MAX:
-            oldest = sorted(_revoked_sessions, key=lambda k: _revoked_sessions[k])
-            for tok in oldest[: len(_revoked_sessions) - _REVOKED_MAX]:
-                _revoked_sessions.pop(tok, None)
 
 
 def _new_refresh_state() -> dict:
@@ -292,8 +254,6 @@ def reset_runtime_state() -> None:
         _refresh_states.clear()
     with _weather_lock:
         _weather_cache.clear()
-    with _revoked_lock:
-        _revoked_sessions.clear()
     with _CSP_CACHE_LOCK:
         _CSP_CACHE.clear()
 
@@ -2090,11 +2050,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
         token = self._session_token()
         if not token:
             return None
-        with _revoked_lock:
-            if len(_revoked_sessions) > 256:
-                _prune_revoked_locked(time.time())
-            if token in _revoked_sessions:
-                return None
         sess = auth.verify_session(token)
         if not isinstance(sess, dict):
             return None
@@ -2119,7 +2074,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _reissue_session(self, uid: str) -> tuple[dict[str, str], str]:
         user = auth.get_user(uid) or {}
-        token = auth.create_session(uid, str(user.get("role") or "user"))
+        token = auth.create_session(
+            uid,
+            str(user.get("role") or "user"),
+            ip=self._client_ip(),
+            user_agent=self.headers.get("User-Agent", ""),
+        )
         sess = auth.verify_session(token) or {}
         csrf = str(sess.get("csrf") or "")
         headers = {
@@ -2362,6 +2322,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 headers={"Content-Disposition": f'attachment; filename="{name}"'},
             )
             return
+        if path == "/api/account/sessions":
+            self._json({
+                "ok": True,
+                "sessions": auth.list_sessions(uid, str(session.get("sid") or "")),
+            })
+            return
         if path == "/api/saved":
             q = (qs.get("q", [""])[0] or "").strip()
             try:
@@ -2567,12 +2533,45 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
         uid = session["uid"]
         if path in ("/logout", "/api/logout", "/api/settings/logout"):
-            token = self._session_token()
-            if token:
-                _revoke_session(token)
+            auth.revoke_session(uid, str(session.get("sid") or ""))
             observability.audit("logout", actor=uid, ip=self._client_ip())
             self._json(
                 {"ok": True},
+                headers={"Set-Cookie": self._cookie_header("", 0)},
+            )
+            return
+        if path == "/api/account/sessions/revoke":
+            sid = str(payload.get("session_id") or payload.get("id") or "").strip()
+            if not sid:
+                self._json({"ok": False, "error": "session_id is required."}, 400)
+                return
+            current = bool(sid == session.get("sid"))
+            revoked = auth.revoke_session(uid, sid)
+            if not revoked:
+                self._json({"ok": False, "error": "Session not found."}, 404)
+                return
+            observability.audit(
+                "session_revoked",
+                actor=uid,
+                ip=self._client_ip(),
+                details={"current": current},
+            )
+            headers = {"Set-Cookie": self._cookie_header("", 0)} if current else None
+            self._json({"ok": True, "revoked": sid, "current": current}, headers=headers)
+            return
+        if path == "/api/account/sessions/revoke-all":
+            result = auth.revoke_all_sessions(uid)
+            if not result.get("ok"):
+                self._json({"ok": False, "error": "Account not found."}, 404)
+                return
+            observability.audit(
+                "sessions_revoked_all",
+                actor=uid,
+                ip=self._client_ip(),
+                details={"revoked": int(result.get("revoked") or 0)},
+            )
+            self._json(
+                {"ok": True, "revoked": int(result.get("revoked") or 0)},
                 headers={"Set-Cookie": self._cookie_header("", 0)},
             )
             return
@@ -2845,7 +2844,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         _clear_login_failures(client_ip)
         observability.audit("login", actor=rec["user_id"], ip=client_ip)
-        token = auth.create_session(rec["user_id"], rec["role"])
+        token = auth.create_session(
+            rec["user_id"],
+            rec["role"],
+            ip=client_ip,
+            user_agent=self.headers.get("User-Agent", ""),
+        )
         sess = auth.verify_session(token) or {}
         csrf = sess.get("csrf", "")
         headers = {
