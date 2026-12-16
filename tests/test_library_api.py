@@ -5,6 +5,7 @@ from __future__ import annotations
 import http.client
 import json
 import shutil
+import sqlite3
 import sys
 import tempfile
 import threading
@@ -481,6 +482,89 @@ class SearchApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(empty["items"], [])
 
+
+    def test_search_indexes_podcast_title_digest_and_transcript(self):
+        cookie, _csrf = login(ADMIN, ADMIN_PW)
+        bob_cookie, _ = login(USER, USER_PW)
+        sid = "e" * 64
+        storage.write_podcast_sidecar(sid, {
+            "schema_version": 1, "id": sid,
+            "canonical_url": "https://abs.example/item/li/ep1",
+            "title": "Grid episode", "source": "Show One",
+            "abs": {"episode_title": "Grid episode", "show_title": "Show One",
+                    "description": "Show notes about electricity markets."},
+            "audio": {"relative_path": "Show/ep.mp3", "sha256": "abc123"},
+            "transcription": {
+                "status": "ok", "model": "m",
+                "segments": [{"start": 1, "end": 4, "text": "Battery storage breakthrough in Europe."}],
+                "full_text": "Battery storage breakthrough in Europe.",
+            },
+            "digest": {
+                "status": "ok",
+                "executive_summary": "Grid batteries expand quickly.",
+                "takeaways": ["Storage growth accelerates"],
+                "highlights": [{"start_sec": 1, "end_sec": 4, "title": "Battery",
+                                "summary": "Breakthrough", "quote": "Battery storage breakthrough"}],
+            },
+        })
+        storage.save_user_edition(ADMIN, {
+            "schema_version": 2,
+            "sections": [{
+                "id": "podcasts", "kind": "podcasts", "title": "Podcasts",
+                "items": [{
+                    "id": "ep1", "kind": "podcast", "title": "Grid episode", "source": "Show One",
+                    "canonical_url": "https://abs.example/item/li/ep1",
+                    "sidecar": {"type": "podcast", "id": sid, "status": "ok"},
+                }],
+            }],
+        })
+        for query in ("battery", "Storage growth", "Grid episode", "electricity markets"):
+            status, _h, data = request("GET", "/api/search?q=" + query.replace(" ", "+"), cookie=cookie)
+            self.assertEqual(status, 200, data)
+            self.assertEqual(data["total"], 1, query)
+            item = data["items"][0]
+            self.assertEqual(item["sidecar_id"], sid)
+            self.assertEqual(item["kind"], "podcast")
+            self.assertEqual(item["title"], "Grid episode")
+            self.assertEqual(item["source"], "Show One")
+            self.assertTrue(item["in_edition"])
+            self.assertFalse(item["in_archive"])
+            self.assertFalse(item["in_saved"])
+            self.assertTrue(item["snippet"])
+        status, _h, data = request("GET", "/api/search?q=battery&scope=archive", cookie=cookie)
+        self.assertEqual(status, 200)
+        self.assertEqual(data["total"], 0)
+        status, _h, data = request("GET", "/api/search?q=battery", cookie=bob_cookie)
+        self.assertEqual(status, 200)
+        self.assertEqual(data["total"], 0)
+
+    def test_search_migrates_old_articles_schema_to_kind_column(self):
+        cookie, _csrf = login(ADMIN, ADMIN_PW)
+        url = "https://news.example/legacy-index"
+        sid = article_sidecar(url, title="Legacy schema story", body="Volcano eruption body text.")
+        seed_edition(ADMIN, url, sid, title="Legacy schema story")
+        db = Path(NEWS_DIR) / "search.db"
+        conn = sqlite3.connect(str(db))
+        conn.executescript(
+            "CREATE TABLE articles (sid TEXT PRIMARY KEY, url TEXT NOT NULL DEFAULT '', "
+            "title TEXT NOT NULL DEFAULT '', body_text TEXT NOT NULL DEFAULT '', "
+            "summary TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT '', "
+            "mtime_ns INTEGER NOT NULL DEFAULT 0);"
+            "CREATE VIRTUAL TABLE articles_fts USING fts5("
+            "sid UNINDEXED, title, body_text, summary, tokenize='unicode61');"
+            "CREATE TABLE user_articles (uid TEXT NOT NULL, sid TEXT NOT NULL, origin TEXT NOT NULL, "
+            "PRIMARY KEY (uid, sid, origin));"
+        )
+        conn.commit()
+        conn.close()
+        status, _h, data = request("GET", "/api/search?q=volcano", cookie=cookie)
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["total"], 1)
+        self.assertEqual(data["items"][0]["kind"], "article")
+        conn = sqlite3.connect(str(db))
+        cols = [row[1] for row in conn.execute("PRAGMA table_info(articles)").fetchall()]
+        conn.close()
+        self.assertIn("kind", cols)
 
     def test_search_indexes_missing_sidecar_metadata_and_secures_db_files(self):
         cookie, _csrf = login(ADMIN, ADMIN_PW)

@@ -1213,6 +1213,7 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
   var SAVED_BY_SID = {}, SAVED_BY_URL = {}, SAVED_LOADED = false;
   var LIB_TOKEN = 0, ARCHIVE_ITEMS = [], ARCHIVE_TOTAL = 0, SAVED_ITEMS = [], SAVED_TOTAL = 0;
   var SAVED_HAS_MORE = false, SAVED_LOCAL_MUTATIONS = {};
+  var SEARCH_PODCASTS = {};
   var SAVED_FILTER = '', SAVED_TAG = '', SAVED_SORT = 'recent';
   var ARCHIVE_FILTER = '', ARCHIVE_TAG = '', ARCHIVE_SORT = 'recent';
   var ARCHIVE_NOTICE = '';
@@ -3604,12 +3605,30 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
         (on ? 'true' : 'false') + '">' + pair[1] + '</button>';
     }).join('');
   }
+  function searchPodcastRowHtml(item){
+    var sid = String((item && item.sidecar_id) || '').toLowerCase();
+    if (!sid) return '';
+    SEARCH_PODCASTS[sid] = item;
+    var title = item.title || 'Podcast episode';
+    var h = '<article class="story-row podcast-result"><div class="story-main"><div>' +
+      '<h3><button class="pod-title-link" type="button" data-search-podcast="' + esc(sid) + '">' + esc(title) + '</button></h3>' +
+      '<div class="story-meta"><span class="status-pill st-summary">Podcast</span>' +
+      (item.source ? '<span>' + esc(item.source) + '</span>' : '') +
+      '<button class="btn ghost" type="button" data-search-podcast="' + esc(sid) + '">Play transcript</button></div>' +
+      (item.snippet ? '<p class="story-summary search-snippet">' + esc(item.snippet) + '</p>' : '') +
+      '</div></div></article>';
+    return h;
+  }
   function searchResultsHtml(data, q, scope){
     var items = (data && data.items) || [];
     if (!items.length) return '<div class="view-empty"><p>No matches for \u201c' + esc(q) + '\u201d.</p></div>';
     var total = Number(data.total || items.length);
+    SEARCH_PODCASTS = {};
+    var rows = items.map(function(item){
+      return item && item.kind === 'podcast' ? searchPodcastRowHtml(item) : libraryRowHtml(item);
+    }).join('');
     var h = '<p class="note">' + total + ' result' + (total === 1 ? '' : 's') +
-      ' · scope ' + esc(scope) + '</p><div class="desk-list">' + items.map(libraryRowHtml).join('') + '</div>';
+      ' · scope ' + esc(scope) + '</p><div class="desk-list">' + rows + '</div>';
     return h;
   }
   function renderSearchView(route){
@@ -3619,7 +3638,7 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
     var h = '<section class="desk-view lib-view"><div class="view-head"><h1>Search</h1>' +
       '<span class="meta num">Edition · Archive · Saved</span></div>' +
       '<div class="lib-tools"><form id="searchForm" role="search">' +
-      '<input id="searchField" type="search" name="q" maxlength="200" placeholder="Search titles and article text\u2026" ' +
+      '<input id="searchField" type="search" name="q" maxlength="200" placeholder="Search titles, article text and transcripts\u2026" ' +
       'aria-label="Search articles" spellcheck="false" value="' + esc(q) + '">' +
       '<button class="button small" type="submit">Search</button></form>' +
       '<div class="lib-scope" role="group" aria-label="Search scope">' + searchScopeHtml(scope) + '</div></div>' +
@@ -5154,6 +5173,24 @@ table.sched .sched-sub{display:block;font:500 10.5px/1.3 var(--sans);color:var(-
       e.preventDefault();
       WX_OPEN = !WX_OPEN;
       applyWxVisibility();
+      return;
+    }
+    var searchPodBtn = t.closest('[data-search-podcast]');
+    if (searchPodBtn) {
+      e.preventDefault();
+      var spSid = (searchPodBtn.getAttribute('data-search-podcast') || '').toLowerCase();
+      var spItem = SEARCH_PODCASTS[spSid];
+      if (spItem && spSid) {
+        var spIt = {
+          kind: 'podcast',
+          title: spItem.title || 'Podcast episode',
+          source: spItem.source || '',
+          canonical_url: safeHttp(spItem.url),
+          published_at: spItem.published_at || '',
+          sidecar: {type: 'podcast', id: spSid, status: spItem.status || 'ok'}
+        };
+        openPodcast(spIt, null, searchPodBtn);
+      }
       return;
     }
     var podBtn = t.closest('button[data-pod-transcript],[data-pod-transcript]');

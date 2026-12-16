@@ -702,12 +702,21 @@ def _entry_url_matches(entry: dict, canonical: str) -> bool:
 
 def _search_sources(uid: str):
     edition_items: dict[str, dict] = {}
+    podcast_items: dict[str, dict] = {}
     edition = storage.load_user_edition(uid)
     for item in _iter_edition_items(edition):
-        if item.get("kind") == "podcast":
-            continue
         sc = item.get("sidecar") if isinstance(item.get("sidecar"), dict) else {}
         sid = str(sc.get("id") or "").strip().lower()
+        if item.get("kind") == "podcast":
+            if _HEX_ID_RE.fullmatch(sid):
+                podcast_items[sid] = {
+                    "url": str(item.get("canonical_url") or item.get("link") or ""),
+                    "title": str(item.get("title") or ""),
+                    "source": str(item.get("source") or ""),
+                    "published_at": str(item.get("published_at") or ""),
+                    "kind": "podcast",
+                }
+            continue
         if not _HEX_ID_RE.fullmatch(sid):
             link = item.get("canonical_url") or item.get("link") or ""
             if isinstance(link, str) and link.strip():
@@ -723,8 +732,14 @@ def _search_sources(uid: str):
             "source": str(item.get("source") or ""),
             "feed_url": str(item.get("source_feed_url") or ""),
             "published_at": str(item.get("published_at") or ""),
+            "kind": "article",
         }
-    return edition_items, storage.load_user_archive(uid), storage.load_user_saved(uid)
+    return (
+        edition_items,
+        podcast_items,
+        storage.load_user_archive(uid),
+        storage.load_user_saved(uid),
+    )
 
 
 def _find_user_article_metadata(uid: str, sid: str, url: str) -> dict:
@@ -2686,10 +2701,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._json({"ok": True, "query": "", "scope": scope, "items": [], "total": 0,
                             "limit": limit, "offset": offset})
                 return
-            edition_items, archive, saved = _search_sources(uid)
+            edition_items, podcast_items, archive, saved = _search_sources(uid)
             result = search_index.search_articles(
                 uid, q, scope=scope, limit=limit, offset=offset,
                 edition_items=edition_items, archive=archive, saved=saved,
+                podcasts=podcast_items,
             )
             self._json({"ok": True, "query": q, **result})
             return
