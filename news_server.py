@@ -715,12 +715,24 @@ def _run_user_refresh(uid: str):
     return news_fetch.refresh_user(uid)
 
 
+def _refresh_cooldown_for(uid: str) -> int:
+    try:
+        settings = storage.load_user_settings(uid)
+        if isinstance(settings, dict):
+            value = settings.get("refresh_cooldown_seconds")
+            if isinstance(value, int) and not isinstance(value, bool) and 60 <= value <= 86400:
+                return value
+    except Exception:
+        pass
+    try:
+        return max(0, int(config.REFRESH_COOLDOWN_SECONDS))
+    except (TypeError, ValueError):
+        return 900
+
+
 def _start_refresh(uid: str, force: bool = False):
     """Start a background refresh for one user. Returns (started, retry_in)."""
-    try:
-        cooldown = int(config.REFRESH_COOLDOWN_SECONDS)
-    except (TypeError, ValueError):
-        cooldown = 900
+    cooldown = _refresh_cooldown_for(uid)
     now = time.time()
     with _refresh_lock:
         state = _refresh_state_for(uid)
@@ -1073,10 +1085,7 @@ def _tasks_payload(session: dict) -> dict:
     }
 
     snap = _refresh_snapshot(uid)
-    try:
-        cooldown = int(config.REFRESH_COOLDOWN_SECONDS)
-    except (TypeError, ValueError):
-        cooldown = 900
+    cooldown = _refresh_cooldown_for(uid)
     try:
         last_started = float(snap.get("last_started") or 0.0)
     except (TypeError, ValueError):
