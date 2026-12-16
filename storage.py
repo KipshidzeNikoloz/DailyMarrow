@@ -40,7 +40,7 @@ def now_iso() -> str:
 
 
 def _ensure_parent(path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
 
 
 _BACKUP_JSON_NAMES = frozenset(
@@ -64,7 +64,8 @@ def atomic_write_bytes(path: Path | str, data: bytes) -> None:
     _ensure_parent(path)
     tmp = path.with_name(f"{path.name}.tmp.{os.getpid()}.{uuid.uuid4().hex[:8]}")
     try:
-        with open(tmp, "wb") as fh:
+        fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as fh:
             fh.write(data)
             fh.flush()
             os.fsync(fh.fileno())
@@ -87,6 +88,10 @@ def atomic_write_bytes(path: Path | str, data: bytes) -> None:
                 except OSError:
                     pass
         os.replace(tmp, path)
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
         try:
             dir_fd = os.open(str(path.parent), os.O_DIRECTORY)
             try:

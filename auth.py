@@ -193,7 +193,7 @@ def create_user(username: str, password: str, role: str = "user") -> str:
         data["users"][username] = record
         save()
     _invalidate_users_cache()
-    storage.user_dir(username).mkdir(parents=True, exist_ok=True)
+    storage.user_dir(username).mkdir(parents=True, exist_ok=True, mode=0o700)
     return username
 
 
@@ -443,7 +443,7 @@ def ensure_bootstrap_admin() -> str | None:
         created = True
     if created:
         _invalidate_users_cache()
-        storage.user_dir(username).mkdir(parents=True, exist_ok=True)
+        storage.user_dir(username).mkdir(parents=True, exist_ok=True, mode=0o700)
         return username
     return None
 
