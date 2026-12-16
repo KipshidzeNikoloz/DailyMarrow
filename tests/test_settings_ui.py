@@ -94,6 +94,10 @@ class SettingsUIStructureTests(unittest.TestCase):
         self.assertIn("state.hideUnreadable", self.js)
         self.assertIn("state.requireFullText", self.js)
         self.assertIn("renderFilters()", self.js)
+        self.assertIn("Block remote article images", self.html)
+        self.assertIn('id="blockRemoteImages"', self.html)
+        self.assertIn("block_remote_images", self.js)
+        self.assertIn("state.blockRemoteImages", self.js)
 
     def test_sources_search_filter_and_collapsible_desks(self):
         self.assertIn('placeholder="Source name (optional)"', self.html)

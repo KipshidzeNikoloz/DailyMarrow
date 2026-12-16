@@ -555,6 +555,13 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
             <em>When an article page cannot be extracted, hide the item instead of printing the feed&rsquo;s short summary.</em>
           </span>
         </label>
+        <label class="toggle-row">
+          <input type="checkbox" id="blockRemoteImages">
+          <span>
+            <strong>Block remote article images</strong>
+            <em>Do not load article thumbnails or in-reader images from publishers&rsquo; servers. Reload the front page after saving to apply it to open pages.</em>
+          </span>
+        </label>
       </div>
       <p class="note" style="margin-top:10px">With both off, unreadable stories stay in the edition with whatever text the feed supplied.</p>
     </section>
@@ -1130,7 +1137,9 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
       hideUnreadable: ('hide_unreadable_articles' in d) ? (d.hide_unreadable_articles !== false)
         : (prev.hideUnreadable !== undefined ? prev.hideUnreadable : true),
       requireFullText: ('require_full_text' in d) ? (d.require_full_text !== false)
-        : (prev.requireFullText !== undefined ? prev.requireFullText : true)
+        : (prev.requireFullText !== undefined ? prev.requireFullText : true),
+      blockRemoteImages: ('block_remote_images' in d) ? !!d.block_remote_images
+        : !!prev.blockRemoteImages
     };
     if (d.diversions_options) divOptions = d.diversions_options;
     feedErrors = d.feed_errors || {};
@@ -1271,9 +1280,10 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     return $('absLibIds').value.split(/[,\n]/).map(function(s){ return s.trim(); }).filter(Boolean);
   }
   function renderFilters(){
-    var hu = $('hideUnreadable'), rf = $('requireFullText');
+    var hu = $('hideUnreadable'), rf = $('requireFullText'), br = $('blockRemoteImages');
     if (hu) hu.checked = state.hideUnreadable !== false;
     if (rf) rf.checked = state.requireFullText !== false;
+    if (br) br.checked = !!state.blockRemoteImages;
   }
 
   /* ── admin accounts ── */
@@ -1879,6 +1889,10 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     state.requireFullText = this.checked;
     setDirty(true, 'Edition');
   });
+  if ($('blockRemoteImages')) $('blockRemoteImages').addEventListener('change', function(){
+    state.blockRemoteImages = this.checked;
+    setDirty(true, 'Edition');
+  });
 
   /* ── weather ── */
   function renderWeather(){
@@ -2316,6 +2330,7 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
         if ('timezone' in dr) state.timezone = dr.timezone || '';
         if ('hide_unreadable_articles' in dr) state.hideUnreadable = dr.hide_unreadable_articles !== false;
         if ('require_full_text' in dr) state.requireFullText = dr.require_full_text !== false;
+        if ('block_remote_images' in dr) state.blockRemoteImages = !!dr.block_remote_images;
         said = 'Loaded ' + d.summary.categories + ' categories and ' + d.summary.feeds + ' feeds from ' + file.name + '.';
       } else {
         var added = mergeSections(dr.sections);
@@ -2407,6 +2422,7 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
       diversions: state.diversions || undefined,
       hide_unreadable_articles: state.hideUnreadable !== false,
       require_full_text: state.requireFullText !== false,
+      block_remote_images: !!state.blockRemoteImages,
       abs_url: $('absUrl').value.trim(),
       abs_public_url: $('absPublicUrl').value.trim(),
       abs_library_ids: absLibraryList(),

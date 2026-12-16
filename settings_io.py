@@ -389,6 +389,7 @@ def _effective_settings(data: dict) -> dict:
         "sections": sections,
         "hide_unreadable_articles": _bool_setting(data.get("hide_unreadable_articles"), True),
         "require_full_text": _bool_setting(data.get("require_full_text"), True),
+        "block_remote_images": _bool_setting(data.get("block_remote_images"), False),
         "weather": weather.weather_location(data),
         "diversions": diversions.settings_from(data),
     }
@@ -406,6 +407,7 @@ def _settings_xml(data: dict) -> bytes:
         "refreshCooldownSeconds": str(eff["refresh_cooldown_seconds"]),
         "hideUnreadableArticles": "true" if eff["hide_unreadable_articles"] else "false",
         "requireFullText": "true" if eff["require_full_text"] else "false",
+        "blockRemoteImages": "true" if eff["block_remote_images"] else "false",
     }
     if data.get("timezone"):
         settings_attrs["timezone"] = str(data.get("timezone"))
@@ -531,6 +533,14 @@ def _parse_settings_xml(raw: bytes):
                     )
                 else:
                     draft["require_full_text"] = raw_flag
+            if st.get("blockRemoteImages") is not None:
+                raw_flag = st.get("blockRemoteImages")
+                if str(raw_flag).strip().lower() in ("true", "false"):
+                    draft["block_remote_images"] = (
+                        str(raw_flag).strip().lower() == "true"
+                    )
+                else:
+                    draft["block_remote_images"] = raw_flag
         pf_el = head.find(_dm("podcastFilters"))
         if pf_el is not None and pf_el.get("json"):
             try:
@@ -700,6 +710,7 @@ def _check_import(draft):
     for key, label in (
         ("hide_unreadable_articles", "Hide unreadable articles"),
         ("require_full_text", "Require full text"),
+        ("block_remote_images", "Block remote article images"),
     ):
         if key in draft:
             raw = draft.get(key)
@@ -709,5 +720,5 @@ def _check_import(draft):
                 out[key] = raw.strip().lower() == "true"
             else:
                 errors.append(f"{label} must be true or false.")
-                out[key] = True
+                out[key] = False if key == "block_remote_images" else True
     return (None if errors else out), errors

@@ -141,6 +141,23 @@ class ValidateSections(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertTrue(clean["sections"][0]["feeds"][0]["archive"])
 
+    def test_block_remote_images_opml_roundtrip(self):
+        xml = s._settings_xml({"sections": [section()], "block_remote_images": True})
+        self.assertIn(b'blockRemoteImages="true"', xml)
+        draft, _notes = s._parse_settings_xml(xml)
+        clean, errors = s._check_import(draft)
+        self.assertEqual(errors, [])
+        self.assertTrue(clean["block_remote_images"])
+        legacy = (
+            b'<?xml version="1.0"?><opml version="2.0"><body>'
+            b'<outline text="World"><outline type="rss" text="Old" xmlUrl="https://old.example/rss"/>'
+            b'</outline></body></opml>'
+        )
+        draft, _notes = s._parse_settings_xml(legacy)
+        clean, errors = s._check_import(draft)
+        self.assertEqual(errors, [])
+        self.assertNotIn("block_remote_images", clean)
+
     def test_duplicate_feed_names(self):
         self.assertInvalid([section(feeds=[feed(name="Wire"), feed(name="wire")])], "share that name")
         # the same name in different sections is fine
