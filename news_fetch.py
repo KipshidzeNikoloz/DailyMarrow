@@ -985,6 +985,10 @@ def _compute_stats(sections, feed_errors, filtered_count=0):
                         podcasts_pending += 1
             else:
                 articles_total += 1
+                if item.get("reader") is False:
+                    # External/direct links are not extractable, so they never
+                    # become pending queue work.
+                    continue
                 if status == "ok":
                     articles_ok += 1
                 elif status in ("degraded", "paywalled", "blocked"):
