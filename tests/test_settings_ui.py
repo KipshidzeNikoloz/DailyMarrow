@@ -46,7 +46,7 @@ class SettingsUIStructureTests(unittest.TestCase):
         self.assertIn('class="admin-badge">Admin</span>', self.html)
         # Legacy hashes map onto the new tab keys.
         for legacy in ("#edition", "#basic", "#sources", "#advanced",
-                       "#podcasts", "#account", "#system", "#accounts"):
+                       "#podcasts", "#account", "#system", "#ai", "#accounts"):
             self.assertIn(f"'{legacy}'", self.js)
         # Admin-only tabs/panels start hidden and get gated in JS.
         self.assertIn('id="tabSystem" aria-controls="panelSystem"', self.html)
@@ -81,6 +81,10 @@ class SettingsUIStructureTests(unittest.TestCase):
             k for k, v in collections.Counter(self.ids).items() if v > 1
         ]
         self.assertEqual(duplicates, [])
+
+    def test_active_settings_tab_is_scrolled_into_view(self):
+        self.assertIn("currentTab.parentNode.classList.contains('tabs')", self.js)
+        self.assertIn("bar.scrollLeft +=", self.js)
 
     def test_content_filtering_toggles_and_labels(self):
         self.assertIn("Skip paywalled and blocked articles", self.html)
