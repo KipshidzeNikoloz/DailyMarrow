@@ -279,6 +279,87 @@ class LibraryApiTests(unittest.TestCase):
         self.assertEqual(len(data["items"]), 1)
         self.assertEqual(data["items"][0]["title"], "Saved 1")
 
+    def test_library_sort_tag_filter_tag_updates_clear_and_counts(self):
+        cookie, csrf = login(ADMIN, ADMIN_PW)
+        urls = {
+            "alpha": "https://news.example/alpha",
+            "beta": "https://news.example/beta",
+            "gamma": "https://news.example/gamma",
+        }
+        sids = {k: storage.article_sidecar_id(u) for k, u in urls.items()}
+        storage.save_user_saved(ADMIN, {
+            sids["alpha"]: {"url": urls["alpha"], "title": "Alpha", "saved_at": "2026-12-10T00:00:00Z"},
+            sids["beta"]: {"url": urls["beta"], "title": "Beta", "saved_at": "2026-12-12T00:00:00Z"},
+            sids["gamma"]: {"url": urls["gamma"], "title": "Gamma", "saved_at": "2026-12-11T00:00:00Z"},
+        })
+        status, _h, data = request("GET", "/api/saved?sort=title", cookie=cookie)
+        self.assertEqual(status, 200, data)
+        self.assertEqual([i["title"] for i in data["items"]], ["Alpha", "Beta", "Gamma"])
+        status, _h, data = request("GET", "/api/saved?sort=oldest", cookie=cookie)
+        self.assertEqual([i["title"] for i in data["items"]], ["Alpha", "Gamma", "Beta"])
+        status, _h, data = request("GET", "/api/saved?sort=recent", cookie=cookie)
+        self.assertEqual([i["title"] for i in data["items"]], ["Beta", "Gamma", "Alpha"])
+        status, _h, data = request("GET", "/api/saved?sort=bad", cookie=cookie)
+        self.assertEqual(status, 400)
+
+        status, _h, _data = request(
+            "POST", "/api/state/tags",
+            {"library": "saved", "sidecar_id": sids["alpha"], "tags": ["work"]},
+            cookie=cookie,
+        )
+        self.assertEqual(status, 403)
+        status, _h, data = request(
+            "POST", "/api/state/tags",
+            {"library": "saved", "sidecar_id": sids["alpha"], "tags": ["Work", " work ", "long read"]},
+            headers={"X-CSRF-Token": csrf}, cookie=cookie,
+        )
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["tags"], ["work", "long read"])
+        self.assertEqual(data["item"]["tags"], ["work", "long read"])
+        status, _h, data = request("GET", "/api/saved?tag=work", cookie=cookie)
+        self.assertEqual(data["total"], 1)
+        self.assertEqual(data["items"][0]["title"], "Alpha")
+        self.assertEqual(data["items"][0]["tags"], ["work", "long read"])
+        status, _h, data = request("GET", "/api/saved?q=long+read", cookie=cookie)
+        self.assertEqual(data["total"], 1)
+        status, _h, _data = request(
+            "POST", "/api/state/tags",
+            {"sidecar_id": sids["alpha"], "tags": ["bad/char"]},
+            headers={"X-CSRF-Token": csrf}, cookie=cookie,
+        )
+        self.assertEqual(status, 400)
+        status, _h, _data = request(
+            "POST", "/api/state/tags",
+            {"sidecar_id": "0" * 64, "tags": ["work"]},
+            headers={"X-CSRF-Token": csrf}, cookie=cookie,
+        )
+        self.assertEqual(status, 404)
+
+        archive_sid = storage.article_sidecar_id("https://news.example/archive-tagged")
+        storage.merge_user_archive(ADMIN, {
+            archive_sid: {"url": "https://news.example/archive-tagged",
+                          "title": "Archive Tagged", "tags": ["work"],
+                          "archived_at": "2026-12-09T00:00:00Z"},
+            storage.article_sidecar_id("https://news.example/archive-plain"): {
+                "url": "https://news.example/archive-plain", "title": "Archive Plain",
+                "archived_at": "2026-12-08T00:00:00Z",
+            },
+        })
+        status, _h, data = request("GET", "/api/archive?tag=work&sort=title", cookie=cookie)
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["total"], 1)
+        self.assertEqual(data["all_total"], 2)
+        self.assertEqual(data["items"][0]["title"], "Archive Tagged")
+        status, _h, settings = request("GET", "/api/settings", cookie=cookie)
+        self.assertEqual(settings["storage_counts"], {"saved": 3, "archive": 2})
+        status, _h, cleared = request(
+            "POST", "/api/archive/clear", {}, headers={"X-CSRF-Token": csrf}, cookie=cookie,
+        )
+        self.assertEqual(status, 200, cleared)
+        self.assertEqual(cleared["removed"], 2)
+        status, _h, settings = request("GET", "/api/settings", cookie=cookie)
+        self.assertEqual(settings["storage_counts"]["archive"], 0)
+
     def test_saved_endpoint_defaults_to_bounded_pages_and_caps_limit(self):
         cookie, _csrf = login(ADMIN, ADMIN_PW)
         entries = {}

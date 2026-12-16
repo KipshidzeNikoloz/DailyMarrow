@@ -663,6 +663,7 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
           <p class="note">Downloads your saved settings as one XML (OPML) file: categories, feeds, what is switched on, the order, timings and weather. Passwords are never included, and feed readers can import the same file.</p>
           <p class="msg" id="backupDirty" hidden>You have unsaved changes. Save first to include them.</p>
           <p><a class="button ghost small" id="backupBtn" href="/api/settings/export" download>Download backup</a></p>
+          <p class="note" id="storageCounts">Loading stored story counts&hellip;</p>
         </div>
         <div>
           <h3 class="sub-h">Import</h3>
@@ -1180,6 +1181,11 @@ footer{border-top:1px solid var(--rule);margin-top:40px;padding:28px 0 max(36px,
     openDesks = state.sections.length > 5 ? failedSections.slice() : state.sections.slice();
     $('cooldown').value = state.cooldown;
     $('lastEdition').textContent = d.edition_generated ? 'Last printed ' + printedAt(d) : 'No edition yet';
+    if ($('storageCounts')) {
+      var sc = d.storage_counts || {};
+      $('storageCounts').textContent = 'Saved stories: ' + (Number(sc.saved) || 0) +
+        ' · Archived stories: ' + (Number(sc.archive) || 0);
+    }
     renderFilters();
     renderDesks();
     renderWeather();

@@ -63,6 +63,22 @@ class LibraryUiTests(unittest.TestCase):
             "d.has_more",
             "mergeLoadedSavedItems",
             "fetchPage().catch(",
+            "libraryToolbar",
+            "data-lib-filter",
+            "data-lib-sort",
+            "data-tag-form",
+            "data-tag-remove",
+            "/api/state/tags",
+            "data-archive-clear",
+            'id="archiveClearDialog"',
+            "Clear archive?",
+            "updateLibraryTags",
+            "all_total",
+            "ARCHIVE_ALL_TOTAL",
+            "paintArchiveItems",
+            "LIBRARY_NOTICE",
+            "repaintLibraryView",
+            "Could not update tags.",
         ):
             self.assertIn(token, INDEX, token)
 

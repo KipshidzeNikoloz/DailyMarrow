@@ -965,6 +965,38 @@ def set_user_saved(user_id: str, sidecar_id: str, entry: dict | None = None, sav
         return {k: dict(v) for k, v in items.items() if isinstance(v, dict)}
 
 
+def set_library_tags(user_id: str, library: str, sidecar_id: str, tags: list[str]) -> dict | None:
+    """Replace tags on one saved or archived article; return the updated entry."""
+    if library not in ("saved", "archive"):
+        raise ValueError("library must be saved or archive")
+    sid = _safe_sid(str(sidecar_id))
+    path = user_saved_path(user_id) if library == "saved" else user_archive_path(user_id)
+    entry = None
+    with locked_json(path, {"schema_version": 1, "items": {}}) as (data, save):
+        items = data.get("items")
+        if not isinstance(items, dict):
+            return None
+        current = items.get(sid)
+        if not isinstance(current, dict):
+            return None
+        entry = dict(current)
+        clean = []
+        seen = set()
+        for raw in tags or []:
+            tag = " ".join(str(raw or "").strip().lower().split())
+            if tag and tag not in seen:
+                seen.add(tag)
+                clean.append(tag)
+        if clean:
+            entry["tags"] = clean
+        else:
+            entry.pop("tags", None)
+        items[sid] = entry
+        data["schema_version"] = 1
+        save()
+    return dict(entry)
+
+
 def clear_user_archive(user_id: str) -> int:
     path = user_archive_path(user_id)
     with locked_json(path, {"schema_version": 1, "items": {}}) as (data, save):
