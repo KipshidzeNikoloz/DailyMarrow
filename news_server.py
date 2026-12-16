@@ -80,6 +80,8 @@ mimetypes.add_type("application/json", ".json")
 mimetypes.add_type("image/vnd.microsoft.icon", ".ico")
 mimetypes.add_type("application/manifest+json", ".webmanifest")
 mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("audio/mp4", ".m4b")
+mimetypes.add_type("audio/ogg", ".oga")
 
 # --------------------------------------------------------------------------
 # Generic helpers
@@ -368,6 +370,54 @@ def _edition_sidecar_ids(edition: dict, kind: str) -> set[str]:
         if isinstance(sid, str) and _HEX_ID_RE.fullmatch(sid):
             ids.add(sid.lower())
     return ids
+
+
+def _resolve_podcast_audio_path(sidecar: dict | None) -> Path | None:
+    if not isinstance(sidecar, dict):
+        return None
+    audio = sidecar.get("audio")
+    if not isinstance(audio, dict):
+        return None
+    relative = str(audio.get("relative_path") or "").strip()
+    if not relative:
+        return None
+    resolved = security.safe_join_under(config.ABS_LOCAL_MEDIA_DIR, relative)
+    if resolved is None:
+        return None
+    try:
+        if not resolved.is_file() or not os.access(resolved, os.R_OK):
+            return None
+    except OSError:
+        return None
+    return resolved
+
+
+def _parse_byte_range(header: str, size: int) -> tuple[int, int] | None:
+    """Parse one HTTP Range header; return inclusive (start, end) or None."""
+    if size <= 0:
+        return None
+    raw = str(header or "").strip()
+    if not raw.lower().startswith("bytes="):
+        return None
+    spec = raw[6:].split(",", 1)[0].strip()
+    if "-" not in spec:
+        return None
+    left, _, right = spec.partition("-")
+    try:
+        if not left:
+            suffix = int(right)
+            if suffix <= 0:
+                return None
+            start = max(0, size - suffix)
+            end = size - 1
+        else:
+            start = int(left)
+            end = int(right) if right else size - 1
+    except ValueError:
+        return None
+    if start < 0 or start >= size or end < start:
+        return None
+    return start, min(end, size - 1)
 
 
 def _reader_ok(link: str) -> bool:
@@ -2517,6 +2567,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path.startswith("/api/article/"):
             self._serve_sidecar(uid, "article", path[len("/api/article/") :])
             return
+        if path.startswith("/api/podcast/") and path.endswith("/audio"):
+            self._handle_podcast_audio(uid, path[len("/api/podcast/") : -len("/audio")])
+            return
         if path.startswith("/api/podcast/"):
             self._serve_sidecar(uid, "podcast", path[len("/api/podcast/") :])
             return
@@ -3368,7 +3421,106 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if sidecar is None:
             self._json({"ok": False, "error": "Not found."}, 404)
             return
+        if kind == "podcast" and _resolve_podcast_audio_path(sidecar) is not None:
+            sidecar = dict(sidecar)
+            sidecar["audio_streamable"] = True
+            sidecar["audio_stream_url"] = f"/api/podcast/{sid}/audio"
         self._json(sidecar)
+
+    def _send_audio_range(self, path: Path, start: int, length: int, ctype: str,
+                          status: int, headers: dict | None = None):
+        hdrs = dict(headers or {})
+        cache_ctrl = hdrs.pop("Cache-Control", "private, no-store")
+        try:
+            secure_request = bool(config.COOKIE_SECURE) or bool(self._via_https())
+        except Exception:
+            secure_request = bool(config.COOKIE_SECURE)
+        if secure_request and "Strict-Transport-Security" not in hdrs:
+            hdrs["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+        if getattr(self, "_request_id", ""):
+            hdrs.setdefault("X-Request-ID", self._request_id)
+        hdrs.setdefault("Accept-Ranges", "bytes")
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(length))
+        self.send_header("Cache-Control", cache_ctrl)
+        for k, v in {**BASE_HEADERS, **hdrs}.items():
+            self.send_header(k, v)
+        if self.close_connection:
+            self.send_header("Connection", "close")
+        self.end_headers()
+        if length <= 0:
+            return
+        with contextlib.suppress(OSError):
+            with open(path, "rb") as fh:
+                fh.seek(start)
+                remaining = length
+                while remaining > 0:
+                    chunk = fh.read(min(64 * 1024, remaining))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    remaining -= len(chunk)
+
+    def _handle_podcast_audio(self, uid: str, raw_sid: str):
+        sid = urllib.parse.unquote(raw_sid).lower()
+        if not _HEX_ID_RE.fullmatch(sid):
+            self._json({"ok": False, "error": "Not found."}, 404)
+            return
+        edition = storage.load_user_edition(uid)
+        if not isinstance(edition, dict):
+            edition = _empty_edition(uid)
+        allowed = _edition_sidecar_ids(edition, "podcast")
+        try:
+            allowed |= storage.archive_sidecar_ids(uid)
+            allowed |= storage.saved_sidecar_ids(uid)
+        except Exception:
+            pass
+        if sid not in allowed:
+            self._json({"ok": False, "error": "Forbidden."}, 403)
+            return
+        try:
+            sidecar = storage.read_podcast_sidecar(sid)
+        except ValueError:
+            sidecar = None
+        if not isinstance(sidecar, dict):
+            self._json({"ok": False, "error": "Not found."}, 404)
+            return
+        path = _resolve_podcast_audio_path(sidecar)
+        if path is None:
+            self._json({"ok": False, "error": "Audio file is not available."}, 404)
+            return
+        try:
+            size = int(path.stat().st_size)
+        except OSError:
+            self._json({"ok": False, "error": "Audio file is not available."}, 404)
+            return
+        ctype = mimetypes.guess_type(str(path))[0] or "application/octet-stream"
+        range_header = self.headers.get("Range", "") if self.headers else ""
+        if range_header:
+            parsed = _parse_byte_range(range_header, size)
+            if parsed is None:
+                self._send(
+                    b"",
+                    "application/json; charset=utf-8",
+                    416,
+                    headers={
+                        "Content-Range": f"bytes */{size}",
+                        "Accept-Ranges": "bytes",
+                    },
+                )
+                return
+            start, end = parsed
+            self._send_audio_range(
+                path,
+                start,
+                end - start + 1,
+                ctype,
+                206,
+                {"Content-Range": f"bytes {start}-{end}/{size}"},
+            )
+            return
+        self._send_audio_range(path, 0, size, ctype, 200)
 
     def _handle_podcast_resummarize(self, session: dict, raw_sid: str):
         uid = session["uid"]

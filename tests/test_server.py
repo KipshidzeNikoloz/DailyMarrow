@@ -2362,6 +2362,80 @@ class ReadingRulesSettingsTests(ServerTestCase):
         self.assertEqual(r.status, 400)
 
 
+class PodcastAudioStreamTests(ServerTestCase):
+    def test_audio_stream_auth_range_and_path_safety(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory(prefix="dm-audio-test-") as tmp:
+            root = Path(tmp)
+            (root / "Show").mkdir()
+            audio_file = root / "Show" / "ep.mp3"
+            audio_file.write_bytes(b"0123456789")
+            sid = "a" * 64
+            storage.write_podcast_sidecar(sid, {
+                "schema_version": 1,
+                "id": sid,
+                "audio": {"relative_path": "Show/ep.mp3"},
+                "transcription": {"status": "ok", "segments": [{"start": 0, "text": "hi"}]},
+            })
+            escape = "b" * 64
+            storage.write_podcast_sidecar(escape, {
+                "schema_version": 1, "id": escape,
+                "audio": {"relative_path": "../secret.mp3"},
+                "transcription": {"status": "ok", "segments": []},
+            })
+            self.write_edition(ADMIN, [
+                {"id": "pod1", "kind": "podcast", "title": "Ep", "source": "Show",
+                 "sidecar": {"type": "podcast", "id": sid, "status": "ok"}},
+                {"id": "pod2", "kind": "podcast", "title": "Escape", "source": "Show",
+                 "sidecar": {"type": "podcast", "id": escape, "status": "ok"}},
+            ])
+            with mock.patch.object(config, "ABS_LOCAL_MEDIA_DIR", root):
+                import mimetypes
+                self.assertEqual(mimetypes.guess_type("ep.m4b")[0], "audio/mp4")
+                self.assertEqual(mimetypes.guess_type("ep.oga")[0], "audio/ogg")
+                r = self.request("GET", f"/api/podcast/{sid}/audio")
+                self.assertEqual(r.status, 401)
+                cookie, _ = self.login(ADMIN, ADMIN_PW)
+                user_cookie, _ = self.login(USER, USER_PW)
+                r = self.request("GET", f"/api/podcast/{sid}/audio", cookie=user_cookie)
+                self.assertEqual(r.status, 403)
+                r = self.request("GET", f"/api/podcast/{sid}", cookie=cookie)
+                self.assertEqual(r.status, 200)
+                self.assertTrue(r.json.get("audio_streamable"))
+                self.assertEqual(r.json.get("audio_stream_url"), f"/api/podcast/{sid}/audio")
+                r = self.request("GET", f"/api/podcast/{sid}/audio", cookie=cookie)
+                self.assertEqual(r.status, 200)
+                self.assertEqual(r.body, b"0123456789")
+                self.assertEqual(r.header("Accept-Ranges"), "bytes")
+                self.assertEqual(r.header("Content-Type"), "audio/mpeg")
+                self.assertEqual(r.header("Content-Length"), "10")
+                r = self.request("GET", f"/api/podcast/{sid}/audio", cookie=cookie,
+                                 headers={"Range": "bytes=2-5"})
+                self.assertEqual(r.status, 206)
+                self.assertEqual(r.body, b"2345")
+                self.assertEqual(r.header("Content-Range"), "bytes 2-5/10")
+                self.assertEqual(r.header("Content-Length"), "4")
+                r = self.request("GET", f"/api/podcast/{sid}/audio", cookie=cookie,
+                                 headers={"Range": "bytes=6-"})
+                self.assertEqual(r.status, 206)
+                self.assertEqual(r.body, b"6789")
+                self.assertEqual(r.header("Content-Range"), "bytes 6-9/10")
+                r = self.request("GET", f"/api/podcast/{sid}/audio", cookie=cookie,
+                                 headers={"Range": "bytes=-3"})
+                self.assertEqual(r.status, 206)
+                self.assertEqual(r.body, b"789")
+                self.assertEqual(r.header("Content-Range"), "bytes 7-9/10")
+                r = self.request("GET", f"/api/podcast/{sid}/audio", cookie=cookie,
+                                 headers={"Range": "bytes=20-30"})
+                self.assertEqual(r.status, 416)
+                self.assertEqual(r.header("Content-Range"), "bytes */10")
+                r = self.request("GET", f"/api/podcast/{escape}/audio", cookie=cookie)
+                self.assertEqual(r.status, 404)
+                r = self.request("GET", "/api/podcast/bad-id/audio", cookie=cookie)
+                self.assertEqual(r.status, 404)
+
+
 class BackupApiTests(ServerTestCase):
     def test_admin_backup_download_and_authorization(self):
         import io
