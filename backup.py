@@ -23,7 +23,7 @@ MAX_ARCHIVE_BYTES = 8 * 1024 * 1024 * 1024
 
 
 def _excluded(rel: PurePosixPath) -> bool:
-    if "__pycache__" in rel.parts:
+    if "__pycache__" in rel.parts or "feed_cache" in rel.parts:
         return True
     if any(part.startswith(".restore-") for part in rel.parts):
         return True

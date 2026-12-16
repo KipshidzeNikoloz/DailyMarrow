@@ -2306,6 +2306,36 @@ class FeedDiscoverApiTests(ServerTestCase):
         self.assertEqual(r.status, 502)
 
 
+class FeedHealthSettingsTests(ServerTestCase):
+    def test_settings_view_includes_per_feed_health(self):
+        cookie, csrf = self.login(ADMIN, ADMIN_PW)
+        url = "https://health.example/rss"
+        r = self.request("POST", "/api/settings", {
+            "sections": [{
+                "id": "world", "title": "World", "kind": "news", "cap": 10,
+                "feeds": [{"name": "Health Wire", "url": url, "max_age_hours": 48}],
+            }],
+        }, cookie=cookie, csrf=csrf)
+        self.assertEqual(r.status, 200, r.body[:300])
+        storage.save_user_state(ADMIN, {
+            "feed_health": {
+                url: {
+                    "ok": True, "error": None,
+                    "last_checked_at": "2026-12-16T00:00:00Z",
+                    "last_success_at": "2026-12-16T00:00:00Z",
+                },
+                "https://unused.example/rss": {"ok": False, "error": "ignored"},
+            },
+        })
+        r = self.request("GET", "/api/settings", cookie=cookie)
+        self.assertEqual(r.status, 200)
+        health = r.json["feed_health"]
+        self.assertEqual(list(health), [url])
+        self.assertTrue(health[url]["ok"])
+        self.assertEqual(health[url]["last_checked_at"], "2026-12-16T00:00:00Z")
+        self.assertNotIn("https://unused.example/rss", health)
+
+
 class BackupApiTests(ServerTestCase):
     def test_admin_backup_download_and_authorization(self):
         import io

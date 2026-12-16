@@ -809,6 +809,38 @@ _feed_error_key_map = settings_io._feed_error_key_map
 _edition_feed_errors = settings_io._edition_feed_errors
 
 
+def _safe_feed_health(uid: str, sections: list) -> dict:
+    urls = []
+    for sec in sections or []:
+        if not isinstance(sec, dict):
+            continue
+        for feed in sec.get("feeds") or []:
+            if isinstance(feed, dict):
+                url = str(feed.get("url") or "").strip()
+                if url and url not in urls:
+                    urls.append(url)
+    if not urls:
+        return {}
+    try:
+        raw = storage.load_user_state(uid).get("feed_health")
+    except Exception:  # noqa: BLE001
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    out = {}
+    for url in urls:
+        rec = raw.get(url)
+        if not isinstance(rec, dict):
+            continue
+        out[url] = {
+            "ok": bool(rec.get("ok")),
+            "error": str(rec.get("error") or ""),
+            "last_checked_at": str(rec.get("last_checked_at") or ""),
+            "last_success_at": str(rec.get("last_success_at") or ""),
+        }
+    return out
+
+
 def _safe_library_count(loader, uid: str) -> int:
     try:
         data = loader(uid)
@@ -907,6 +939,7 @@ def _settings_view(
             "saved": _safe_library_count(storage.load_user_saved, uid),
             "archive": _safe_library_count(storage.load_user_archive, uid),
         },
+        "feed_health": _safe_feed_health(uid, sections),
         "server": {
             "PORT": int(config.PORT),
             "HOST": str(config.HOST),
